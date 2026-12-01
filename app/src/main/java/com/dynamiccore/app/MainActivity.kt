@@ -78,9 +78,8 @@ import com.bitchord.island.LyricsPlaybackStore
 import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.IslandContent
 import com.dynamiccore.core.ui.glass.LiquidGlassBackdropLayout
-import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.core.ui.glass.ProvideLiquidGlassCompactWindow
-import com.dynamiccore.core.ui.glass.currentLiquidGlassBackdrop
+import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -89,6 +88,7 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.Capsule
 import com.dynamiccore.location.LocationHomeScreen
 import com.dynamiccore.onboarding.PermissionsSetupScreen
 import com.dynamiccore.onboarding.readSetupReadiness
@@ -177,8 +177,9 @@ private fun DynamicCoreHome() {
     if (!setupReadiness.isReady) {
         LiquidGlassBackdropLayout(
             modifier = Modifier.fillMaxSize(),
-            content = { LiquidGlassAmbientBackground() },
-            overlay = { PermissionsSetupScreen(Modifier.fillMaxSize()) }
+            ambientContent = { LiquidGlassAmbientBackground() },
+            content = { PermissionsSetupScreen(Modifier.fillMaxSize()) },
+            overlay = {}
         )
     } else {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -186,75 +187,78 @@ private fun DynamicCoreHome() {
             ProvideLiquidGlassCompactWindow(compactWindow) {
                 LiquidGlassBackdropLayout(
                     modifier = Modifier.fillMaxSize(),
-                    content = {
+                    ambientContent = {
                         if (selectedTab == HomeTab.MUSIC) {
                             LiquidAmbientBackground(cover = cover, palette = musicPalette)
                         } else {
                             LiquidGlassAmbientBackground()
                         }
                     },
-                    overlay = {
-                        Box(Modifier.fillMaxSize()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(bottom = if (compactWindow) 66.dp else 82.dp)
-                            ) {
-                                AnimatedContent(
-                                    targetState = selectedTab,
-                                    transitionSpec = {
-                                        (slideInHorizontally(
-                                            initialOffsetX = { it / 32 },
+                    content = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = if (compactWindow) 66.dp else 82.dp)
+                        ) {
+                            AnimatedContent(
+                                targetState = selectedTab,
+                                transitionSpec = {
+                                    (slideInHorizontally(
+                                        initialOffsetX = { it / 32 },
+                                        animationSpec = tween(120)
+                                    ) + fadeIn(tween(120))) togetherWith
+                                        (slideOutHorizontally(
+                                            targetOffsetX = { -it / 32 },
                                             animationSpec = tween(120)
-                                        ) + fadeIn(tween(120))) togetherWith
-                                            (slideOutHorizontally(
-                                                targetOffsetX = { -it / 32 },
-                                                animationSpec = tween(120)
-                                            ) + fadeOut(tween(120)))
-                                    },
-                                    label = "homeTabTransition"
-                                ) { tab ->
-                                    key(tab) {
-                                        when (tab) {
-                                            HomeTab.HUB -> HubScreen(
-                                                onNavigate = { id ->
-                                                    selectedTab = HomeTab.entries.firstOrNull { it.id == id }
-                                                        ?: HomeTab.HUB
-                                                },
-                                                onOpenSettings = {
-                                                    settingsSection = "Generale"
-                                                    showSettings = true
-                                                }
-                                            )
-                                            HomeTab.MUSIC -> LiquidGlassLyricsPlayerScreen(
-                                                font = FontFamily.SansSerif,
-                                                onPlayPause = { BitChordListenerService.dispatchPlayPause(context) },
-                                                onNext = { BitChordListenerService.dispatchNext(context) },
-                                                onPrevious = { BitChordListenerService.dispatchPrevious(context) },
-                                                onOpenSettings = {
-                                                    settingsSection = "Musica"
-                                                    showSettings = true
-                                                }
-                                            )
-                                            HomeTab.FOOTBALL -> HomeScreen(
-                                                font = FontFamily.SansSerif,
-                                                onOpenSettings = {
-                                                    settingsSection = "Partita"
-                                                    showSettings = true
-                                                }
-                                            )
-                                            HomeTab.LOCATION -> LocationHomeScreen(onOpenSettings = {
-                                                settingsSection = "Luoghi"
+                                        ) + fadeOut(tween(120)))
+                                },
+                                label = "homeTabTransition"
+                            ) { tab ->
+                                key(tab) {
+                                    when (tab) {
+                                        HomeTab.HUB -> HubScreen(
+                                            onNavigate = { id ->
+                                                selectedTab = HomeTab.entries.firstOrNull { it.id == id }
+                                                    ?: HomeTab.HUB
+                                            },
+                                            onOpenSettings = {
+                                                settingsSection = "Generale"
                                                 showSettings = true
-                                            })
-                                        }
+                                            }
+                                        )
+                                        HomeTab.MUSIC -> LiquidGlassLyricsPlayerScreen(
+                                            font = FontFamily.SansSerif,
+                                            onPlayPause = { BitChordListenerService.dispatchPlayPause(context) },
+                                            onNext = { BitChordListenerService.dispatchNext(context) },
+                                            onPrevious = { BitChordListenerService.dispatchPrevious(context) },
+                                            onOpenSettings = {
+                                                settingsSection = "Musica"
+                                                showSettings = true
+                                            }
+                                        )
+                                        HomeTab.FOOTBALL -> HomeScreen(
+                                            font = FontFamily.SansSerif,
+                                            onOpenSettings = {
+                                                settingsSection = "Partita"
+                                                showSettings = true
+                                            }
+                                        )
+                                        HomeTab.LOCATION -> LocationHomeScreen(onOpenSettings = {
+                                            settingsSection = "Luoghi"
+                                            showSettings = true
+                                        })
                                     }
                                 }
                             }
+                        }
+                    },
+                    overlay = { contentBackdrop ->
+                        Box(Modifier.fillMaxSize()) {
                             FloatingLiquidTabBar(
                                 selected = selectedTab,
                                 onSelect = { selectedTab = it },
                                 compactWindow = compactWindow,
+                                backdrop = contentBackdrop,
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
                             if (showSettings) {
@@ -331,11 +335,12 @@ private fun FloatingLiquidTabBar(
     selected: HomeTab,
     onSelect: (HomeTab) -> Unit,
     compactWindow: Boolean,
+    backdrop: Backdrop,
     modifier: Modifier = Modifier
 ) {
-    val backdrop = currentLiquidGlassBackdrop() ?: rememberLayerBackdrop()
     val barBackdrop = rememberLayerBackdrop()
     val lensBackdrop = rememberCombinedBackdrop(backdrop, barBackdrop)
+    val barShape = remember { Capsule() }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -343,14 +348,14 @@ private fun FloatingLiquidTabBar(
             .navigationBarsPadding()
             .padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
             .height(if (compactWindow) 52.dp else 64.dp)
-            .clip(CircleShape)
+            .clip(barShape)
             .drawBackdrop(
                 backdrop = backdrop,
                 exportedBackdrop = barBackdrop,
-                shape = { CircleShape },
+                shape = { barShape },
                 effects = {
                     vibrancy()
-                    blur(8.dp.toPx())
+                    blur(5.dp.toPx())
                     lens(14.dp.toPx(), 22.dp.toPx(), chromaticAberration = true)
                 },
                 highlight = { Highlight.Default.copy(alpha = 0.5f) },
@@ -359,8 +364,8 @@ private fun FloatingLiquidTabBar(
                     drawRect(Color(0xFF0E121B).copy(alpha = 0.20f))
                     drawRect(
                         Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = 0.30f),
-                            0.5f to Color.Transparent,
+                            0f to Color.White.copy(alpha = 0.14f),
+                            0.42f to Color.Transparent,
                             1f to Color.Transparent
                         )
                     )
@@ -375,7 +380,7 @@ private fun FloatingLiquidTabBar(
                         Color.White.copy(alpha = 0.24f)
                     )
                 ),
-                CircleShape
+                barShape
             ),
         contentAlignment = Alignment.CenterStart
     ) {
@@ -471,7 +476,7 @@ private fun FloatingLiquidTabBar(
                         .fillMaxHeight()
                         .drawBackdrop(
                             backdrop = lensBackdrop,
-                            shape = { CircleShape },
+                            shape = { barShape },
                             effects = {
                                 lens(
                                     14.dp.toPx(),
@@ -490,7 +495,7 @@ private fun FloatingLiquidTabBar(
                             onDrawSurface = {
                                 drawRect(
                                     Brush.verticalGradient(
-                                        0f to Color.White.copy(alpha = if (dragging) 0.30f else 0.20f),
+                                        0f to Color.White.copy(alpha = if (dragging) 0.24f else 0.16f),
                                         0.5f to Color.Transparent,
                                         1f to Color.Transparent
                                     )

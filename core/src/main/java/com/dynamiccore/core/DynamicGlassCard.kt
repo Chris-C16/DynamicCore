@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
+import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 
 @Composable
@@ -23,6 +24,7 @@ fun DynamicGlassCard(
     LiquidGlassSurface(
         modifier = modifier,
         shape = shape,
+        preset = LiquidGlassPreset.CardGlass,
         onClick = onClick,
         pressedScale = pressedScale,
         contentAlignment = Alignment.TopStart

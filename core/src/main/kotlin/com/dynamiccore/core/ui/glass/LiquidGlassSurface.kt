@@ -44,11 +44,15 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
-import dev.chrisbanes.haze.hazeChild
 
 private val LocalLiquidGlassBackdrop = compositionLocalOf<Backdrop?> { null }
 private val LocalCompactGlassWindow = compositionLocalOf { false }
 private val LocalLiquidGlassDepth = compositionLocalOf { 0 }
+
+enum class LiquidGlassPreset {
+    FloatingGlass,
+    CardGlass
+}
 
 @Composable
 fun Modifier.liquidPressEffect(
@@ -93,20 +97,32 @@ fun Modifier.liquidPressEffect(
 @Composable
 fun LiquidGlassBackdropLayout(
     modifier: Modifier = Modifier,
+    ambientContent: @Composable () -> Unit,
     content: @Composable () -> Unit,
-    overlay: @Composable BoxScope.() -> Unit
+    overlay: @Composable BoxScope.(Backdrop) -> Unit
 ) {
-    val backdrop = rememberLayerBackdrop()
-    CompositionLocalProvider(LocalLiquidGlassBackdrop provides backdrop) {
-        Box(modifier) {
+    val ambientBackdrop = rememberLayerBackdrop()
+    val contentBackdrop = rememberLayerBackdrop()
+
+    Box(modifier) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .layerBackdrop(ambientBackdrop)
+        ) {
+            ambientContent()
+        }
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides ambientBackdrop) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .layerBackdrop(backdrop)
+                    .layerBackdrop(contentBackdrop)
             ) {
                 content()
             }
-            overlay()
+        }
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides contentBackdrop) {
+            overlay(contentBackdrop)
         }
     }
 }
@@ -125,6 +141,7 @@ fun LiquidGlassSurface(
     shape: Shape = RoundedCornerShape(24.dp),
     tintColor: Color = Color(0xFF0E121B).copy(alpha = 0.20f),
     accentTintColor: Color? = null,
+    preset: LiquidGlassPreset = LiquidGlassPreset.CardGlass,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     role: Role? = null,
@@ -145,7 +162,28 @@ fun LiquidGlassSurface(
         ),
         label = "liquidPressBrightness"
     )
-    val glassTint = tintColor.copy(alpha = tintColor.alpha.coerceIn(0.15f, 0.22f))
+    val glassTint = tintColor.copy(
+        alpha = when (preset) {
+            LiquidGlassPreset.FloatingGlass -> tintColor.alpha.coerceIn(0.08f, 0.12f)
+            LiquidGlassPreset.CardGlass -> tintColor.alpha.coerceIn(0.14f, 0.20f)
+        }
+    )
+    val blurRadius = when (preset) {
+        LiquidGlassPreset.FloatingGlass -> 5.dp
+        LiquidGlassPreset.CardGlass -> 12.dp
+    }
+    val refractionHeight = when (preset) {
+        LiquidGlassPreset.FloatingGlass -> 14.dp
+        LiquidGlassPreset.CardGlass -> 8.dp
+    }
+    val refractionAmount = when (preset) {
+        LiquidGlassPreset.FloatingGlass -> 22.dp
+        LiquidGlassPreset.CardGlass -> 12.dp
+    }
+    val highlightAlpha = when (preset) {
+        LiquidGlassPreset.FloatingGlass -> 0.16f
+        LiquidGlassPreset.CardGlass -> 0.10f
+    }
     val border = BorderStroke(
         1.2.dp,
         Brush.linearGradient(
@@ -180,22 +218,28 @@ fun LiquidGlassSurface(
                         shape = { shape },
                         effects = {
                             vibrancy()
-                            blur(8.dp.toPx())
+                            blur(blurRadius.toPx())
                             lens(
-                                refractionHeight = 14.dp.toPx(),
-                                refractionAmount = 22.dp.toPx(),
+                                refractionHeight = refractionHeight.toPx(),
+                                refractionAmount = refractionAmount.toPx(),
                                 chromaticAberration = true
                             )
                         },
-                        highlight = { Highlight.Default.copy(alpha = 0.42f) },
-                        shadow = { Shadow(alpha = 0.16f) },
+                        highlight = {
+                            Highlight.Default.copy(
+                                alpha = if (preset == LiquidGlassPreset.FloatingGlass) 0.55f else 0.42f
+                            )
+                        },
+                        shadow = {
+                            Shadow(alpha = if (preset == LiquidGlassPreset.FloatingGlass) 0.20f else 0.16f)
+                        },
                         onDrawSurface = {
                             drawRect(glassTint)
                             accentTintColor?.let { drawRect(it.copy(alpha = 0.10f)) }
                             drawRect(
                                 Brush.verticalGradient(
-                                    0f to Color.White.copy(alpha = 0.30f),
-                                    0.5f to Color.Transparent,
+                                    0f to Color.White.copy(alpha = highlightAlpha),
+                                    0.42f to Color.Transparent,
                                     1f to Color.Transparent
                                 )
                             )
@@ -212,8 +256,8 @@ fun LiquidGlassSurface(
                         .drawBehind {
                             drawRect(
                                 Brush.verticalGradient(
-                                    0f to Color.White.copy(alpha = 0.30f),
-                                    0.5f to Color.Transparent,
+                                    0f to Color.White.copy(alpha = highlightAlpha),
+                                    0.42f to Color.Transparent,
                                     1f to Color.Transparent
                                 )
                             )

@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 
 @Suppress("UNUSED_PARAMETER")
@@ -30,6 +31,7 @@ fun LiquidGlassContainer(
         shape = shape,
         tintColor = Color(0xFF0E121B).copy(alpha = 0.22f),
         accentTintColor = tintColor.copy(alpha = 0.10f),
+        preset = LiquidGlassPreset.FloatingGlass,
         onClick = onClick,
         pressedScale = pressedScale,
         contentAlignment = contentAlignment,

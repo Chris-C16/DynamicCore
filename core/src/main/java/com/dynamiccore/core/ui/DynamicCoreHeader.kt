@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 
 @Composable
@@ -47,6 +48,7 @@ fun DynamicCoreHeader(
         LiquidGlassSurface(
             modifier = Modifier.size(44.dp),
             shape = CircleShape,
+            preset = LiquidGlassPreset.FloatingGlass,
             onClick = onOpenSettings
         ) {
             Icon(
