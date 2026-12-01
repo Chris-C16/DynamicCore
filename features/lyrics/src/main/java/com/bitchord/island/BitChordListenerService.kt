@@ -207,6 +207,10 @@ open class BitChordListenerService : NotificationListenerService() {
                 return
             }
             val wasPlaying = LyricsPlaybackStore.isPlaying.value
+            val optimisticPosition = LyricsPlaybackStore.rawPositionMs()
+            LyricsPlaybackStore.basePositionMs.value = optimisticPosition
+            LyricsPlaybackStore.baseRealtimeMs.value = SystemClock.elapsedRealtime()
+            LyricsPlaybackStore.isPlaying.value = !wasPlaying
             val firedNotif = fireCachedNotificationAction(
                 context = context,
                 preferredPkg = AppPreferences.getLaunchTargetPackage(context),
@@ -423,9 +427,21 @@ open class BitChordListenerService : NotificationListenerService() {
     private var isScreenInteractive = true
 
     private var currentTrackKey = ""
-    private var currentTitle = ""
-    private var currentArtist = ""
-    private var currentDurationMs = 0L
+    private var currentTitle: String
+        get() = LyricsPlaybackStore.title.value
+        set(value) {
+            LyricsPlaybackStore.title.value = value
+        }
+    private var currentArtist: String
+        get() = LyricsPlaybackStore.artist.value
+        set(value) {
+            LyricsPlaybackStore.artist.value = value
+        }
+    private var currentDurationMs: Long
+        get() = LyricsPlaybackStore.durationMs.value
+        set(value) {
+            LyricsPlaybackStore.durationMs.value = value
+        }
     private var currentCover: Bitmap? = null
     private var currentCoverSig = 0L
     private var currentPalette = CoverPalette()
@@ -671,6 +687,7 @@ open class BitChordListenerService : NotificationListenerService() {
         LyricsPlaybackStore.basePositionMs.value = optimisticPosition
         LyricsPlaybackStore.baseRealtimeMs.value = SystemClock.elapsedRealtime()
         LyricsPlaybackStore.isPlaying.value = optimisticPlaying
+        if (optimisticPlaying) startTicker() else stopTicker()
         syncLyrics(isPlaying = optimisticPlaying, forceImmediate = true)
         handler.postDelayed({
             val freshPlaybackState = resolveFreshMediaController()?.playbackState ?: return@postDelayed
@@ -1645,14 +1662,9 @@ open class BitChordListenerService : NotificationListenerService() {
         currentArtist = artist
         if (durationMs > 0L) {
             currentDurationMs = durationMs
-            LyricsPlaybackStore.durationMs.value = durationMs
         } else if (isNewTrack) {
             currentDurationMs = 0L
-            LyricsPlaybackStore.durationMs.value = 0L
         }
-
-        LyricsPlaybackStore.title.value = title
-        LyricsPlaybackStore.artist.value = artist
         if (isNewTrack) {
             currentNotificationCodec = null
             currentNotificationRateKhz = null

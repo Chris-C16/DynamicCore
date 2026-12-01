@@ -139,7 +139,7 @@ fun LiquidGlassSurface(
         animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
         label = "liquidPressBrightness"
     )
-    val glassTint = tintColor.copy(alpha = (tintColor.alpha + pressBoost).coerceIn(0f, 1f))
+    val glassTint = tintColor.copy(alpha = tintColor.alpha.coerceIn(0.15f, 0.22f))
     val border = BorderStroke(
         1.dp,
         Brush.linearGradient(
@@ -187,8 +187,8 @@ fun LiquidGlassSurface(
                             accentTintColor?.let { drawRect(it.copy(alpha = 0.10f)) }
                             drawRect(
                                 Brush.verticalGradient(
-                                    0f to Color.White.copy(alpha = 0.10f),
-                                    0.35f to Color.Transparent,
+                                    0f to Color.White.copy(alpha = 0.20f),
+                                    0.5f to Color.Transparent,
                                     1f to Color.Transparent
                                 )
                             )
@@ -198,7 +198,7 @@ fun LiquidGlassSurface(
                     Modifier.background(
                         Brush.verticalGradient(
                             listOf(
-                                Color.White.copy(alpha = 0.12f),
+                                    Color.White.copy(alpha = 0.20f),
                                 accentTintColor?.copy(alpha = 0.10f) ?: Color.Transparent,
                                 glassTint
                             )
@@ -209,17 +209,6 @@ fun LiquidGlassSurface(
             .border(border, shape),
         contentAlignment = contentAlignment
     ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = (0.16f + pressBoost).coerceAtMost(1f)),
-                        0.35f to Color.Transparent,
-                        1f to Color.Transparent
-                    )
-                )
-        )
         CompositionLocalProvider(
             LocalContentColor provides Color.White,
             LocalLiquidGlassDepth provides (LocalLiquidGlassDepth.current + 1)

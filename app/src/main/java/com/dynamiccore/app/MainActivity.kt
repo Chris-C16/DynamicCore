@@ -346,7 +346,7 @@ private fun FloatingLiquidTabBar(
                 },
                 highlight = { Highlight.Default.copy(alpha = 0.5f) },
                 shadow = { Shadow(alpha = 0.18f) },
-                onDrawSurface = { drawRect(Color(0xFF0E121B).copy(alpha = 0.26f)) }
+                onDrawSurface = { drawRect(Color(0xFF0E121B).copy(alpha = 0.20f)) }
             )
             .border(
                 1.dp,

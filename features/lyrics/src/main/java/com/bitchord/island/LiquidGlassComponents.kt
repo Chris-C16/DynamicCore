@@ -1930,10 +1930,11 @@ fun LiquidGlassLyricsPlayerScreen(
                             .padding(horizontal = if (compactDock) 10.dp else 16.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        LiquidEmbeddedScrubberRow(
+                        PlayerProgressBar(
                             isPlaying = isPlaying,
                             targetFps = targetFps,
                             durationMs = durationMs,
+                            basePositionMs = basePositionMs,
                             font = font,
                             onSeekTo = effectiveSeekTo,
                         )
@@ -2270,10 +2271,11 @@ fun LiquidGlassLyricsPlayerScreen(
 }
 
 @Composable
-private fun LiquidEmbeddedScrubberRow(
+private fun PlayerProgressBar(
     isPlaying: Boolean,
     targetFps: TargetFps,
     durationMs: Long,
+    basePositionMs: Long,
     font: FontFamily,
     onSeekTo: (Long) -> Unit
 ) {
@@ -2282,7 +2284,7 @@ private fun LiquidEmbeddedScrubberRow(
     var dragFraction by remember { mutableFloatStateOf(0f) }
     val rawPositionMs = remember { mutableLongStateOf(LyricsPlaybackStore.rawPositionMs()) }
 
-    LaunchedEffect(isPlaying, targetFps) {
+    LaunchedEffect(isPlaying, targetFps, durationMs, basePositionMs) {
         if (isPlaying) {
             val frameIntervalMs = (1000L / targetFps.fps.coerceAtLeast(1)).coerceAtLeast(8L)
             while (true) {
