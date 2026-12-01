@@ -13,7 +13,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 class LiquidGlassSurface @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
-) : androidx.compose.ui.platform.ComposeView(context, attrs, defStyleAttr) {
+) : AndroidView(context, attrs, defStyleAttr) {
 
     init {
         setContent {
