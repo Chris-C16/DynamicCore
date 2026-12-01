@@ -29,8 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -192,9 +194,12 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
         }
         item {
             Text(
-                "I tuoi moduli",
-                style = MaterialTheme.typography.titleMedium,
-                color = LiquidGlassPalette.SecondaryText,
+                "I TUOI MODULI",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    letterSpacing = 1.2.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = LiquidGlassPalette.SecondaryText.copy(alpha = 0.72f),
                 modifier = Modifier.padding(top = 2.dp)
             )
         }

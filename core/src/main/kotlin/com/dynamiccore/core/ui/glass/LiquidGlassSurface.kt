@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -46,8 +47,8 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 
 object LiquidGlassPalette {
-    val Background = Color(0xFF090A0F)
-    val Surface = Color(0xFF111722)
+    val Background = Color(0xFF0A0A0C)
+    val Surface = Color(0xFF121317)
     val PrimaryText = Color(0xFFF7F8FA)
     val SecondaryText = Color(0xFFB8C2D0)
     val MutedText = Color(0xFF8793A4)
@@ -195,18 +196,19 @@ fun LiquidGlassSurface(
         LiquidGlassPreset.CardGlass -> 0.045f
     }
     val border = BorderStroke(
-        0.8.dp,
+        0.5.dp,
         Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = (0.42f + pressBoost).coerceAtMost(0.72f)),
-                Color.White.copy(alpha = 0.06f),
-                Color.White.copy(alpha = (0.18f + pressBoost).coerceAtMost(0.42f))
+                Color.White.copy(alpha = (0.35f + pressBoost).coerceAtMost(0.68f)),
+                Color.White.copy(alpha = 0.05f),
+                Color.White.copy(alpha = (0.15f + pressBoost).coerceAtMost(0.40f))
             )
         )
     )
 
     Box(
         modifier = modifier
+            .shadow(4.dp, shape, clip = false)
             .clip(shape)
             .then(
                 if (onClick != null) {
@@ -247,6 +249,14 @@ fun LiquidGlassSurface(
                             drawRect(glassTint)
                             accentTintColor?.let { drawRect(it.copy(alpha = 0.08f)) }
                             drawRect(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.12f),
+                                        Color.White.copy(alpha = 0.04f)
+                                    )
+                                )
+                            )
+                            drawRect(
                                 Brush.linearGradient(
                                     0f to Color.White.copy(alpha = highlightAlpha),
                                     0.48f to Color.Transparent,
@@ -264,6 +274,14 @@ fun LiquidGlassSurface(
                             } ?: Modifier
                         )
                         .drawBehind {
+                            drawRect(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.12f),
+                                        Color.White.copy(alpha = 0.04f)
+                                    )
+                                )
+                            )
                             drawRect(
                                 Brush.linearGradient(
                                     0f to Color.White.copy(alpha = highlightAlpha),

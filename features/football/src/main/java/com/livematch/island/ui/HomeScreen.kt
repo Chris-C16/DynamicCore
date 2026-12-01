@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -266,6 +267,7 @@ fun HomeScreen(
                     matches.forEach { m ->
                         val selected = m.id == activeMatch?.id
                         val clk = MatchClock.computeDisplay(m, nowMs)
+                        val interactionSource = remember(m.id) { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
@@ -278,15 +280,19 @@ fun HomeScreen(
                                     if (selected) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.12f),
                                     RoundedCornerShape(50)
                                 )
-                                .clickable {
-                                    MatchStateRepository.switchActiveMatch(m.id)
-                                    MatchIslandForegroundService.syncNow(
-                                        context = context,
-                                        forceFloat = false,
-                                        isCriticalEvent = true,
-                                        forceNotify = true
-                                    )
-                                }
+                                .liquidPressEffect(
+                                    interactionSource = interactionSource,
+                                    pressedScale = 0.96f,
+                                    onClick = {
+                                        MatchStateRepository.switchActiveMatch(m.id)
+                                        MatchIslandForegroundService.syncNow(
+                                            context = context,
+                                            forceFloat = false,
+                                            isCriticalEvent = true,
+                                            forceNotify = true
+                                        )
+                                    }
+                                )
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Text(

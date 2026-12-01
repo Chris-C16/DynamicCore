@@ -1,12 +1,6 @@
 package com.livematch.island.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,15 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +39,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import com.dynamiccore.core.ui.glass.LiquidGlassButton
+import com.dynamiccore.core.ui.glass.LiquidGlassPalette
+import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.livematch.island.AppPreferences
 import com.livematch.island.engine.DirettaListenerService
 
@@ -63,12 +53,6 @@ fun PermissionsScreen(
     onContinueToHome: () -> Unit
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
-
-    val shaderStatus by LiquidGlassDiagnostics.shaderStatus.collectAsState()
-    val shaderSafeMode by AppPreferences.shaderSafeMode.collectAsState()
-    val shaderFailed = shaderSafeMode ||
-        (shaderStatus != "AGSL Vogel16 OK" && shaderStatus != "AGSL non inizializzato")
 
     val autoStartDone by AppPreferences.autoStartStepDone.collectAsState()
     var postNotifOk by remember { mutableStateOf(DirettaListenerService.areNotificationsEnabled(context)) }
@@ -76,23 +60,15 @@ fun PermissionsScreen(
     var batteryOk by remember { mutableStateOf(DirettaListenerService.isIgnoringBatteryOptimizations(context)) }
     var awaitingAutoStartReturn by remember { mutableStateOf(false) }
 
-    var rootTopLeft by remember { mutableStateOf(Offset.Zero) }
-    var badgeBounds by remember { mutableStateOf(Rect.Zero) }
-    var card1Bounds by remember { mutableStateOf(Rect.Zero) }
-    var card2Bounds by remember { mutableStateOf(Rect.Zero) }
-    var card3Bounds by remember { mutableStateOf(Rect.Zero) }
-    var card4Bounds by remember { mutableStateOf(Rect.Zero) }
-    var ctaBounds by remember { mutableStateOf(Rect.Zero) }
-
     fun recheckAll() {
-        val pOk = DirettaListenerService.areNotificationsEnabled(context)
-        val lOk = DirettaListenerService.isNotificationAccessGranted(context)
-        val bOk = DirettaListenerService.isIgnoringBatteryOptimizations(context)
-        postNotifOk = pOk
-        listenerGranted = lOk
-        batteryOk = bOk
-        if (bOk) AppPreferences.markBatteryStepDone(context, true)
-        if (pOk && lOk) {
+        val notificationsGranted = DirettaListenerService.areNotificationsEnabled(context)
+        val notificationListenerGranted = DirettaListenerService.isNotificationAccessGranted(context)
+        val batteryUnrestricted = DirettaListenerService.isIgnoringBatteryOptimizations(context)
+        postNotifOk = notificationsGranted
+        listenerGranted = notificationListenerGranted
+        batteryOk = batteryUnrestricted
+        if (batteryUnrestricted) AppPreferences.markBatteryStepDone(context, true)
+        if (notificationsGranted && notificationListenerGranted) {
             DirettaListenerService.ensureConnected(context)
         }
     }
@@ -114,37 +90,13 @@ fun PermissionsScreen(
         onDispose { owner?.lifecycle?.removeObserver(observer) }
     }
 
-    val badgeRad = with(density) { 24.dp.toPx() }
-    val cardRad = with(density) { 26.dp.toPx() }
-    val ctaRad = with(density) { 26.dp.toPx() }
-
-    val renderEffect = rememberLiquidGlassRenderEffect(
-        shape0 = if (badgeBounds.isEmpty) GlassShapeSpec() else GlassShapeSpec(badgeBounds.translate(-rootTopLeft.x, -rootTopLeft.y), badgeRad, 1.0f),
-        shape1 = if (card1Bounds.isEmpty) GlassShapeSpec() else GlassShapeSpec(card1Bounds.translate(-rootTopLeft.x, -rootTopLeft.y), cardRad, 1.0f),
-        shape2 = if (card2Bounds.isEmpty) GlassShapeSpec() else GlassShapeSpec(card2Bounds.translate(-rootTopLeft.x, -rootTopLeft.y), cardRad, 1.0f),
-        shape3 = if (card3Bounds.isEmpty) GlassShapeSpec() else GlassShapeSpec(card3Bounds.translate(-rootTopLeft.x, -rootTopLeft.y), cardRad, 1.0f),
-        shape4 = if (card4Bounds.isEmpty) GlassShapeSpec() else GlassShapeSpec(card4Bounds.translate(-rootTopLeft.x, -rootTopLeft.y), cardRad, 1.0f),
-        shape5 = if (ctaBounds.isEmpty) GlassShapeSpec() else GlassShapeSpec(ctaBounds.translate(-rootTopLeft.x, -rootTopLeft.y), ctaRad, 1.35f),
-        densityPx = density.density
-    )
-
     val essentialReady = postNotifOk && listenerGranted
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onGloballyPositioned { rootTopLeft = it.boundsInRoot().topLeft }
+            .background(LiquidGlassPalette.Background)
     ) {
-        // Layer 0: Backdrop sotto shader AGSL
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { this.renderEffect = renderEffect }
-        ) {
-            LiquidFootballBackdrop(homeAccentHex = "#2563EB", awayAccentHex = "#22C55E")
-        }
-
-        // Layer 1: Contenuto cristallino non filtrato
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -152,52 +104,55 @@ fun PermissionsScreen(
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(72.dp)
-                    .reportBoundsInRoot { badgeBounds = it }
-                    .iosGlassFallbackSurface(shaderFailed, RoundedCornerShape(24.dp), tintAlpha = 0.42f)
-                    .iosGlassSurfaceBorder(RoundedCornerShape(24.dp), elevated = true)
+            LiquidGlassSurface(
+                modifier = Modifier.size(72.dp),
+                shape = RoundedCornerShape(24.dp),
+                tintColor = LiquidGlassPalette.Accent.copy(alpha = 0.1f)
             ) {
-                LiveMatchGlassEmblem(modifier = Modifier.size(50.dp))
+                LiveMatchGlassEmblem(modifier = Modifier.size(48.dp))
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(18.dp))
 
             Text(
                 text = "LiveMatch Island",
                 fontFamily = font,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 27.sp,
-                letterSpacing = (-0.7).sp,
-                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 28.sp,
+                letterSpacing = (-0.6).sp,
+                color = LiquidGlassPalette.PrimaryText,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = "Configura i permessi HyperOS 3 per gol istantanei nella pillola.",
+                text = "Configura i permessi HyperOS per ricevere gli aggiornamenti partita nella pillola.",
                 fontFamily = font,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.5.sp,
-                color = Color(0xFFCBD5E1),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = LiquidGlassPalette.SecondaryText.copy(alpha = 0.78f),
                 textAlign = TextAlign.Center
             )
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = "CONFIGURAZIONE",
+                fontFamily = font,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp,
+                letterSpacing = 1.2.sp,
+                color = LiquidGlassPalette.MutedText,
+                modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 10.dp)
+            )
 
             PermissionStepCard(
                 stepNumber = "1",
                 title = "Notifiche & HyperIsland",
-                subtitle = "Obbligatorio per mostrare punteggi e gol live in tempo reale.",
+                subtitle = "Necessarie per mostrare punteggi e gol live.",
                 buttonLabel = if (postNotifOk) "Attivo" else "Consenti",
                 completed = postNotifOk,
-                shaderFailed = shaderFailed,
                 font = font,
-                onBounds = { card1Bounds = it },
                 onClick = onRequestNotifications
             )
 
@@ -205,13 +160,11 @@ fun PermissionsScreen(
 
             PermissionStepCard(
                 stepNumber = "2",
-                title = "Accesso alle Notifiche",
-                subtitle = "Intercetta istantaneamente le notifiche push di Diretta / Flashscore.",
+                title = "Accesso alle notifiche",
+                subtitle = "Permette di leggere gli aggiornamenti di Diretta e Flashscore.",
                 buttonLabel = if (listenerGranted) "Attivo" else "Attiva",
                 completed = listenerGranted,
-                shaderFailed = shaderFailed,
                 font = font,
-                onBounds = { card2Bounds = it },
                 onClick = { SystemSettingsNavigator.openNotificationListenerSettings(context) }
             )
 
@@ -220,12 +173,10 @@ fun PermissionsScreen(
             PermissionStepCard(
                 stepNumber = "3",
                 title = "Batteria senza restrizioni",
-                subtitle = "Evita che HyperOS sospenda l'orologio partita o i gol in background.",
+                subtitle = "Consigliata per mantenere attivi gli aggiornamenti in background.",
                 buttonLabel = if (batteryOk) "Attivo" else "Imposta",
                 completed = batteryOk,
-                shaderFailed = shaderFailed,
                 font = font,
-                onBounds = { card3Bounds = it },
                 onClick = { SystemSettingsNavigator.requestIgnoreBatteryOptimizations(context) }
             )
 
@@ -233,13 +184,11 @@ fun PermissionsScreen(
 
             PermissionStepCard(
                 stepNumber = "4",
-                title = "Avvio Automatico Xiaomi",
-                subtitle = "Consente al listener di riagganciarsi automaticamente dopo il riavvio.",
-                buttonLabel = if (autoStartDone) "Aperto" else "AutoStart",
+                title = "Avvio automatico Xiaomi",
+                subtitle = "Consente al listener di riagganciarsi dopo il riavvio.",
+                buttonLabel = if (autoStartDone) "Aperto" else "Apri",
                 completed = autoStartDone,
-                shaderFailed = shaderFailed,
                 font = font,
-                onBounds = { card4Bounds = it },
                 onClick = {
                     awaitingAutoStartReturn = true
                     SystemSettingsNavigator.openXiaomiAutoStartOrAppInfo(context)
@@ -248,33 +197,21 @@ fun PermissionsScreen(
 
             Spacer(Modifier.height(22.dp))
 
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .reportBoundsInRoot { ctaBounds = it }
-                    .iosGlassFallbackSurface(shaderFailed, RoundedCornerShape(26.dp), tintAlpha = 0.56f)
-                    .iosGlassSurfaceBorder(
-                        shape = RoundedCornerShape(26.dp),
-                        elevated = essentialReady,
-                        tintColor = if (essentialReady) {
-                            Color(0xFF22C55E).copy(alpha = 0.34f)
-                        } else {
-                            Color.White.copy(alpha = 0.06f)
-                        }
-                    )
-                    .clickable(enabled = essentialReady) {
-                        DirettaListenerService.ensureConnected(context)
-                        onContinueToHome()
-                    }
+            LiquidGlassButton(
+                onClick = {
+                    DirettaListenerService.ensureConnected(context)
+                    onContinueToHome()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = essentialReady
             ) {
                 Text(
-                    text = if (essentialReady) "Entra in LiveMatch Island" else "Attiva almeno passi 1 e 2",
+                    text = if (essentialReady) "Continua" else "Attiva notifiche per continuare",
                     fontFamily = font,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = if (essentialReady) Color.White else Color.White.copy(alpha = 0.55f)
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (essentialReady) LiquidGlassPalette.PrimaryText
+                    else LiquidGlassPalette.MutedText,
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -288,100 +225,69 @@ private fun PermissionStepCard(
     subtitle: String,
     buttonLabel: String,
     completed: Boolean,
-    shaderFailed: Boolean,
     font: FontFamily,
-    onBounds: (Rect) -> Unit,
     onClick: () -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.975f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 520f),
-        label = "permCardScale"
-    )
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .reportBoundsInRoot(onBounds)
-            .iosGlassFallbackSurface(shaderFailed, RoundedCornerShape(26.dp), tintAlpha = 0.44f)
-            .iosGlassSurfaceBorder(RoundedCornerShape(26.dp), elevated = !completed, pressed = pressed)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+    LiquidGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        onClick = onClick,
+        pressedScale = 0.98f
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
+        Row(
             modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(
-                    if (completed) Color(0xFF22C55E).copy(alpha = 0.28f)
-                    else Color.White.copy(alpha = 0.10f)
-                )
-                .border(
-                    width = 1.dp,
-                    color = if (completed) Color(0xFF86EFAC) else Color.White.copy(alpha = 0.35f),
-                    shape = CircleShape
-                )
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = if (completed) "✓" else stepNumber,
-                fontFamily = font,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                color = if (completed) Color(0xFF86EFAC) else Color.White
-            )
-        }
-
-        Spacer(Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontFamily = font,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                color = Color.White
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                fontFamily = font,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = Color(0xFFCBD5E1)
-            )
-        }
-
-        Spacer(Modifier.width(10.dp))
-
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(width = 86.dp, height = 36.dp)
-                .iosGlassSurfaceBorder(
-                    shape = RoundedCornerShape(50),
-                    elevated = !completed,
-                    pressed = pressed,
-                    tintColor = if (completed) Color(0xFF22C55E).copy(alpha = 0.25f) else Color.Transparent
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(38.dp)
+                    .background(
+                        if (completed) LiquidGlassPalette.Success.copy(alpha = 0.18f)
+                        else Color.White.copy(alpha = 0.08f),
+                        CircleShape
+                    )
+            ) {
+                Text(
+                    text = if (completed) "✓" else stepNumber,
+                    fontFamily = font,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = if (completed) LiquidGlassPalette.Success else LiquidGlassPalette.SecondaryText
                 )
-        ) {
+            }
+
+            Spacer(Modifier.width(12.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = title,
+                    fontFamily = font,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    color = LiquidGlassPalette.PrimaryText
+                )
+                Text(
+                    text = subtitle,
+                    fontFamily = font,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = LiquidGlassPalette.SecondaryText.copy(alpha = 0.74f)
+                )
+            }
+
+            Spacer(Modifier.width(10.dp))
             Text(
                 text = buttonLabel,
                 fontFamily = font,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.5.sp,
-                color = if (completed) Color(0xFF86EFAC) else Color.White
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                color = if (completed) LiquidGlassPalette.Success else LiquidGlassPalette.Accent
             )
         }
     }

@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,11 +19,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.dynamiccore.core.DynamicGlassCard
 import com.dynamiccore.core.ui.glass.LiquidGlassButton
+import com.dynamiccore.core.ui.glass.LiquidGlassPalette
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -77,15 +82,35 @@ fun LocationScreen(modifier: Modifier = Modifier) {
 
     LazyColumn(
         modifier = modifier.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("Life360 · Geofencing locale", style = MaterialTheme.typography.headlineSmall)
-            Text("Usa solo dati accessibili con il tuo token autorizzato. La disponibilità degli endpoint e dei dati dipende da Life360; la modalità Test funziona senza token.")
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "Luoghi",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = LiquidGlassPalette.PrimaryText
+                )
+                Text(
+                    "Life360 · Geofencing locale",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = LiquidGlassPalette.SecondaryText
+                )
+                Text(
+                    "Usa solo dati accessibili con il tuo token autorizzato. La disponibilità degli endpoint dipende da Life360; la modalità Test funziona senza token.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LiquidGlassPalette.SecondaryText.copy(alpha = 0.72f)
+                )
+            }
+        }
+        item {
+            LocationSectionHeading("CONFIGURAZIONE")
         }
         item {
             DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Autenticazione", style = MaterialTheme.typography.titleMedium)
                     Text(if (tokenConfigured) "Bearer Token salvato e cifrato" else "Token non configurato")
                     OutlinedTextField(
@@ -135,15 +160,18 @@ fun LocationScreen(modifier: Modifier = Modifier) {
         }
         if (selectedCircle != null) {
             item {
+                LocationSectionHeading("MEMBRI DELLA CERCHIA")
+            }
+            item {
                 DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Persone da monitorare", style = MaterialTheme.typography.titleMedium)
                         LiquidGlassButton(onClick = {
                             execute { members = repository.fetchMembersForSelectedCircle() }
                         }) { Text("Aggiorna elenco persone") }
                         members.forEach { member ->
-                            Row {
-                                Checkbox(
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Switch(
                                     checked = member.id in selectedMemberIds,
                                     onCheckedChange = { checked ->
                                         val updated = if (checked) {
@@ -155,7 +183,11 @@ fun LocationScreen(modifier: Modifier = Modifier) {
                                         execute { repository.selectMembers(updated) }
                                     }
                                 )
-                                Text(member.name, modifier = Modifier.padding(top = 12.dp))
+                                Text(
+                                    member.name,
+                                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                                    color = LiquidGlassPalette.SecondaryText
+                                )
                             }
                         }
                     }
@@ -163,8 +195,11 @@ fun LocationScreen(modifier: Modifier = Modifier) {
             }
         }
         item {
+            LocationSectionHeading("LUOGHI SALVATI")
+        }
+        item {
             DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         if (editingPlaceId == null) "Aggiungi luogo" else "Modifica luogo",
                         style = MaterialTheme.typography.titleMedium
@@ -223,8 +258,11 @@ fun LocationScreen(modifier: Modifier = Modifier) {
             }
         }
         item {
+            LocationSectionHeading("AGGIORNAMENTO E SERVIZIO")
+        }
+        item {
             DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Aggiornamento", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = interval,
@@ -273,9 +311,13 @@ fun LocationScreen(modifier: Modifier = Modifier) {
         error?.let { text -> item { Text(text, color = MaterialTheme.colorScheme.error) } }
         snapshot?.let { current ->
             item {
+                LocationSectionHeading("STATO ATTUALE")
+            }
+            item {
                 Text(
                     "Ultimo aggiornamento: ${DateFormat.getDateTimeInstance().format(Date(current.updatedAtMs))}",
-                    style = MaterialTheme.typography.titleMedium
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LiquidGlassPalette.SecondaryText
                 )
             }
             items(current.members, key = { it.id }) { member ->
@@ -286,6 +328,19 @@ fun LocationScreen(modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+@Composable
+private fun LocationSectionHeading(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall.copy(
+            letterSpacing = 1.2.sp,
+            fontWeight = FontWeight.SemiBold
+        ),
+        color = Color.White.copy(alpha = 0.52f),
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+    )
 }
 
 @Composable
@@ -308,13 +363,13 @@ private fun MemberCard(member: CircleMember, places: List<TrackedPlace>) {
         DateFormat.getDateTimeInstance().format(Date(it))
     } ?: "Orario non disponibile"
     DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(member.name, style = MaterialTheme.typography.titleMedium)
-            Text(placeStatus)
-            Text("Batteria: ${member.batteryPercent?.let { "$it%" } ?: "n/d"}")
-            Text("Ricarica: ${member.charging?.let { if (it) "sì" else "no" } ?: "n/d"}")
-            Text("Movimento: ${member.moving?.let { if (it) "in movimento" else "fermo" } ?: "n/d"}")
-            Text("Ultimo aggiornamento: $lastSeen")
+            Text(placeStatus, color = LiquidGlassPalette.SecondaryText)
+            Text("Batteria: ${member.batteryPercent?.let { "$it%" } ?: "n/d"}", color = LiquidGlassPalette.SecondaryText)
+            Text("Ricarica: ${member.charging?.let { if (it) "sì" else "no" } ?: "n/d"}", color = LiquidGlassPalette.SecondaryText)
+            Text("Movimento: ${member.moving?.let { if (it) "in movimento" else "fermo" } ?: "n/d"}", color = LiquidGlassPalette.SecondaryText)
+            Text("Ultimo aggiornamento: $lastSeen", color = LiquidGlassPalette.MutedText)
         }
     }
 }

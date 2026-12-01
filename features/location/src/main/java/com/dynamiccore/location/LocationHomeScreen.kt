@@ -40,10 +40,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.dynamiccore.core.ui.glass.LiquidGlassButton
@@ -149,6 +151,9 @@ fun LocationHomeScreen(
             )
         }
         item {
+            LocationHomeSectionLabel("AZIONI")
+        }
+        item {
             DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(15.dp),
@@ -170,6 +175,9 @@ fun LocationHomeScreen(
                     }
                 }
             }
+        }
+        item {
+            LocationHomeSectionLabel("STATO ATTUALE")
         }
         item {
             DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -212,6 +220,9 @@ fun LocationHomeScreen(
             item { Text(error.orEmpty(), color = MaterialTheme.colorScheme.error) }
         }
         val members = snapshot?.members.orEmpty()
+        item {
+            LocationHomeSectionLabel("CERCHIA")
+        }
         if (members.isEmpty()) {
             item {
                 DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -231,6 +242,9 @@ fun LocationHomeScreen(
             items(members, key = { it.id }) { member ->
                 LocationMemberCard(member, places)
             }
+        }
+        item {
+            LocationHomeSectionLabel("LUOGHI SALVATI")
         }
         item {
             Row(
@@ -365,6 +379,19 @@ fun LocationHomeScreen(
             }
         }
     }
+}
+
+@Composable
+private fun LocationHomeSectionLabel(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall.copy(
+            letterSpacing = 1.2.sp,
+            fontWeight = FontWeight.SemiBold
+        ),
+        color = LiquidGlassPalette.SecondaryText.copy(alpha = 0.62f),
+        modifier = Modifier.padding(start = 4.dp)
+    )
 }
 
 @Composable

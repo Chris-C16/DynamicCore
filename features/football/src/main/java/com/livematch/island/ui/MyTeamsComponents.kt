@@ -121,9 +121,13 @@ private fun FilterModePill(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) Color(0xFF2563EB).copy(alpha = 0.44f) else Color.White.copy(alpha = 0.07f))
-            .border(1.dp, if (selected) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
-            .liquidPressEffect(onClick = onClick, pressedScale = 0.90f)
+            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.055f))
+            .border(
+                0.7.dp,
+                if (selected) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.14f),
+                RoundedCornerShape(50)
+            )
+            .liquidPressEffect(onClick = onClick, pressedScale = 0.96f)
             .padding(vertical = 10.dp)
     ) {
         Text(
@@ -172,7 +176,7 @@ fun LiveSimulatorPanelCard(
 
     DynamicGlassCard(
         modifier = Modifier.fillMaxWidth(),
-        contentModifier = Modifier.padding(16.dp)
+        contentModifier = Modifier.padding(18.dp)
     ) {
         Text(
             text = "TESTA LA PILLOLA (SIMULATORE 13 EVENTI)",
@@ -236,14 +240,21 @@ fun LiveSimulatorPanelCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (selected) Color(0xFF0EA5E9).copy(alpha = 0.36f) else Color.White.copy(alpha = 0.07f))
-                        .border(0.8.dp, if (selected) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
-                        .clickable {
-                            simCompIdx = idx
-                            simCustomRound = preset.defaultRound
-                            simHomeIdx = ClubCatalog.indexOfTeam(preset.defaultHomeTeam, simHomeIdx)
-                            simAwayIdx = ClubCatalog.indexOfTeam(preset.defaultAwayTeam, simAwayIdx)
-                        }
+                                    .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.055f))
+                                    .border(
+                                        0.7.dp,
+                                        if (selected) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.14f),
+                                        RoundedCornerShape(50)
+                                    )
+                                    .liquidPressEffect(
+                                        pressedScale = 0.96f,
+                                        onClick = {
+                                            simCompIdx = idx
+                                            simCustomRound = preset.defaultRound
+                                            simHomeIdx = ClubCatalog.indexOfTeam(preset.defaultHomeTeam, simHomeIdx)
+                                            simAwayIdx = ClubCatalog.indexOfTeam(preset.defaultAwayTeam, simAwayIdx)
+                                        }
+                                    )
                         .padding(horizontal = 11.dp, vertical = 6.dp)
                 ) {
                     Text(

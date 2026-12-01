@@ -27,6 +27,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.bitchord.island.AppPreferences as LyricsPreferences
 import com.bitchord.island.PreferredPlayer
@@ -78,7 +80,7 @@ fun SettingsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.88f),
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             preset = LiquidGlassPreset.CardGlass,
             contentAlignment = Alignment.TopStart
         ) {
@@ -107,12 +109,23 @@ fun SettingsSheet(
                     }
                 }
 
-                Text(
-                    "Impostazioni DynamicCore",
-                    style = MaterialTheme.typography.titleLarge,
-                color = LiquidGlassPalette.PrimaryText,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
-                )
+                Column(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        "Impostazioni",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = LiquidGlassPalette.PrimaryText
+                    )
+                    Text(
+                        "PERSONALIZZA LA TUA ESPERIENZA",
+                        style = MaterialTheme.typography.labelSmall,
+                        letterSpacing = 1.1.sp,
+                        color = LiquidGlassPalette.MutedText
+                    )
+                }
 
                 Spacer(Modifier.height(8.dp))
 
@@ -173,9 +186,12 @@ private fun MusicSettingsPanel() {
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 32.dp)
     ) {
         item {
+            SettingsSectionLabel("RIPRODUZIONE")
+        }
+        item {
             DynamicGlassCard(Modifier.fillMaxWidth()) {
                 Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text("Player predefinito", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -210,9 +226,12 @@ private fun MusicSettingsPanel() {
             }
         }
         item {
+            SettingsSectionLabel("SINCRONIZZAZIONE")
+        }
+        item {
             DynamicGlassCard(Modifier.fillMaxWidth()) {
                 Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("Sincronizzazione testi", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -228,9 +247,12 @@ private fun MusicSettingsPanel() {
             }
         }
         item {
+            SettingsSectionLabel("INTERFACCIA")
+        }
+        item {
             DynamicGlassCard(Modifier.fillMaxWidth()) {
                 Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("Frequenza interfaccia", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -285,9 +307,12 @@ private fun FootballSettingsPanel() {
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 32.dp)
     ) {
         item {
+            SettingsSectionLabel("PREFERENZE PARTITA")
+        }
+        item {
             DynamicGlassCard(Modifier.fillMaxWidth()) {
                 Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("Frequenza interfaccia", style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -334,7 +359,14 @@ private fun FootballSettingsPanel() {
             }
         }
         item {
-            Text("Log notifiche Diretta / Flashscore", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            SettingsSectionLabel("ATTIVITÀ RECENTE")
+        }
+        item {
+            Text(
+                "Log notifiche Diretta / Flashscore",
+                style = MaterialTheme.typography.titleMedium,
+                color = LiquidGlassPalette.PrimaryText
+            )
         }
         if (rawLogs.isEmpty()) {
             item { Text("Nessun evento registrato.", color = Color.White.copy(alpha = 0.6f)) }
@@ -358,4 +390,17 @@ private fun FootballSettingsPanel() {
         }
         item { Spacer(Modifier.height(8.dp)) }
     }
+}
+
+@Composable
+private fun SettingsSectionLabel(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelSmall.copy(
+            letterSpacing = 1.1.sp,
+            fontWeight = FontWeight.SemiBold
+        ),
+        color = LiquidGlassPalette.SecondaryText.copy(alpha = 0.62f),
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+    )
 }
