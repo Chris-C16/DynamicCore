@@ -36,6 +36,22 @@ class HyperIslandCoordinatorTest {
     }
 
     @Test
+    fun moduleBaseCanBePreparedBeforeItBecomesAvailable() = runTest {
+        val coordinator = HyperIslandCoordinator(this)
+        coordinator.registerModules(listOf(LyricsIslandModule, FootballIslandModule, LocationIslandModule))
+        val location = IslandContent.Location("Cerchia · In attesa", "0 luoghi monitorati")
+
+        coordinator.updateBase(location, markAvailable = false)
+
+        assertFalse("location" in coordinator.state.value.modules)
+        assertEquals(location, coordinator.state.value.moduleContent["location"])
+
+        coordinator.setModuleAvailable("location", true)
+        assertEquals(listOf("location"), coordinator.state.value.modules)
+        assertEquals(location, coordinator.state.value.compactContent)
+    }
+
+    @Test
     fun yellowCardPreemptsMusicAndRestoresItWhenAlertExpires() = runTest {
         val coordinator = HyperIslandCoordinator(this)
         val music = IslandContent.Music("Synchronized track", "Artist", isPlaying = true)

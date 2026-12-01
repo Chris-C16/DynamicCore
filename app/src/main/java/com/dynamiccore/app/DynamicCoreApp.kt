@@ -7,6 +7,7 @@ import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.HyperIslandNotificationRouter
 import com.dynamiccore.core.LyricsIslandModule
 import com.dynamiccore.core.LocationIslandModule
+import com.dynamiccore.location.LocationIslandNotifier
 import com.dynamiccore.location.LocationPollingService
 import com.livematch.island.AppPreferences as FootballPreferences
 import com.livematch.island.island.MatchIslandForegroundService
@@ -45,5 +46,6 @@ class DynamicCoreApp : Application() {
         router.registerModuleRefreshHandler("location") {
             LocationPollingService.refreshNow(this)
         }
+        LocationIslandNotifier(this).publishInitialSnapshot()
     }
 }

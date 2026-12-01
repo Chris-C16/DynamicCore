@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 
@@ -39,12 +40,24 @@ fun DynamicCoreHeader(
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, color = titleColor)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    modifier = Modifier.weight(1f),
+    verticalArrangement = Arrangement.spacedBy(2.dp)
+) {
+    Text(
+        text = title, 
+        style = MaterialTheme.typography.headlineSmall, 
+        color = titleColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+    Text(
+        text = subtitle, 
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
         LiquidGlassSurface(
             modifier = Modifier.size(44.dp),
             shape = CircleShape,

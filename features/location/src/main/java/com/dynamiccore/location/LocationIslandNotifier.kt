@@ -25,23 +25,32 @@ class LocationIslandNotifier(context: Context) {
     private val notificationManager =
         appContext.getSystemService(NotificationManager::class.java)
 
-    fun publishSnapshot(snapshot: LocationSnapshot, places: List<TrackedPlace>) {
-        if (snapshot.members.isEmpty()) {
-            HyperIslandCoordinator.shared.clearModuleContent("location")
-            HyperIslandNotificationRouter.shared.removeBase("location")
-            return
-        }
-        HyperIslandCoordinator.shared.updateBase(
-            IslandContent.Location(
-                title = "${snapshot.members.size} persone",
-                subtitle = "${places.size} luoghi monitorati",
-                details = snapshot.members.map { it.name }
-            )
+    fun publishInitialSnapshot() {
+        publishSnapshot(
+            snapshot = LocationSnapshot(
+                members = emptyList(),
+                transitions = emptyList(),
+                updatedAtMs = System.currentTimeMillis()
+            ),
+            places = emptyList()
         )
+    }
+
+    fun publishSnapshot(snapshot: LocationSnapshot, places: List<TrackedPlace>) {
+        val content = IslandContent.Location(
+            title = if (snapshot.members.isEmpty()) "Cerchia · In attesa" else "${snapshot.members.size} persone",
+            subtitle = "${places.size} luoghi monitorati",
+            details = if (snapshot.members.isEmpty()) listOf("Nessun membro attivo") else snapshot.members.map { it.name }
+        )
+        val coordinator = HyperIslandCoordinator.shared
+        val currentState = coordinator.state.value
         HyperIslandNotificationRouter.shared.submitBase(
             moduleId = "location",
-            notification = buildSnapshotNotification(snapshot, places)
+            notification = buildSnapshotNotification(snapshot, places),
+            deferUntilSelected = snapshot.members.isEmpty() &&
+                currentState.selectedModuleId != "location"
         )
+        coordinator.updateBase(content, markAvailable = true)
     }
 
     fun publishTransition(
@@ -186,13 +195,8 @@ class LocationIslandNotifier(context: Context) {
             )
         )
         val nextModuleIntent = IslandModuleSwitchReceiver.nextPendingIntent(appContext, "location")
-        views.setViewVisibility(
-            R.id.btn_switch_island_mode,
-            if (nextModuleIntent == null) View.GONE else View.VISIBLE
-        )
-        if (nextModuleIntent != null) {
-            views.setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
-        }
+        views.setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
+        views.setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
         if (members.isEmpty()) {
             views.setViewVisibility(R.id.tv_location_empty, View.VISIBLE)
             views.setViewVisibility(R.id.ll_location_members, View.GONE)

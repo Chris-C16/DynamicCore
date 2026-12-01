@@ -56,11 +56,10 @@ class IslandModuleSwitchReceiver : BroadcastReceiver() {
             )
         }
 
-        fun nextPendingIntent(context: Context, currentModuleId: String): PendingIntent? {
-            if (!HyperIslandNotificationRouter.shared.hasOtherAvailableModule(currentModuleId)) {
-                return null
+        fun nextPendingIntent(context: Context, currentModuleId: String): PendingIntent {
+            val requestCode = requireNotNull(CYCLE_REQUEST_CODES[currentModuleId]) {
+                "Unknown island module: $currentModuleId"
             }
-            val requestCode = CYCLE_REQUEST_CODES[currentModuleId] ?: 200
             return PendingIntent.getBroadcast(
                 context,
                 requestCode,

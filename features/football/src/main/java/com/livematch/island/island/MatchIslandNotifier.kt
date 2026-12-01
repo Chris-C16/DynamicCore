@@ -546,12 +546,8 @@ class MatchIslandNotifier(context: Context) {
             setOnClickPendingIntent(R.id.btn_match_next, nextMatchPending)
             setOnClickPendingIntent(R.id.btn_close_island, closePending)
             val nextModuleIntent = IslandModuleSwitchReceiver.nextPendingIntent(appContext, "football")
-            if (nextModuleIntent != null) {
-                setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
-                setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
-            } else {
-                setViewVisibility(R.id.btn_switch_island_mode, View.GONE)
-            }
+            setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
+            setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
         }
 
         // Spec HyperOS 3 (>= 88x88 px) + chiavi identiche tra miui.focus.pics e picInfo.pic

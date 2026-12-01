@@ -72,9 +72,11 @@ class HyperIslandCoordinator(
         }
     }
 
-    fun updateBase(content: IslandContent) {
+    fun updateBase(content: IslandContent, markAvailable: Boolean = true) {
         synchronized(lock) {
-            availableModuleIds.add(content.moduleId)
+            if (markAvailable) {
+                availableModuleIds.add(content.moduleId)
+            }
             val available = registeredModuleIds.filter(availableModuleIds::contains)
             val current = mutableState.value
             mutableState.value = mutableState.value.copy(

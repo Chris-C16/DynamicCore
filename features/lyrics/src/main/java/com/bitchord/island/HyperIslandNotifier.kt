@@ -844,9 +844,7 @@ class HyperIslandNotifier(private val context: Context) {
         rv.setOnClickPendingIntent(R.id.btn_next, buildNextTrackPendingIntent())
         val nextModuleIntent = IslandModuleSwitchReceiver.nextPendingIntent(context, "lyrics")
         rv.setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
-        if (nextModuleIntent != null) {
-            rv.setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
-        }
+        rv.setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
 
         return rv
     }

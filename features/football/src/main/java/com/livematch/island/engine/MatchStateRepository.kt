@@ -791,27 +791,11 @@ object MatchStateRepository {
         activeCandidate: EspnLiveMatchCandidate,
         nowMs: Long = System.currentTimeMillis()
     ): LiveMatch? = synchronized(lock) {
-        val uniqueCandidates = candidates.distinctBy { candidate ->
-            val canonicalHome = TeamAliasRegistry.resolveSearchAlias(candidate.homeTeam)
-            val canonicalAway = TeamAliasRegistry.resolveSearchAlias(candidate.awayTeam)
-            TeamIdentityHelper.buildMatchId(canonicalHome, canonicalAway, isDemo = false)
-        }
-        if (uniqueCandidates.isEmpty()) return@synchronized null
-
-        val attachedMatches = uniqueCandidates.map { candidate ->
-            candidate to ingestEspnLiveCandidateLocked(candidate, nowMs)
-        }
-        val activeMatchId = TeamIdentityHelper.buildMatchId(
-            TeamAliasRegistry.resolveSearchAlias(activeCandidate.homeTeam),
-            TeamAliasRegistry.resolveSearchAlias(activeCandidate.awayTeam),
-            isDemo = false
-        )
-        val activeMatch = attachedMatches.firstOrNull { it.second.id == activeMatchId }?.second
-            ?: return@synchronized null
-
-        _activeMatchId.value = activeMatch.id
+        // Aggancia SOLO la partita scelta (activeCandidate), ignorando il resto del palinsesto
+        val attachedMatch = ingestEspnLiveCandidateLocked(activeCandidate, nowMs)
+        _activeMatchId.value = attachedMatch.id
         emitAndPersistLocked()
-        activeMatch
+        attachedMatch
     }
 
     private fun ingestEspnLiveCandidateLocked(
