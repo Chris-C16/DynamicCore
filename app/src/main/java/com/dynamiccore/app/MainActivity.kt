@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -136,13 +137,11 @@ private fun DynamicCoreHome() {
     }
 
     if (!setupReadiness.isReady) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF090C12))
-        ) {
-            PermissionsSetupScreen(Modifier.fillMaxSize())
-        }
+        LiquidGlassBackdropLayout(
+            modifier = Modifier.fillMaxSize(),
+            content = { LiquidGlassAmbientBackground() },
+            overlay = { PermissionsSetupScreen(Modifier.fillMaxSize()) }
+        )
     } else {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val compactWindow = maxHeight < 650.dp || maxWidth < 360.dp
@@ -150,19 +149,8 @@ private fun DynamicCoreHome() {
                 LiquidGlassBackdropLayout(
                     modifier = Modifier.fillMaxSize(),
                     content = {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color(0xFF090C12),
-                                            Color(0xFF111622),
-                                            Color(0xFF090C12)
-                                        )
-                                    )
-                                )
-                        ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            LiquidGlassAmbientBackground()
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -205,22 +193,78 @@ private fun DynamicCoreHome() {
                         }
                     },
                     overlay = {
-                        FloatingLiquidTabBar(
-                            selected = selectedTab,
-                            onSelect = { selectedTab = it },
-                            compactWindow = compactWindow,
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                        )
+                        Box(Modifier.fillMaxSize()) {
+                            FloatingLiquidTabBar(
+                                selected = selectedTab,
+                                onSelect = { selectedTab = it },
+                                compactWindow = compactWindow,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+                            if (showSettings) {
+                                SettingsSheet(
+                                    initialSection = settingsSection,
+                                    onDismiss = { showSettings = false }
+                                )
+                            }
+                        }
                     }
                 )
             }
         }
     }
 
-    if (showSettings) {
-        SettingsSheet(
-            initialSection = settingsSection,
-            onDismiss = { showSettings = false }
+}
+
+@Composable
+private fun LiquidGlassAmbientBackground() {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF090C12),
+                        Color(0xFF111622),
+                        Color(0xFF090C12)
+                    )
+                )
+            )
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .offset(x = (-110).dp, y = 90.dp)
+                .size(360.dp)
+                .background(
+                    Brush.radialGradient(
+                        listOf(Color(0xFF4F6FEA).copy(alpha = 0.42f), Color.Transparent)
+                    ),
+                    CircleShape
+                )
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterEnd)
+                .offset(x = 130.dp, y = (-40).dp)
+                .size(330.dp)
+                .background(
+                    Brush.radialGradient(
+                        listOf(Color(0xFF12A89B).copy(alpha = 0.30f), Color.Transparent)
+                    ),
+                    CircleShape
+                )
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .offset(y = 190.dp)
+                .size(420.dp)
+                .background(
+                    Brush.radialGradient(
+                        listOf(Color(0xFF754ED8).copy(alpha = 0.28f), Color.Transparent)
+                    ),
+                    CircleShape
+                )
         )
     }
 }
@@ -241,8 +285,7 @@ private fun FloatingLiquidTabBar(
             .height(if (compactWindow) 52.dp else 64.dp)
             .clip(CircleShape),
         shape = CircleShape,
-        tintColor = Color(0xCC141B29),
-        blurOnlyInMultiWindow = true
+        tintColor = Color.White.copy(alpha = 0.08f)
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val slotWidth = maxWidth / HomeTab.entries.size

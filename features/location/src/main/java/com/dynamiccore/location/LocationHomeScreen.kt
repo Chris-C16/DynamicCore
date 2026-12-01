@@ -16,11 +16,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dynamiccore.core.DynamicGlassCard
 import com.dynamiccore.core.ui.DynamicCoreHeader
+import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -147,15 +149,12 @@ fun LocationHomeScreen(
                         "Prova l'avviso HyperIsland senza configurare Life360.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Box(
+                    LiquidGlassSurface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF111622))
-                            .border(0.8.dp, Color(0x24FFFFFF), CircleShape)
-                            .clickable { LocationIslandNotifier(context).publishTestAlert() },
-                        contentAlignment = Alignment.Center
+                            .height(44.dp),
+                        shape = CircleShape,
+                        onClick = { LocationIslandNotifier(context).publishTestAlert() }
                     ) {
                         Text("Simula arrivo a Casa sulla Pillola", color = Color.White)
                     }
@@ -184,14 +183,11 @@ fun LocationHomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Box(
+                    LiquidGlassSurface(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF111622))
-                            .border(0.8.dp, Color(0x24FFFFFF), CircleShape)
-                            .clickable { if (!loading) refreshKey++ },
-                        contentAlignment = Alignment.Center
+                            .size(38.dp),
+                        shape = CircleShape,
+                        onClick = { if (!loading) refreshKey++ }
                     ) {
                         Text(if (loading) "…" else "↻", color = Color.White)
                     }
@@ -233,17 +229,14 @@ fun LocationHomeScreen(
                     color = Color(0xFFF5F7FA),
                     modifier = Modifier.weight(1f)
                 )
-                Box(
+                LiquidGlassSurface(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF111622))
-                        .border(0.8.dp, Color(0x24FFFFFF), CircleShape)
-                        .clickable {
+                        .size(42.dp),
+                    shape = CircleShape,
+                    onClick = {
                             addPlaceError = null
                             showAddPlaceDialog = true
-                        },
-                    contentAlignment = Alignment.Center
+                        }
                 ) {
                     Text("+", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                 }
@@ -272,74 +265,89 @@ fun LocationHomeScreen(
     }
 
     if (showAddPlaceDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddPlaceDialog = false },
-            title = { Text("Aggiungi luogo") },
-            text = {
+        Dialog(onDismissRequest = { showAddPlaceDialog = false }) {
+            LiquidGlassSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                contentAlignment = Alignment.TopStart
+            ) {
                 Column(
-                    modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedTextField(
-                        value = placeName,
-                        onValueChange = { placeName = it },
-                        label = { Text("Nome") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = placeLatitude,
-                        onValueChange = { placeLatitude = it },
-                        label = { Text("Latitudine") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = placeLongitude,
-                        onValueChange = { placeLongitude = it },
-                        label = { Text("Longitudine") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = placeRadius,
-                        onValueChange = { placeRadius = it },
-                        label = { Text("Raggio (m)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    addPlaceError?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error)
+                    Text("Aggiungi luogo", style = MaterialTheme.typography.titleLarge)
+                    Column(
+                        modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = placeName,
+                            onValueChange = { placeName = it },
+                            label = { Text("Nome") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = placeLatitude,
+                            onValueChange = { placeLatitude = it },
+                            label = { Text("Latitudine") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = placeLongitude,
+                            onValueChange = { placeLongitude = it },
+                            label = { Text("Longitudine") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = placeRadius,
+                            onValueChange = { placeRadius = it },
+                            label = { Text("Raggio (m)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        addPlaceError?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { showAddPlaceDialog = false }) { Text("Annulla") }
+                        TextButton(onClick = ::savePlace) { Text("Salva") }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = ::savePlace) { Text("Salva") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddPlaceDialog = false }) { Text("Annulla") }
             }
-        )
+        }
     }
 
     if (showConfiguration) {
         ModalBottomSheet(onDismissRequest = {
             showConfiguration = false
             refreshKey++
-        }) {
-            Column(
+        }, containerColor = Color.Transparent) {
+            LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth().fillMaxHeight(0.88f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                contentAlignment = Alignment.TopStart
             ) {
-                Text(
-                    "Configura Life360",
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-                LocationScreen(modifier = Modifier.weight(1f))
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Configura Life360",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    LocationScreen(modifier = Modifier.weight(1f))
+                }
             }
         }
     }
@@ -376,13 +384,9 @@ private fun LocationMemberCard(member: CircleMember, places: List<TrackedPlace>)
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF111622))
-                    .border(0.8.dp, Color(0x24FFFFFF), CircleShape),
-                contentAlignment = Alignment.Center
+            LiquidGlassSurface(
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape
             ) {
                 Text(initials, color = Color.White, style = MaterialTheme.typography.titleMedium)
             }

@@ -660,7 +660,6 @@ fun Modifier.iosGlassButton(
         shape = shape
     )
 
-@Suppress("UNUSED_PARAMETER")
 private fun Modifier.iosGlassFallbackSurface(
     active: Boolean,
     shape: Shape,
@@ -670,8 +669,8 @@ private fun Modifier.iosGlassFallbackSurface(
 } else {
     this
         .clip(shape)
-        .background(Color(0xEB101520), shape)
-        .border(1.dp, Color(0x33FFFFFF), shape)
+        .background(Color.White.copy(alpha = tintAlpha.coerceIn(0.08f, 0.22f)), shape)
+        .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
 }
 
 // ------------------------------------------------------------
@@ -1795,18 +1794,18 @@ fun LiquidGlassLyricsPlayerScreen(
                         }
                         Spacer(Modifier.width(12.dp))
                         LiquidGlassContainer(
-                            modifier = Modifier.size(42.dp),
+                            modifier = Modifier.size(44.dp),
                             cover = cover,
                             tintColor = palette.accent,
                             shape = CircleShape,
-                            cornerRadius = 21.dp,
+                            cornerRadius = 22.dp,
                             onClick = onOpenSettings ?: { showSettingsSheet = true }
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
                                 contentDescription = "Impostazioni musica",
                                 tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }

@@ -1,25 +1,29 @@
 package com.dynamiccore.core
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 
 @Composable
 fun DynamicGlassCard(
     modifier: Modifier = Modifier,
+    contentModifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
+    LiquidGlassSurface(
         modifier = modifier,
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF111622)),
-        border = BorderStroke(0.8.dp, Color(0x24FFFFFF)),
-        content = content
-    )
+        contentAlignment = Alignment.TopStart
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().then(contentModifier),
+            content = content
+        )
+    }
 }

@@ -14,13 +14,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -34,6 +34,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.dynamiccore.core.ui.glass.liquidGlassBackdropEffect
 
 private const val LIQUID_GLASS_TAG = "LiquidGlass"
 
@@ -81,6 +82,7 @@ fun LiquidGlassContainer(
     shape: Shape = RoundedCornerShape(24.dp),
     cornerRadius: androidx.compose.ui.unit.Dp = 24.dp,
     onClick: (() -> Unit)? = null,
+    contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit
 ) {
     val density = LocalDensity.current
@@ -111,7 +113,8 @@ fun LiquidGlassContainer(
             .onSizeChanged { size = it }
             .clip(shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .border(1.dp, borderBrush, shape)
+            .border(1.dp, borderBrush, shape),
+        contentAlignment = contentAlignment
     ) {
         if (coverImage != null) {
             Image(
@@ -119,13 +122,14 @@ fun LiquidGlassContainer(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .graphicsLayer { this.renderEffect = renderEffect }
             )
         }
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
+                .liquidGlassBackdropEffect(tintColor)
                 .background(tintColor.copy(alpha = 0.18f))
         )
         content()

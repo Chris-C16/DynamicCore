@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,13 +16,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,10 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.bitchord.island.AppPreferences as LyricsPreferences
 import com.bitchord.island.PreferredPlayer
 import com.bitchord.island.TargetFps as LyricsTargetFps
 import com.dynamiccore.core.DynamicGlassCard
+import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.location.LocationScreen
 import com.dynamiccore.onboarding.PermissionsSetupScreen
 import com.livematch.island.AppPreferences as FootballPreferences
@@ -56,36 +62,43 @@ fun SettingsSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = null
     ) {
-        Column(
+        LiquidGlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.92f)
-                .statusBarsPadding()
+                .statusBarsPadding(),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            contentAlignment = Alignment.TopStart
         ) {
-            Text(
-                "Impostazioni DynamicCore",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 10.dp)
-            )
-            TabRow(selectedTabIndex = selectedIndex) {
-                settingsSections.forEachIndexed { index, section ->
-                    Tab(
-                        selected = selectedIndex == index,
-                        onClick = { selectedIndex = index },
-                        text = { Text(section, maxLines = 1) }
-                    )
+            Column(Modifier.fillMaxSize()) {
+                Text(
+                    "Impostazioni DynamicCore",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 10.dp)
+                )
+                PrimaryTabRow(
+                    selectedTabIndex = selectedIndex,
+                    containerColor = Color.Transparent
+                ) {
+                    settingsSections.forEachIndexed { index, section ->
+                        Tab(
+                            selected = selectedIndex == index,
+                            onClick = { selectedIndex = index },
+                            text = { Text(section, maxLines = 1) }
+                        )
+                    }
                 }
-            }
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                when (selectedIndex) {
-                    0 -> PermissionsSetupScreen(Modifier.fillMaxHeight())
-                    1 -> MusicSettingsPanel()
-                    2 -> FootballSettingsPanel()
-                    else -> LocationScreen(Modifier.fillMaxHeight())
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                    when (selectedIndex) {
+                        0 -> PermissionsSetupScreen(Modifier.fillMaxHeight())
+                        1 -> MusicSettingsPanel()
+                        2 -> FootballSettingsPanel()
+                        else -> LocationScreen(Modifier.fillMaxHeight())
+                    }
                 }
             }
         }
@@ -119,7 +132,13 @@ private fun MusicSettingsPanel() {
                             FilterChip(
                                 selected = player == option,
                                 onClick = { LyricsPreferences.setPreferredPlayer(context, option) },
-                                label = { Text(option.label) }
+                                label = { Text(option.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color.White.copy(alpha = 0.05f),
+                                    selectedContainerColor = Color.White.copy(alpha = 0.14f),
+                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedLabelColor = Color.White
+                                )
                             )
                         }
                     }
@@ -165,7 +184,13 @@ private fun MusicSettingsPanel() {
                                         FootballTargetFps.fromFps(option.fps)
                                     )
                                 },
-                                label = { Text(option.label) }
+                                label = { Text(option.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color.White.copy(alpha = 0.05f),
+                                    selectedContainerColor = Color.White.copy(alpha = 0.14f),
+                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedLabelColor = Color.White
+                                )
                             )
                         }
                     }
@@ -205,7 +230,13 @@ private fun FootballSettingsPanel() {
                                         LyricsTargetFps.fromFps(option.fps)
                                     )
                                 },
-                                label = { Text(option.label) }
+                                label = { Text(option.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color.White.copy(alpha = 0.05f),
+                                    selectedContainerColor = Color.White.copy(alpha = 0.14f),
+                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedLabelColor = Color.White
+                                )
                             )
                         }
                     }

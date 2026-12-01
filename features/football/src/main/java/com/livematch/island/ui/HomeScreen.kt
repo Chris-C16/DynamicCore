@@ -57,7 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dynamiccore.core.DynamicGlassCard
 import com.dynamiccore.core.ui.DynamicCoreHeader
+import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.livematch.island.AppPreferences
 import com.livematch.island.PillDisplayMode
 import com.livematch.island.crests.EspnLiveMatchCandidate
@@ -332,15 +334,10 @@ fun HomeScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF111622))
-                    .border(0.8.dp, Color(0x24FFFFFF), RoundedCornerShape(22.dp))
-                    .clickable { showSimulatorSheet = true },
-                contentAlignment = Alignment.Center
+            LiquidGlassSurface(
+                modifier = Modifier.fillMaxWidth().height(64.dp),
+                shape = RoundedCornerShape(22.dp),
+                onClick = { showSimulatorSheet = true }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Simulatore & Test Alert", color = Color.White, fontWeight = FontWeight.Bold)
@@ -353,18 +350,26 @@ fun HomeScreen(
     }
 
     if (showSimulatorSheet) {
-        ModalBottomSheet(onDismissRequest = { showSimulatorSheet = false }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 20.dp)
+        ModalBottomSheet(
+            onDismissRequest = { showSimulatorSheet = false },
+            containerColor = Color.Transparent
+        ) {
+            LiquidGlassSurface(
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                contentAlignment = Alignment.TopStart
             ) {
-                LiveSimulatorPanelCard(
-                    font = font,
-                    scope = scope
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 20.dp)
+                ) {
+                    LiveSimulatorPanelCard(
+                        font = font,
+                        scope = scope
+                    )
+                }
             }
         }
     }
@@ -404,53 +409,57 @@ private fun ClosedPillPreview(
         label = "pillBorder"
     )
 
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color(0xF005070E))
-            .border(1.4.dp, borderColor, RoundedCornerShape(50))
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+    LiquidGlassSurface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(50.dp),
+        tintColor = Color.White.copy(alpha = 0.08f)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxWidth()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.4.dp, borderColor, RoundedCornerShape(50.dp))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
         ) {
-            if (pillDisplayMode == PillDisplayMode.CRESTS_AND_SCORE) {
-                CrestImage(bitmap = homeCrest, size = 26.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (homeHl) "$hlLabel $homeScore" else homeScore.toString(),
-                    fontFamily = font,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.5.sp,
-                    color = if (homeHl) parsedHlColor else Color.White
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (pillDisplayMode == PillDisplayMode.CRESTS_AND_SCORE) {
+                    CrestImage(bitmap = homeCrest, size = 26.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (homeHl) "$hlLabel $homeScore" else homeScore.toString(),
+                        fontFamily = font,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.5.sp,
+                        color = if (homeHl) parsedHlColor else Color.White
+                    )
+                } else {
+                    Text(
+                        text = if (homeHl) "$hlLabel $homeScore" else "$homeCode $homeScore",
+                        fontFamily = font,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        color = if (homeHl) parsedHlColor else Color.White
+                    )
+                }
+
+                Spacer(Modifier.width(14.dp))
+
+                // Camera Punch-Hole Simulation
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black)
+                        .border(1.dp, Color(0xFF1E293B), CircleShape)
                 )
-            } else {
-                Text(
-                    text = if (homeHl) "$hlLabel $homeScore" else "$homeCode $homeScore",
-                    fontFamily = font,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp,
-                    color = if (homeHl) parsedHlColor else Color.White
-                )
-            }
 
-            Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(14.dp))
 
-            // Camera Punch-Hole Simulation
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black)
-                    .border(1.dp, Color(0xFF1E293B), CircleShape)
-            )
-
-            Spacer(Modifier.width(14.dp))
-
-            if (rightNoCrestFallback) {
+                if (rightNoCrestFallback) {
                 val rightText = if (awayHl) {
                     "$awayScore $hlLabel • $clockLabel"
                 } else {
@@ -463,7 +472,7 @@ private fun ClosedPillPreview(
                     fontSize = 15.sp,
                     color = if (awayHl) parsedHlColor else Color.White
                 )
-            } else if (pillDisplayMode == PillDisplayMode.TEXT_TEAMS_AND_SCORE) {
+                } else if (pillDisplayMode == PillDisplayMode.TEXT_TEAMS_AND_SCORE) {
                 Text(
                     text = if (awayHl) "$awayScore $hlLabel" else "$awayScore $awayCode",
                     fontFamily = font,
@@ -471,7 +480,7 @@ private fun ClosedPillPreview(
                     fontSize = 15.sp,
                     color = if (awayHl) parsedHlColor else Color.White
                 )
-            } else {
+                } else {
                 Text(
                     text = if (awayHl) "$awayScore $hlLabel" else awayScore.toString(),
                     fontFamily = font,
@@ -481,6 +490,7 @@ private fun ClosedPillPreview(
                 )
                 Spacer(Modifier.width(8.dp))
                 CrestImage(bitmap = awayCrest, size = 26.dp)
+                }
             }
         }
     }
@@ -496,15 +506,11 @@ private fun ActiveMatchHeroCard(
     font: FontFamily,
     onCloseMatch: (String) -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(Color(0xFF111622))
-            .border(0.8.dp, Color(0x24FFFFFF), RoundedCornerShape(28.dp))
-            .padding(18.dp)
-    ) {
-        if (match == null) {
+    if (match == null) {
+        DynamicGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            contentModifier = Modifier.padding(18.dp)
+        ) {
             Text(
                 text = "In attesa di una partita live",
                 fontFamily = font,
@@ -520,9 +526,14 @@ private fun ActiveMatchHeroCard(
                 lineHeight = 18.sp,
                 color = Color(0xFFCBD5E1)
             )
-            return@Column
         }
+        return
+    }
 
+    DynamicGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentModifier = Modifier.padding(18.dp)
+    ) {
         val clock: ClockDisplay = MatchClock.computeDisplay(match, nowMs)
         val progressFraction = (clock.progress.toFloat() / clock.maxProgress.coerceAtLeast(1).toFloat())
             .coerceIn(0f, 1f)
@@ -900,13 +911,9 @@ private fun LiveEspnFinderCard(
     val context = LocalContext.current
     var filterQuery by remember { mutableStateOf("") }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFF111622))
-            .border(0.8.dp, Color(0x24FFFFFF), RoundedCornerShape(24.dp))
-            .padding(14.dp)
+    DynamicGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentModifier = Modifier.padding(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

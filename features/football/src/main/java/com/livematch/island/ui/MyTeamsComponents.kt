@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dynamiccore.core.DynamicGlassCard
 import com.livematch.island.engine.MatchSimulator
 import com.livematch.island.engine.SimulatorConfig
 import com.livematch.island.model.EventSide
@@ -168,13 +169,9 @@ fun LiveSimulatorPanelCard(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xFF111622))
-            .border(0.8.dp, Color(0x24FFFFFF), RoundedCornerShape(26.dp))
-            .padding(16.dp)
+    DynamicGlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentModifier = Modifier.padding(16.dp)
     ) {
         Text(
             text = "TESTA LA PILLOLA (SIMULATORE 13 EVENTI)",

@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.livematch.island.AppPreferences
 import com.livematch.island.PillDisplayMode
 import com.livematch.island.TargetFps
@@ -143,7 +144,7 @@ fun SettingsDiagnosticsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xF20A101E),
+        containerColor = Color.Transparent,
         contentColor = Color.White,
         dragHandle = {
             Box(
@@ -155,10 +156,14 @@ fun SettingsDiagnosticsSheet(
             )
         }
     ) {
+        LiquidGlassSurface(
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            contentAlignment = Alignment.TopStart
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 10.dp)
         ) {
@@ -729,11 +734,12 @@ fun SettingsDiagnosticsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF050811))
+                    .background(Color.White.copy(alpha = 0.06f))
                     .border(0.8.dp, Color(0x3338BDF8), RoundedCornerShape(14.dp))
                     .padding(12.dp)
             )
             Spacer(Modifier.height(22.dp))
+        }
         }
     }
 }

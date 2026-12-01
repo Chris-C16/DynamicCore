@@ -436,7 +436,6 @@ fun Modifier.iosGlassSurfaceBorder(
         shape = shape
     )
 
-@Suppress("UNUSED_PARAMETER")
 fun Modifier.iosGlassFallbackSurface(
     active: Boolean,
     shape: Shape,
@@ -446,8 +445,8 @@ fun Modifier.iosGlassFallbackSurface(
 } else {
     this
         .clip(shape)
-        .background(Color(0xEB101520), shape)
-        .border(1.dp, Color(0x33FFFFFF), shape)
+        .background(Color.White.copy(alpha = tintAlpha.coerceIn(0.08f, 0.22f)), shape)
+        .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
 }
 
 @Composable

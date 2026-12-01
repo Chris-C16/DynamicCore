@@ -19,8 +19,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
@@ -60,25 +58,26 @@ fun LiquidGlassBackdropLayout(
 }
 
 @Composable
+fun Modifier.liquidGlassBackdropEffect(tintColor: Color): Modifier {
+    val hazeState = LocalHazeState.current ?: return this
+    return hazeEffect(state = hazeState) {
+        blurRadius = 22.dp
+        noiseFactor = 0.02f
+        backgroundColor = tintColor.copy(alpha = 0.08f)
+    }
+}
+
+@Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(24.dp),
-    tintColor: Color = Color(0x4010182E),
-    blurOnlyInMultiWindow: Boolean = false,
+    tintColor: Color = Color.White.copy(alpha = 0.08f),
     onClick: (() -> Unit)? = null,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val activity = context.findActivity()
-    val compactWindow = LocalCompactGlassWindow.current ||
-        configuration.screenHeightDp < 650 ||
-        configuration.screenWidthDp < 360
-    val isInMultiWindowMode = activity?.isInMultiWindowMode == true
-    val reducedEffects = isInMultiWindowMode || (!blurOnlyInMultiWindow && compactWindow)
     val hazeState = LocalHazeState.current
-    val useBackdropGlass = hazeState != null && !reducedEffects
+    val useBackdropGlass = hazeState != null
     val border = BorderStroke(
         1.dp,
         Brush.linearGradient(listOf(Color(0x85FFFFFF), Color(0x1AFFFFFF)))
@@ -92,11 +91,12 @@ fun LiquidGlassSurface(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .then(
                     if (useBackdropGlass) {
                         Modifier.hazeEffect(state = hazeState) {
-                            blurRadius = 20.dp
+                            blurRadius = 22.dp
+                            noiseFactor = 0.02f
                             backgroundColor = tintColor
                         }
                     } else {
@@ -106,19 +106,17 @@ fun LiquidGlassSurface(
         )
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.linearGradient(
-                        listOf(Color.White.copy(alpha = 0.08f), Color.Transparent)
+                        listOf(
+                            Color.White.copy(alpha = 0.10f),
+                            Color.White.copy(alpha = 0.015f),
+                            Color.Transparent
+                        )
                     )
                 )
         )
         content()
     }
-}
-
-private fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is android.content.ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

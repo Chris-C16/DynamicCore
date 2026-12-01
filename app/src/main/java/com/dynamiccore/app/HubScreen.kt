@@ -39,6 +39,7 @@ import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.HyperIslandNotificationRouter
 import com.dynamiccore.core.IslandContent
 import com.dynamiccore.core.ui.DynamicCoreHeader
+import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.location.Life360Repository
 import com.dynamiccore.location.LocationSnapshot
 import com.dynamiccore.onboarding.SetupReadiness
@@ -137,24 +138,15 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
                         )
                     }
                     if (state.modules.size > 1) {
-                        Box(
+                        LiquidGlassSurface(
                             modifier = Modifier.size(46.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF111622))
-                                    .border(0.8.dp, Color(0x24FFFFFF), CircleShape)
-                                    .clickable {
-                                        val next = state.modules[(selectedIndex + 1) % state.modules.size]
-                                        HyperIslandNotificationRouter.shared.switchToModule(next)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("⇄", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                            shape = CircleShape,
+                            onClick = {
+                                val next = state.modules[(selectedIndex + 1) % state.modules.size]
+                                HyperIslandNotificationRouter.shared.switchToModule(next)
                             }
+                        ) {
+                            Text("⇄", color = Color.White, style = MaterialTheme.typography.titleLarge)
                         }
                     }
                 }
