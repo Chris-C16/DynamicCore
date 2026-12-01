@@ -124,7 +124,7 @@
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/btn_module_next"
+                    android:id="@+id/btn_switch_island_mode"
                     android:layout_width="24dp"
                     android:layout_height="22dp"
                     android:layout_gravity="top|end"

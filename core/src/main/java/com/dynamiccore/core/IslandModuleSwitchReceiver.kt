@@ -4,23 +4,39 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 
 class IslandModuleSwitchReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != ACTION_SELECT_MODULE) return
-        val moduleId = intent.getStringExtra(EXTRA_MODULE_ID) ?: return
-        if (moduleId !in MODULE_REQUEST_CODES) return
-        HyperIslandNotificationRouter.shared.switchToModule(moduleId)
+        when (intent?.action) {
+            ACTION_CYCLE_MODULE -> {
+                val fromModuleId = intent.getStringExtra(EXTRA_FROM_MODULE)
+                HyperIslandNotificationRouter.shared.cycleModule(fromModuleId)
+            }
+            ACTION_SELECT_MODULE -> {
+                val moduleId = intent.getStringExtra(EXTRA_MODULE_ID) ?: return
+                if (moduleId !in MODULE_REQUEST_CODES) return
+                HyperIslandNotificationRouter.shared.switchToModule(moduleId)
+            }
+        }
     }
 
     companion object {
         const val ACTION_SELECT_MODULE = "com.dynamiccore.core.action.SELECT_MODULE"
+        const val ACTION_CYCLE_MODULE = "com.dynamiccore.core.action.CYCLE_MODULE"
         const val EXTRA_MODULE_ID = "com.dynamiccore.core.extra.MODULE_ID"
+        const val EXTRA_FROM_MODULE = "com.dynamiccore.core.extra.FROM_MODULE"
 
         private val MODULE_REQUEST_CODES = mapOf(
             "lyrics" to 101,
             "football" to 102,
             "location" to 103
+        )
+
+        private val CYCLE_REQUEST_CODES = mapOf(
+            "lyrics" to 201,
+            "football" to 202,
+            "location" to 203
         )
 
         fun pendingIntent(context: Context, moduleId: String): PendingIntent {
@@ -32,6 +48,7 @@ class IslandModuleSwitchReceiver : BroadcastReceiver() {
                 requestCode,
                 Intent(context, IslandModuleSwitchReceiver::class.java).apply {
                     action = ACTION_SELECT_MODULE
+                    data = Uri.parse("dynamiccore://island-select/$moduleId")
                     setPackage(context.packageName)
                     putExtra(EXTRA_MODULE_ID, moduleId)
                 },
@@ -40,9 +57,21 @@ class IslandModuleSwitchReceiver : BroadcastReceiver() {
         }
 
         fun nextPendingIntent(context: Context, currentModuleId: String): PendingIntent? {
-            val nextModule = HyperIslandCoordinator.shared.nextAvailableModuleId(currentModuleId)
-                ?: return null
-            return pendingIntent(context, nextModule)
+            if (!HyperIslandNotificationRouter.shared.hasOtherAvailableModule(currentModuleId)) {
+                return null
+            }
+            val requestCode = CYCLE_REQUEST_CODES[currentModuleId] ?: 200
+            return PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                Intent(context, IslandModuleSwitchReceiver::class.java).apply {
+                    action = ACTION_CYCLE_MODULE
+                    data = Uri.parse("dynamiccore://island-cycle/$currentModuleId")
+                    setPackage(context.packageName)
+                    putExtra(EXTRA_FROM_MODULE, currentModuleId)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
         }
     }
 }

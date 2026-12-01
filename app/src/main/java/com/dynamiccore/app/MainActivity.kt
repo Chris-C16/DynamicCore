@@ -2,19 +2,12 @@ package com.dynamiccore.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -24,8 +17,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -35,42 +28,44 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bitchord.island.BitChordListenerService
 import com.bitchord.island.LiquidAmbientBackground
 import com.bitchord.island.LiquidGlassLyricsPlayerScreen
@@ -79,6 +74,9 @@ import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.IslandContent
 import com.dynamiccore.core.ui.glass.LiquidGlassBackdropLayout
 import com.dynamiccore.core.ui.glass.ProvideLiquidGlassCompactWindow
+import com.dynamiccore.location.LocationHomeScreen
+import com.dynamiccore.onboarding.PermissionsSetupScreen
+import com.dynamiccore.onboarding.readSetupReadiness
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -89,16 +87,10 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
-import com.dynamiccore.location.LocationHomeScreen
-import com.dynamiccore.onboarding.PermissionsSetupScreen
-import com.dynamiccore.onboarding.readSetupReadiness
 import com.livematch.island.engine.MatchStateRepository
 import com.livematch.island.model.LiveMatch
 import com.livematch.island.ui.HomeScreen
 import kotlin.math.roundToInt
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 
 private enum class HomeTab(val id: String, val label: String, val glyph: String) {
     HUB("hub", "Hub", "⌂"),
@@ -126,33 +118,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DynamicCoreHome() {
-    var selectedTab by rememberSaveable { mutableStateOf(HomeTab.HUB) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
-    var settingsSection by rememberSaveable { mutableStateOf("Generale") }
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var setupReadiness by remember { mutableStateOf(readSetupReadiness(context)) }
+private fun IslandCoordinatorSync() {
     val coordinator = HyperIslandCoordinator.shared
     val title by LyricsPlaybackStore.title.collectAsState()
     val artist by LyricsPlaybackStore.artist.collectAsState()
-    val cover by LyricsPlaybackStore.cover.collectAsState()
-    val musicPalette by LyricsPlaybackStore.palette.collectAsState()
     val playing by LyricsPlaybackStore.isPlaying.collectAsState()
     val matches by MatchStateRepository.matches.collectAsState()
     val activeMatchId by MatchStateRepository.activeMatchId.collectAsState()
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                setupReadiness = readSetupReadiness(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     LaunchedEffect(title, artist, playing) {
         if (title.isNotBlank()) {
@@ -173,11 +146,79 @@ private fun DynamicCoreHome() {
         if (activeMatch == null) coordinator.clearModuleContent("football")
         else coordinator.updateBase(activeMatch.toIslandContent())
     }
+}
+
+@Composable
+private fun DynamicAmbientHost(selectedTab: HomeTab) {
+    if (selectedTab == HomeTab.MUSIC) {
+        val cover by LyricsPlaybackStore.cover.collectAsState()
+        val musicPalette by LyricsPlaybackStore.palette.collectAsState()
+        LiquidAmbientBackground(cover = cover, palette = musicPalette)
+    } else {
+        LiquidGlassAmbientBackground(selectedTab)
+    }
+}
+
+@Composable
+private fun KeepAliveTabContainer(
+    activeTab: HomeTab,
+    visitedTabs: List<HomeTab>,
+    modifier: Modifier = Modifier,
+    content: @Composable (HomeTab) -> Unit
+) {
+    val activeIndex = visitedTabs.indexOf(activeTab)
+    Layout(
+        modifier = modifier,
+        content = {
+            visitedTabs.forEach { tab ->
+                key(tab) {
+                    Box(Modifier.fillMaxSize()) {
+                        content(tab)
+                    }
+                }
+            }
+        }
+    ) { measurables, constraints ->
+        val activePlaceable = measurables.getOrNull(activeIndex)?.measure(constraints)
+        val width = activePlaceable?.width ?: constraints.minWidth
+        val height = activePlaceable?.height ?: constraints.minHeight
+        layout(width, height) {
+            activePlaceable?.placeRelative(0, 0)
+        }
+    }
+}
+
+@Composable
+private fun DynamicCoreHome() {
+    var selectedTab by rememberSaveable { mutableStateOf(HomeTab.HUB) }
+    val visitedTabs = remember { mutableStateListOf(selectedTab) }
+    val selectTab: (HomeTab) -> Unit = { tab ->
+        if (tab !in visitedTabs) visitedTabs.add(tab)
+        selectedTab = tab
+    }
+
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsSection by rememberSaveable { mutableStateOf("Generale") }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var setupReadiness by remember { mutableStateOf(readSetupReadiness(context)) }
+
+    IslandCoordinatorSync()
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                setupReadiness = readSetupReadiness(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     if (!setupReadiness.isReady) {
         LiquidGlassBackdropLayout(
             modifier = Modifier.fillMaxSize(),
-            ambientContent = { LiquidGlassAmbientBackground() },
+            ambientContent = { LiquidGlassAmbientBackground(HomeTab.HUB) },
             content = { PermissionsSetupScreen(Modifier.fillMaxSize()) },
             overlay = {}
         )
@@ -187,80 +228,64 @@ private fun DynamicCoreHome() {
             ProvideLiquidGlassCompactWindow(compactWindow) {
                 LiquidGlassBackdropLayout(
                     modifier = Modifier.fillMaxSize(),
-                    ambientContent = {
-                        if (selectedTab == HomeTab.MUSIC) {
-                            LiquidAmbientBackground(cover = cover, palette = musicPalette)
-                        } else {
-                            LiquidGlassAmbientBackground()
-                        }
-                    },
+                    ambientContent = { DynamicAmbientHost(selectedTab) },
                     content = {
-                        Box(
+                        KeepAliveTabContainer(
+                            activeTab = selectedTab,
+                            visitedTabs = visitedTabs,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(bottom = if (compactWindow) 66.dp else 82.dp)
-                        ) {
-                            AnimatedContent(
-                                targetState = selectedTab,
-                                transitionSpec = {
-                                    (slideInHorizontally(
-                                        initialOffsetX = { it / 32 },
-                                        animationSpec = tween(120)
-                                    ) + fadeIn(tween(120))) togetherWith
-                                        (slideOutHorizontally(
-                                            targetOffsetX = { -it / 32 },
-                                            animationSpec = tween(120)
-                                        ) + fadeOut(tween(120)))
-                                },
-                                label = "homeTabTransition"
-                            ) { tab ->
-                                key(tab) {
-                                    when (tab) {
-                                        HomeTab.HUB -> HubScreen(
-                                            onNavigate = { id ->
-                                                selectedTab = HomeTab.entries.firstOrNull { it.id == id }
-                                                    ?: HomeTab.HUB
-                                            },
-                                            onOpenSettings = {
-                                                settingsSection = "Generale"
-                                                showSettings = true
-                                            }
+                        ) { tab ->
+                            when (tab) {
+                                HomeTab.HUB -> HubScreen(
+                                    onNavigate = { id ->
+                                        selectTab(
+                                            HomeTab.entries.firstOrNull { it.id == id } ?: HomeTab.HUB
                                         )
-                                        HomeTab.MUSIC -> LiquidGlassLyricsPlayerScreen(
-                                            font = FontFamily.SansSerif,
-                                            onPlayPause = { BitChordListenerService.dispatchPlayPause(context) },
-                                            onNext = { BitChordListenerService.dispatchNext(context) },
-                                            onPrevious = { BitChordListenerService.dispatchPrevious(context) },
-                                            onOpenSettings = {
-                                                settingsSection = "Musica"
-                                                showSettings = true
-                                            }
-                                        )
-                                        HomeTab.FOOTBALL -> HomeScreen(
-                                            font = FontFamily.SansSerif,
-                                            onOpenSettings = {
-                                                settingsSection = "Partita"
-                                                showSettings = true
-                                            }
-                                        )
-                                        HomeTab.LOCATION -> LocationHomeScreen(onOpenSettings = {
-                                            settingsSection = "Luoghi"
-                                            showSettings = true
-                                        })
+                                    },
+                                    onOpenSettings = {
+                                        settingsSection = "Generale"
+                                        showSettings = true
                                     }
-                                }
+                                )
+                                HomeTab.MUSIC -> LiquidGlassLyricsPlayerScreen(
+                                    font = FontFamily.SansSerif,
+                                    onPlayPause = { BitChordListenerService.dispatchPlayPause(context) },
+                                    onNext = { BitChordListenerService.dispatchNext(context) },
+                                    onPrevious = { BitChordListenerService.dispatchPrevious(context) },
+                                    onOpenSettings = {
+                                        settingsSection = "Musica"
+                                        showSettings = true
+                                    }
+                                )
+                                HomeTab.FOOTBALL -> HomeScreen(
+                                    font = FontFamily.SansSerif,
+                                    onOpenSettings = {
+                                        settingsSection = "Partita"
+                                        showSettings = true
+                                    }
+                                )
+                                HomeTab.LOCATION -> LocationHomeScreen(
+                                    onOpenSettings = {
+                                        settingsSection = "Luoghi"
+                                        showSettings = true
+                                    }
+                                )
                             }
                         }
                     },
                     overlay = { contentBackdrop ->
                         Box(Modifier.fillMaxSize()) {
-                            FloatingLiquidTabBar(
-                                selected = selectedTab,
-                                onSelect = { selectedTab = it },
-                                compactWindow = compactWindow,
-                                backdrop = contentBackdrop,
-                                modifier = Modifier.align(Alignment.BottomCenter)
-                            )
+                            if (!showSettings) {
+                                FloatingLiquidTabBar(
+                                    selected = selectedTab,
+                                    onSelect = selectTab,
+                                    compactWindow = compactWindow,
+                                    backdrop = contentBackdrop,
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
+                            }
                             if (showSettings) {
                                 SettingsSheet(
                                     initialSection = settingsSection,
@@ -273,20 +298,37 @@ private fun DynamicCoreHome() {
             }
         }
     }
-
 }
 
 @Composable
-private fun LiquidGlassAmbientBackground() {
+private fun LiquidGlassAmbientBackground(tab: HomeTab) {
+    val (topColor, midColor, bottomColor) = when (tab) {
+        HomeTab.FOOTBALL -> Triple(
+            Color(0xFF10B981),
+            Color(0xFF0EA5E9),
+            Color(0xFF2563EB)
+        )
+        HomeTab.LOCATION -> Triple(
+            Color(0xFF8B5CF6),
+            Color(0xFF3B82F6),
+            Color(0xFFEC4899)
+        )
+        else -> Triple(
+            Color(0xFF4F7CFF),
+            Color(0xFF14B8A6),
+            Color(0xFF7C5CFF)
+        )
+    }
+
     Box(
         Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFF090C12),
-                        Color(0xFF111622),
-                        Color(0xFF090C12)
+                        Color(0xFF090D16),
+                        Color(0xFF111827),
+                        Color(0xFF080B12)
                     )
                 )
             )
@@ -294,11 +336,11 @@ private fun LiquidGlassAmbientBackground() {
         Box(
             Modifier
                 .align(Alignment.TopStart)
-                .offset(x = (-110).dp, y = 90.dp)
-                .size(360.dp)
+                .offset(x = (-60).dp, y = 70.dp)
+                .size(380.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF4F6FEA).copy(alpha = 0.42f), Color.Transparent)
+                        listOf(topColor.copy(alpha = 0.48f), Color.Transparent)
                     ),
                     CircleShape
                 )
@@ -306,11 +348,11 @@ private fun LiquidGlassAmbientBackground() {
         Box(
             Modifier
                 .align(Alignment.CenterEnd)
-                .offset(x = 130.dp, y = (-40).dp)
-                .size(330.dp)
+                .offset(x = 70.dp, y = (-20).dp)
+                .size(360.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF12A89B).copy(alpha = 0.30f), Color.Transparent)
+                        listOf(midColor.copy(alpha = 0.36f), Color.Transparent)
                     ),
                     CircleShape
                 )
@@ -318,11 +360,11 @@ private fun LiquidGlassAmbientBackground() {
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
-                .offset(y = 190.dp)
-                .size(420.dp)
+                .offset(y = 120.dp)
+                .size(440.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF754ED8).copy(alpha = 0.28f), Color.Transparent)
+                        listOf(bottomColor.copy(alpha = 0.34f), Color.Transparent)
                     ),
                     CircleShape
                 )
@@ -356,15 +398,15 @@ private fun FloatingLiquidTabBar(
                 effects = {
                     vibrancy()
                     blur(5.dp.toPx())
-                    lens(14.dp.toPx(), 22.dp.toPx(), chromaticAberration = true)
+                    lens(14.dp.toPx(), 24.dp.toPx(), chromaticAberration = true)
                 },
-                highlight = { Highlight.Default.copy(alpha = 0.5f) },
+                highlight = { Highlight.Default.copy(alpha = 0.55f) },
                 shadow = { Shadow(alpha = 0.18f) },
                 onDrawSurface = {
-                    drawRect(Color(0xFF0E121B).copy(alpha = 0.20f))
+                    drawRect(Color(0xFF0E121B).copy(alpha = 0.13f))
                     drawRect(
                         Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = 0.14f),
+                            0f to Color.White.copy(alpha = 0.16f),
                             0.42f to Color.Transparent,
                             1f to Color.Transparent
                         )
@@ -372,12 +414,12 @@ private fun FloatingLiquidTabBar(
                 }
             )
             .border(
-                1.2.dp,
+                1.dp,
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.48f),
+                        Color.White.copy(alpha = 0.42f),
                         Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = 0.24f)
+                        Color.White.copy(alpha = 0.22f)
                     )
                 ),
                 barShape
@@ -480,12 +522,12 @@ private fun FloatingLiquidTabBar(
                             effects = {
                                 lens(
                                     14.dp.toPx(),
-                                    22.dp.toPx(),
+                                    24.dp.toPx(),
                                     chromaticAberration = true
                                 )
                             },
                             highlight = {
-                                Highlight.Default.copy(alpha = if (dragging) 1f else 0.7f)
+                                Highlight.Default.copy(alpha = if (dragging) 1f else 0.75f)
                             },
                             shadow = { Shadow(alpha = 0.22f) },
                             layerBlock = {

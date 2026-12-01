@@ -39,12 +39,26 @@ class HyperIslandNotificationRouter(
     }
 
     fun submitBase(moduleId: String, notification: Notification) {
-        synchronized(lock) {
+        val refreshCurrentHandler: (() -> Unit)? = synchronized(lock) {
+            val wasAbsent = moduleId !in baseNotifications
             baseNotifications[moduleId] = notification
             coordinator.setModuleAvailable(moduleId, true)
-            if (coordinator.shouldSuppressBaseNotificationUpdates()) return
-            render()
+
+            val activeModuleId = coordinator.state.value.selectedModuleId
+            val shouldRender = !coordinator.shouldSuppressBaseNotificationUpdatesFor(moduleId)
+            if (shouldRender) {
+                render()
+            }
+
+            // Se si è appena attivato un secondo modulo (es. Calcio mentre Musica è già visibile),
+            // rinfresca la pillola visibile così il bottone ⇄ compare subito pronto al 1° tap
+            if (wasAbsent && activeModuleId.isNotBlank() && activeModuleId != moduleId) {
+                moduleRefreshHandlers[activeModuleId]
+            } else {
+                null
+            }
         }
+        refreshCurrentHandler?.invoke()
     }
 
     fun submitAlert(
@@ -70,11 +84,18 @@ class HyperIslandNotificationRouter(
     }
 
     fun removeBase(moduleId: String) {
-        synchronized(lock) {
+        val refreshCurrentHandler: (() -> Unit)? = synchronized(lock) {
             baseNotifications.remove(moduleId)
             coordinator.setModuleAvailable(moduleId, false)
             render()
+            val activeModuleId = coordinator.state.value.selectedModuleId
+            if (activeModuleId.isNotBlank() && activeModuleId != moduleId) {
+                moduleRefreshHandlers[activeModuleId]
+            } else {
+                null
+            }
         }
+        refreshCurrentHandler?.invoke()
     }
 
     fun registerModuleRefreshHandler(moduleId: String, handler: () -> Unit) {
@@ -84,25 +105,60 @@ class HyperIslandNotificationRouter(
         }
     }
 
+    fun hasOtherAvailableModule(currentModuleId: String): Boolean = synchronized(lock) {
+        val candidates = availableSwitchModulesLocked()
+        candidates.any { it != currentModuleId }
+    }
+
+    fun refreshManualLock(moduleId: String) {
+        if (moduleId !in MODULE_IDS) return
+        synchronized(lock) {
+            if (moduleId in coordinator.state.value.modules) {
+                coordinator.selectCompactModule(moduleId, manualOverride = true)
+                coordinator.selectExpandedModule(moduleId)
+            }
+        }
+    }
+
+    fun cycleModule(fromModuleId: String?) {
+        val targetModuleId = synchronized(lock) {
+            val candidates = availableSwitchModulesLocked()
+            if (candidates.size < 2) return
+            val origin = fromModuleId?.takeIf { it in candidates }
+                ?: coordinator.state.value.selectedModuleId.takeIf { it in candidates }
+                ?: candidates.first()
+            val originIndex = candidates.indexOf(origin)
+            candidates[(originIndex + 1) % candidates.size]
+        }
+        switchToModule(targetModuleId)
+    }
+
     fun switchToModule(moduleId: String) {
         require(moduleId in MODULE_IDS) { "Unknown island module: $moduleId" }
         val refreshHandler = synchronized(lock) {
-            if (moduleId !in coordinator.state.value.modules ||
-                moduleId !in baseNotifications
-            ) {
+            val isReady = moduleId in baseNotifications || moduleId in moduleRefreshHandlers
+            if (moduleId !in coordinator.state.value.modules || !isReady) {
                 return
             }
             coordinator.selectCompactModule(moduleId, manualOverride = true)
             coordinator.selectExpandedModule(moduleId)
-            render()
+            if (moduleId in baseNotifications) {
+                render()
+            }
             moduleRefreshHandlers[moduleId]
         }
         refreshHandler?.invoke()
     }
 
+    private fun availableSwitchModulesLocked(): List<String> {
+        val registered = coordinator.state.value.modules
+        return MODULE_ORDER.filter { id ->
+            id in registered && (id in baseNotifications || id in moduleRefreshHandlers)
+        }
+    }
+
     private fun render() {
         val manager = notificationManager ?: return
-        val updatesLocked = coordinator.shouldSuppressBaseNotificationUpdates()
         val currentState = coordinator.state.value
         val activeAlert = currentState.activeAlert
         if (activeAlert != null) {
@@ -123,12 +179,6 @@ class HyperIslandNotificationRouter(
                 lastRenderedAlertId = null
                 return
             }
-            if (updatesLocked &&
-                lastRenderedAlertId == null &&
-                lastRenderedModuleId == moduleId
-            ) {
-                return
-            }
             if (notification !== lastRenderedNotification) {
                 manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, notification)
                 lastRenderedNotification = notification
@@ -139,7 +189,8 @@ class HyperIslandNotificationRouter(
     }
 
     companion object {
-        private val MODULE_IDS = setOf("lyrics", "football", "location")
+        private val MODULE_ORDER = listOf("lyrics", "football", "location")
+        private val MODULE_IDS = MODULE_ORDER.toSet()
         val shared = HyperIslandNotificationRouter()
     }
 }

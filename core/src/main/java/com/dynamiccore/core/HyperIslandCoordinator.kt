@@ -162,6 +162,14 @@ class HyperIslandCoordinator(
             (manualOverrideModuleId != null && now < manualOverrideUntilMs)
     }
 
+    fun shouldSuppressBaseNotificationUpdatesFor(moduleId: String): Boolean = synchronized(lock) {
+        val suppressed = shouldSuppressBaseNotificationUpdates()
+        if (!suppressed) return false
+        if (mutableState.value.activeAlert != null) return true
+        // Blocca gli altri moduli in background, MA lascia sempre passare gli aggiornamenti del modulo attivo
+        moduleId != mutableState.value.selectedModuleId
+    }
+
     fun selectExpandedModule(moduleId: String) {
         synchronized(lock) {
             if (moduleId in mutableState.value.modules) {

@@ -421,8 +421,8 @@ class MatchIslandNotifier(context: Context) {
 
         val rv = RemoteViews(appContext.packageName, R.layout.island_match_expanded).apply {
             val selectorVisibility = if (totalMatchCount >= 2) View.VISIBLE else View.GONE
-            setViewVisibility(R.id.btn_prev_match, selectorVisibility)
-            setViewVisibility(R.id.btn_next_match, selectorVisibility)
+            setViewVisibility(R.id.btn_match_previous, selectorVisibility)
+            setViewVisibility(R.id.btn_match_next, selectorVisibility)
 
             if (compHeader.isNotBlank()) {
                 setViewVisibility(R.id.ll_competition_header, View.VISIBLE)
@@ -542,15 +542,15 @@ class MatchIslandNotifier(context: Context) {
             }
 
             setOnClickPendingIntent(R.id.island_root, openAppPending)
-            setOnClickPendingIntent(R.id.btn_prev_match, previousMatchPending)
-            setOnClickPendingIntent(R.id.btn_next_match, nextMatchPending)
+            setOnClickPendingIntent(R.id.btn_match_previous, previousMatchPending)
+            setOnClickPendingIntent(R.id.btn_match_next, nextMatchPending)
             setOnClickPendingIntent(R.id.btn_close_island, closePending)
             val nextModuleIntent = IslandModuleSwitchReceiver.nextPendingIntent(appContext, "football")
             if (nextModuleIntent != null) {
-                setViewVisibility(R.id.btn_module_next, View.VISIBLE)
-                setOnClickPendingIntent(R.id.btn_module_next, nextModuleIntent)
+                setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
+                setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
             } else {
-                setViewVisibility(R.id.btn_module_next, View.GONE)
+                setViewVisibility(R.id.btn_switch_island_mode, View.GONE)
             }
         }
 

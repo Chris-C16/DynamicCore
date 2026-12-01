@@ -187,11 +187,11 @@ class LocationIslandNotifier(context: Context) {
         )
         val nextModuleIntent = IslandModuleSwitchReceiver.nextPendingIntent(appContext, "location")
         views.setViewVisibility(
-            R.id.btn_module_next,
+            R.id.btn_switch_island_mode,
             if (nextModuleIntent == null) View.GONE else View.VISIBLE
         )
         if (nextModuleIntent != null) {
-            views.setOnClickPendingIntent(R.id.btn_module_next, nextModuleIntent)
+            views.setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
         }
         if (members.isEmpty()) {
             views.setViewVisibility(R.id.tv_location_empty, View.VISIBLE)
