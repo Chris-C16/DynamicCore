@@ -9,6 +9,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
@@ -40,6 +41,8 @@ class MatchIslandNotifier(context: Context) {
         private const val LEGACY_CHANNEL_ID = "livematch_hyperisland_live"
         const val CHANNEL_ID = "livematch_hyperisland_v2"
         const val NOTIFICATION_ID = HyperIslandCoordinator.NOTIFICATION_ID
+        private const val REQUEST_CODE_PREVIOUS_MATCH = 104
+        private const val REQUEST_CODE_NEXT_MATCH = 105
 
         @Volatile
         private var lastStateKey: String = ""
@@ -389,11 +392,11 @@ class MatchIslandNotifier(context: Context) {
 
         val previousMatchPending = matchNavigationPendingIntent(
             MatchActionReceiver.ACTION_PREV_MATCH,
-            104
+            REQUEST_CODE_PREVIOUS_MATCH
         )
         val nextMatchPending = matchNavigationPendingIntent(
             MatchActionReceiver.ACTION_NEXT_MATCH,
-            105
+            REQUEST_CODE_NEXT_MATCH
         )
 
         val closeIntent = Intent(appContext, MatchActionReceiver::class.java).apply {
@@ -595,6 +598,7 @@ class MatchIslandNotifier(context: Context) {
     private fun matchNavigationPendingIntent(action: String, requestCode: Int): PendingIntent {
         val intent = Intent(appContext, MatchActionReceiver::class.java).apply {
             this.action = action
+            data = Uri.parse("dynamiccore://football-match/$requestCode")
         }
         return PendingIntent.getBroadcast(
             appContext,

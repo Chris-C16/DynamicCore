@@ -192,12 +192,21 @@ class HyperIslandNotifier(private val context: Context) {
         wingPauseIcon = Icon.createWithBitmap(renderPauseGlyphBitmap(WING_ICON_SIZE))
         nextButtonBitmap = renderNextButtonBitmap()
 
+        val mainActivityIntent = requireNotNull(
+            context.packageManager.getLaunchIntentForPackage(context.packageName)
+        ) {
+            "DynamicCore launcher activity is not available"
+        }.apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        }
         lyricsPendingIntent = PendingIntent.getActivity(
             context,
             10,
-            Intent(context, LyricsPlayerActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            },
+            mainActivityIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }

@@ -27,6 +27,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -141,7 +142,7 @@ fun LiquidGlassSurface(
     )
     val glassTint = tintColor.copy(alpha = tintColor.alpha.coerceIn(0.15f, 0.22f))
     val border = BorderStroke(
-        1.dp,
+        1.2.dp,
         Brush.linearGradient(
             listOf(
                 Color.White.copy(alpha = (0.55f + pressBoost).coerceAtMost(1f)),
@@ -196,14 +197,20 @@ fun LiquidGlassSurface(
                     )
                 } else {
                     Modifier.background(
-                        Brush.verticalGradient(
-                            listOf(
-                                    Color.White.copy(alpha = 0.20f),
-                                accentTintColor?.copy(alpha = 0.10f) ?: Color.Transparent,
-                                glassTint
+                        glassTint
+                    ).then(
+                        accentTintColor?.let {
+                            Modifier.background(it.copy(alpha = 0.10f))
+                        } ?: Modifier
+                    ).drawBehind {
+                        drawRect(
+                            Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.30f),
+                                0.5f to Color.Transparent,
+                                1f to Color.Transparent
                             )
                         )
-                    )
+                    }
                 }
             )
             .border(border, shape),

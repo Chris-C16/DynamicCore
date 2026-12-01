@@ -7,8 +7,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -46,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -202,43 +203,51 @@ private fun DynamicCoreHome() {
                                 AnimatedContent(
                                     targetState = selectedTab,
                                     transitionSpec = {
-                                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.98f, animationSpec = tween(220))) togetherWith
-                                            (fadeOut(tween(220)) + scaleOut(targetScale = 0.98f, animationSpec = tween(220)))
+                                        (slideInHorizontally(
+                                            initialOffsetX = { it / 32 },
+                                            animationSpec = tween(120)
+                                        ) + fadeIn(tween(120))) togetherWith
+                                            (slideOutHorizontally(
+                                                targetOffsetX = { -it / 32 },
+                                                animationSpec = tween(120)
+                                            ) + fadeOut(tween(120)))
                                     },
                                     label = "homeTabTransition"
                                 ) { tab ->
-                                    when (tab) {
-                                        HomeTab.HUB -> HubScreen(
-                                            onNavigate = { id ->
-                                                selectedTab = HomeTab.entries.firstOrNull { it.id == id }
-                                                    ?: HomeTab.HUB
-                                            },
-                                            onOpenSettings = {
-                                                settingsSection = "Generale"
+                                    key(tab) {
+                                        when (tab) {
+                                            HomeTab.HUB -> HubScreen(
+                                                onNavigate = { id ->
+                                                    selectedTab = HomeTab.entries.firstOrNull { it.id == id }
+                                                        ?: HomeTab.HUB
+                                                },
+                                                onOpenSettings = {
+                                                    settingsSection = "Generale"
+                                                    showSettings = true
+                                                }
+                                            )
+                                            HomeTab.MUSIC -> LiquidGlassLyricsPlayerScreen(
+                                                font = FontFamily.SansSerif,
+                                                onPlayPause = { BitChordListenerService.dispatchPlayPause(context) },
+                                                onNext = { BitChordListenerService.dispatchNext(context) },
+                                                onPrevious = { BitChordListenerService.dispatchPrevious(context) },
+                                                onOpenSettings = {
+                                                    settingsSection = "Musica"
+                                                    showSettings = true
+                                                }
+                                            )
+                                            HomeTab.FOOTBALL -> HomeScreen(
+                                                font = FontFamily.SansSerif,
+                                                onOpenSettings = {
+                                                    settingsSection = "Partita"
+                                                    showSettings = true
+                                                }
+                                            )
+                                            HomeTab.LOCATION -> LocationHomeScreen(onOpenSettings = {
+                                                settingsSection = "Luoghi"
                                                 showSettings = true
-                                            }
-                                        )
-                                        HomeTab.MUSIC -> LiquidGlassLyricsPlayerScreen(
-                                            font = FontFamily.SansSerif,
-                                            onPlayPause = { BitChordListenerService.dispatchPlayPause(context) },
-                                            onNext = { BitChordListenerService.dispatchNext(context) },
-                                            onPrevious = { BitChordListenerService.dispatchPrevious(context) },
-                                            onOpenSettings = {
-                                                settingsSection = "Musica"
-                                                showSettings = true
-                                            }
-                                        )
-                                        HomeTab.FOOTBALL -> HomeScreen(
-                                            font = FontFamily.SansSerif,
-                                            onOpenSettings = {
-                                                settingsSection = "Partita"
-                                                showSettings = true
-                                            }
-                                        )
-                                        HomeTab.LOCATION -> LocationHomeScreen(onOpenSettings = {
-                                            settingsSection = "Luoghi"
-                                            showSettings = true
-                                        })
+                                            })
+                                        }
                                     }
                                 }
                             }
@@ -346,10 +355,19 @@ private fun FloatingLiquidTabBar(
                 },
                 highlight = { Highlight.Default.copy(alpha = 0.5f) },
                 shadow = { Shadow(alpha = 0.18f) },
-                onDrawSurface = { drawRect(Color(0xFF0E121B).copy(alpha = 0.20f)) }
+                onDrawSurface = {
+                    drawRect(Color(0xFF0E121B).copy(alpha = 0.20f))
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = 0.30f),
+                            0.5f to Color.Transparent,
+                            1f to Color.Transparent
+                        )
+                    )
+                }
             )
             .border(
-                1.dp,
+                1.2.dp,
                 Brush.linearGradient(
                     listOf(
                         Color.White.copy(alpha = 0.48f),
@@ -470,7 +488,13 @@ private fun FloatingLiquidTabBar(
                                 scaleY = lensHeightScale
                             },
                             onDrawSurface = {
-                                drawRect(Color.White.copy(alpha = if (dragging) 0.14f else 0.08f))
+                                drawRect(
+                                    Brush.verticalGradient(
+                                        0f to Color.White.copy(alpha = if (dragging) 0.30f else 0.20f),
+                                        0.5f to Color.Transparent,
+                                        1f to Color.Transparent
+                                    )
+                                )
                             }
                         )
                 )
