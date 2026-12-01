@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dynamiccore.core.ui.glass.liquidPressEffect
 import androidx.compose.ui.unit.sp
 import com.dynamiccore.core.DynamicGlassCard
 import com.dynamiccore.core.ui.DynamicCoreHeader
@@ -942,7 +943,11 @@ private fun LiveEspnFinderCard(
                     .clip(RoundedCornerShape(50))
                     .background(Color(0xFF2563EB).copy(alpha = 0.36f))
                     .border(1.dp, Color(0xFF60A5FA), RoundedCornerShape(50))
-                    .clickable(enabled = !isLoading, onClick = onSearchClick)
+                    .liquidPressEffect(
+                        onClick = onSearchClick,
+                        pressedScale = 0.90f,
+                        enabled = !isLoading
+                    )
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Text(
@@ -1041,7 +1046,10 @@ private fun LiveEspnFinderCard(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.sp,
                     color = Color(0xFF93C5FD),
-                    modifier = Modifier.clickable(onClick = onClearResults)
+                    modifier = Modifier.liquidPressEffect(
+                        onClick = onClearResults,
+                        pressedScale = 0.90f
+                    )
                 )
             }
             Spacer(Modifier.height(8.dp))

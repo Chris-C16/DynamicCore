@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -30,10 +31,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.bitchord.island.AppPreferences as LyricsPreferences
@@ -41,6 +45,7 @@ import com.bitchord.island.PreferredPlayer
 import com.bitchord.island.TargetFps as LyricsTargetFps
 import com.dynamiccore.core.DynamicGlassCard
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.liquidPressEffect
 import com.dynamiccore.location.LocationScreen
 import com.dynamiccore.onboarding.PermissionsSetupScreen
 import com.livematch.island.AppPreferences as FootballPreferences
@@ -108,6 +113,7 @@ fun SettingsSheet(
 @Composable
 private fun MusicSettingsPanel() {
     val context = LocalContext.current
+    val hapticFeedback = LocalHapticFeedback.current
     val player by LyricsPreferences.preferredPlayer.collectAsState()
     val offsetMs by LyricsPreferences.defaultSyncOffsetMs.collectAsState()
     val fps by LyricsPreferences.targetFps.collectAsState()
@@ -129,9 +135,18 @@ private fun MusicSettingsPanel() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         PreferredPlayer.entries.forEach { option ->
+                            val interactionSource = remember { MutableInteractionSource() }
                             FilterChip(
+                                modifier = Modifier.liquidPressEffect(
+                                    interactionSource = interactionSource,
+                                    pressedScale = 0.90f
+                                ),
+                                interactionSource = interactionSource,
                                 selected = player == option,
-                                onClick = { LyricsPreferences.setPreferredPlayer(context, option) },
+                                onClick = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    LyricsPreferences.setPreferredPlayer(context, option)
+                                },
                                 label = { Text(option.label) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     containerColor = Color.White.copy(alpha = 0.05f),
@@ -175,9 +190,16 @@ private fun MusicSettingsPanel() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         LyricsTargetFps.entries.forEach { option ->
+                            val interactionSource = remember { MutableInteractionSource() }
                             FilterChip(
+                                modifier = Modifier.liquidPressEffect(
+                                    interactionSource = interactionSource,
+                                    pressedScale = 0.90f
+                                ),
+                                interactionSource = interactionSource,
                                 selected = fps == option,
                                 onClick = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     LyricsPreferences.setTargetFps(context, option)
                                     FootballPreferences.setTargetFps(
                                         context,
@@ -203,6 +225,7 @@ private fun MusicSettingsPanel() {
 @Composable
 private fun FootballSettingsPanel() {
     val context = LocalContext.current
+    val hapticFeedback = LocalHapticFeedback.current
     val fps by FootballPreferences.targetFps.collectAsState()
     val goalSeconds by FootballPreferences.goalHighlightSeconds.collectAsState()
     val rawLogs by MatchStateRepository.rawLogs.collectAsState()
@@ -221,9 +244,16 @@ private fun FootballSettingsPanel() {
                     Text("Frequenza interfaccia", style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FootballTargetFps.entries.forEach { option ->
+                            val interactionSource = remember { MutableInteractionSource() }
                             FilterChip(
+                                modifier = Modifier.liquidPressEffect(
+                                    interactionSource = interactionSource,
+                                    pressedScale = 0.90f
+                                ),
+                                interactionSource = interactionSource,
                                 selected = fps == option,
                                 onClick = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     FootballPreferences.setTargetFps(context, option)
                                     LyricsPreferences.setTargetFps(
                                         context,

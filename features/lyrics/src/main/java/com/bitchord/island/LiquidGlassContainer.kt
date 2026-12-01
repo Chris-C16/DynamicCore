@@ -8,14 +8,20 @@ import android.os.Build
 import android.annotation.SuppressLint
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +41,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.dynamiccore.core.ui.glass.liquidGlassBackdropEffect
+import com.dynamiccore.core.ui.glass.liquidPressEffect
 
 private const val LIQUID_GLASS_TAG = "LiquidGlass"
 
@@ -82,6 +89,7 @@ fun LiquidGlassContainer(
     shape: Shape = RoundedCornerShape(24.dp),
     cornerRadius: androidx.compose.ui.unit.Dp = 24.dp,
     onClick: (() -> Unit)? = null,
+    pressedScale: Float = 0.97f,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -89,22 +97,37 @@ fun LiquidGlassContainer(
     val cornerRadiusPx = with(density) { cornerRadius.toPx() }
     val blurRadiusPx = with(density) { 20.dp.toPx() }
     var size by remember { mutableStateOf(IntSize.Zero) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressBoost by animateFloatAsState(
+        targetValue = if (pressed) 0.08f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.6f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "liquidGlassPressBrightness"
+    )
+    val activeTint = tintColor.copy(alpha = (tintColor.alpha + pressBoost).coerceIn(0f, 1f))
 
-    val renderEffect = remember(size, tintColor, cornerRadiusPx, blurRadiusPx) {
+    val renderEffect = remember(size, activeTint, cornerRadiusPx, blurRadiusPx) {
         createGlassRenderEffect(
             width = size.width.toFloat(),
             height = size.height.toFloat(),
             cornerRadiusPx = cornerRadiusPx,
             blurRadiusPx = blurRadiusPx,
-            tintColor = tintColor
+            tintColor = activeTint
         )
     }
     val coverImage = remember(cover) {
         cover?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }?.asImageBitmap()
     }
-    val borderBrush = remember {
+    val borderBrush = remember(pressBoost) {
         Brush.linearGradient(
-            listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.08f))
+            listOf(
+                Color.White.copy(alpha = (0.55f + pressBoost).coerceAtMost(1f)),
+                Color.White.copy(alpha = 0.08f),
+                Color.White.copy(alpha = (0.25f + pressBoost).coerceAtMost(1f))
+            )
         )
     }
 
@@ -112,7 +135,17 @@ fun LiquidGlassContainer(
         modifier = modifier
             .onSizeChanged { size = it }
             .clip(shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null) {
+                    Modifier.liquidPressEffect(
+                        onClick = onClick,
+                        pressedScale = pressedScale,
+                        interactionSource = interactionSource
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .border(1.dp, borderBrush, shape),
         contentAlignment = contentAlignment
     ) {
@@ -130,9 +163,11 @@ fun LiquidGlassContainer(
             modifier = Modifier
                 .matchParentSize()
                 .liquidGlassBackdropEffect(tintColor)
-                .background(tintColor.copy(alpha = 0.18f))
+                .background(activeTint.copy(alpha = (0.18f + pressBoost).coerceAtMost(0.5f)))
         )
-        content()
+        CompositionLocalProvider(LocalContentColor provides Color.White.copy(alpha = 0.96f)) {
+            content()
+        }
     }
 }
 

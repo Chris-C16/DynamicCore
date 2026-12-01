@@ -1799,7 +1799,8 @@ fun LiquidGlassLyricsPlayerScreen(
                             tintColor = palette.accent,
                             shape = CircleShape,
                             cornerRadius = 22.dp,
-                            onClick = onOpenSettings ?: { showSettingsSheet = true }
+                            onClick = onOpenSettings ?: { showSettingsSheet = true },
+                            pressedScale = 0.90f
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
@@ -1856,7 +1857,8 @@ fun LiquidGlassLyricsPlayerScreen(
                                 tintColor = palette.accent,
                                 shape = RoundedCornerShape(50.dp),
                                 cornerRadius = 25.dp,
-                                onClick = effectivePlayPause
+                                onClick = effectivePlayPause,
+                                pressedScale = 0.90f
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 22.dp),

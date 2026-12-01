@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dynamiccore.core.ui.glass.liquidPressEffect
 import androidx.compose.ui.unit.sp
 import com.dynamiccore.core.DynamicGlassCard
 import com.livematch.island.engine.MatchSimulator
@@ -122,7 +123,7 @@ private fun FilterModePill(
             .clip(RoundedCornerShape(50))
             .background(if (selected) Color(0xFF2563EB).copy(alpha = 0.44f) else Color.White.copy(alpha = 0.07f))
             .border(1.dp, if (selected) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .liquidPressEffect(onClick = onClick, pressedScale = 0.90f)
             .padding(vertical = 10.dp)
     ) {
         Text(
@@ -366,7 +367,7 @@ private fun SelectorCyclePill(
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = 0.08f))
             .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .liquidPressEffect(onClick = onClick, pressedScale = 0.90f)
             .padding(horizontal = 11.dp, vertical = 8.dp)
     ) {
         Text(

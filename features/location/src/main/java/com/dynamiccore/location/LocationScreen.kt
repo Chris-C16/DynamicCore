@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.dynamiccore.core.DynamicGlassCard
+import com.dynamiccore.core.ui.glass.LiquidGlassButton
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -97,7 +96,7 @@ fun LocationScreen(modifier: Modifier = Modifier) {
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation()
                     )
-                    Button(onClick = {
+                    LiquidGlassButton(onClick = {
                         execute {
                             repository.saveBearerToken(tokenDraft)
                             tokenDraft = ""
@@ -105,11 +104,11 @@ fun LocationScreen(modifier: Modifier = Modifier) {
                             message = "Token cifrato e salvato sul dispositivo."
                         }
                     }) { Text("Salva token in modo sicuro") }
-                    OutlinedButton(onClick = {
+                    LiquidGlassButton(onClick = {
                         execute { circles = repository.fetchCircles() }
                     }) { Text("Carica cerchie") }
                     circles.forEach { circle ->
-                        OutlinedButton(
+                        LiquidGlassButton(
                             onClick = {
                                 execute {
                                     repository.selectCircle(circle.id)
@@ -139,7 +138,7 @@ fun LocationScreen(modifier: Modifier = Modifier) {
                 DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Persone da monitorare", style = MaterialTheme.typography.titleMedium)
-                        OutlinedButton(onClick = {
+                        LiquidGlassButton(onClick = {
                             execute { members = repository.fetchMembersForSelectedCircle() }
                         }) { Text("Aggiorna elenco persone") }
                         members.forEach { member ->
@@ -174,7 +173,7 @@ fun LocationScreen(modifier: Modifier = Modifier) {
                     OutlinedTextField(latitude, { latitude = it }, Modifier.fillMaxWidth(), label = { Text("Latitudine") })
                     OutlinedTextField(longitude, { longitude = it }, Modifier.fillMaxWidth(), label = { Text("Longitudine") })
                     OutlinedTextField(radius, { radius = it }, Modifier.fillMaxWidth(), label = { Text("Raggio (metri)") })
-                    Button(onClick = {
+                    LiquidGlassButton(onClick = {
                         execute {
                             val parsedLatitude = latitude.toDoubleOrNull()
                                 ?: throw IllegalArgumentException("Latitudine non valida")
@@ -205,14 +204,14 @@ fun LocationScreen(modifier: Modifier = Modifier) {
                                 "${place.name} · ${place.radiusMeters.roundToInt()} m",
                                 modifier = Modifier.weight(1f)
                             )
-                            OutlinedButton(onClick = {
+                            LiquidGlassButton(onClick = {
                                 placeName = place.name
                                 latitude = place.latitude.toString()
                                 longitude = place.longitude.toString()
                                 radius = place.radiusMeters.toString()
                                 editingPlaceId = place.id
                             }) { Text("Modifica") }
-                            OutlinedButton(onClick = {
+                            LiquidGlassButton(onClick = {
                                 execute {
                                     repository.deletePlace(place.id)
                                     places = repository.places()
@@ -232,7 +231,7 @@ fun LocationScreen(modifier: Modifier = Modifier) {
                         onValueChange = { interval = it.filter(Char::isDigit).take(2) },
                         label = { Text("Intervallo (2–60 minuti)") }
                     )
-                    Button(onClick = {
+                    LiquidGlassButton(onClick = {
                         execute {
                             repository.setPollIntervalMinutes(
                                 interval.toIntOrNull()
@@ -241,7 +240,7 @@ fun LocationScreen(modifier: Modifier = Modifier) {
                             message = "Intervallo salvato."
                         }
                     }) { Text("Salva intervallo") }
-                    OutlinedButton(onClick = {
+                    LiquidGlassButton(onClick = {
                         execute {
                             val refreshed = repository.refresh()
                             snapshot = refreshed
@@ -254,17 +253,17 @@ fun LocationScreen(modifier: Modifier = Modifier) {
                     }) {
                         Text("Aggiorna ora")
                     }
-                    Button(onClick = {
+                    LiquidGlassButton(onClick = {
                         execute {
                             LocationPollingService.start(context)
                             message = "Monitoraggio avviato; il servizio resta visibile nelle notifiche."
                         }
                     }) { Text("Avvia monitoraggio in background") }
-                    OutlinedButton(onClick = {
+                    LiquidGlassButton(onClick = {
                         LocationPollingService.stop(context)
                         message = "Monitoraggio arrestato."
                     }) { Text("Arresta monitoraggio") }
-                    OutlinedButton(onClick = { LocationIslandNotifier(context).publishTestAlert() }) {
+                    LiquidGlassButton(onClick = { LocationIslandNotifier(context).publishTestAlert() }) {
                         Text("Test HyperIsland: simula arrivo")
                     }
                 }

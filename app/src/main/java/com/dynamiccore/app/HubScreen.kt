@@ -1,6 +1,5 @@
 package com.dynamiccore.app
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -99,7 +98,8 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
         readiness?.takeIf { !it.isReady }?.let { missing ->
             item {
                 DynamicGlassCard(
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenSettings)
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onOpenSettings
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -206,7 +206,7 @@ private fun ModuleCard(
     detail: String,
     onClick: () -> Unit
 ) {
-    DynamicGlassCard(modifier = modifier.clickable(onClick = onClick)) {
+    DynamicGlassCard(modifier = modifier, onClick = onClick) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(15.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)

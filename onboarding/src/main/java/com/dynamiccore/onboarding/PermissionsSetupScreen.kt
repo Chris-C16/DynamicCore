@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -34,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dynamiccore.core.DynamicGlassCard
+import com.dynamiccore.core.ui.glass.LiquidGlassButton
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -169,11 +168,15 @@ private fun SetupCard(
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(status, style = MaterialTheme.typography.labelLarge)
             Text(detail, style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = action, modifier = Modifier.fillMaxWidth(), enabled = enabled) {
+            LiquidGlassButton(onClick = action, modifier = Modifier.fillMaxWidth(), enabled = enabled) {
                 Text("Apri impostazione")
             }
             if (secondaryAction != null) {
-                OutlinedButton(onClick = secondaryAction, modifier = Modifier.fillMaxWidth()) {
+                LiquidGlassButton(
+                    onClick = secondaryAction,
+                    modifier = Modifier.fillMaxWidth(),
+                    outlined = true
+                ) {
                     Text(secondaryLabel)
                 }
             }

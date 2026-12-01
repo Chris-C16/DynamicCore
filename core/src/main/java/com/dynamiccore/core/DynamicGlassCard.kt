@@ -14,11 +14,15 @@ import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 fun DynamicGlassCard(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    pressedScale: Float = 0.97f,
     content: @Composable ColumnScope.() -> Unit
 ) {
     LiquidGlassSurface(
         modifier = modifier,
         shape = RoundedCornerShape(24.dp),
+        onClick = onClick,
+        pressedScale = pressedScale,
         contentAlignment = Alignment.TopStart
     ) {
         Column(

@@ -4,10 +4,20 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,12 +42,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -60,6 +83,7 @@ import com.dynamiccore.onboarding.readSetupReadiness
 import com.livematch.island.engine.MatchStateRepository
 import com.livematch.island.model.LiveMatch
 import com.livematch.island.ui.HomeScreen
+import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -156,38 +180,47 @@ private fun DynamicCoreHome() {
                                     .fillMaxSize()
                                     .padding(bottom = if (compactWindow) 66.dp else 82.dp)
                             ) {
-                                when (selectedTab) {
-                                    HomeTab.HUB -> HubScreen(
-                                        onNavigate = { id ->
-                                            selectedTab = HomeTab.entries.firstOrNull { it.id == id }
-                                                ?: HomeTab.HUB
-                                        },
-                                        onOpenSettings = {
-                                            settingsSection = "Generale"
+                                AnimatedContent(
+                                    targetState = selectedTab,
+                                    transitionSpec = {
+                                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.98f, animationSpec = tween(220))) togetherWith
+                                            (fadeOut(tween(220)) + scaleOut(targetScale = 0.98f, animationSpec = tween(220)))
+                                    },
+                                    label = "homeTabTransition"
+                                ) { tab ->
+                                    when (tab) {
+                                        HomeTab.HUB -> HubScreen(
+                                            onNavigate = { id ->
+                                                selectedTab = HomeTab.entries.firstOrNull { it.id == id }
+                                                    ?: HomeTab.HUB
+                                            },
+                                            onOpenSettings = {
+                                                settingsSection = "Generale"
+                                                showSettings = true
+                                            }
+                                        )
+                                        HomeTab.MUSIC -> LiquidGlassLyricsPlayerScreen(
+                                            font = FontFamily.SansSerif,
+                                            onPlayPause = { BitChordListenerService.dispatchPlayPause(context) },
+                                            onNext = { BitChordListenerService.dispatchNext(context) },
+                                            onPrevious = { BitChordListenerService.dispatchPrevious(context) },
+                                            onOpenSettings = {
+                                                settingsSection = "Musica"
+                                                showSettings = true
+                                            }
+                                        )
+                                        HomeTab.FOOTBALL -> HomeScreen(
+                                            font = FontFamily.SansSerif,
+                                            onOpenSettings = {
+                                                settingsSection = "Partita"
+                                                showSettings = true
+                                            }
+                                        )
+                                        HomeTab.LOCATION -> LocationHomeScreen(onOpenSettings = {
+                                            settingsSection = "Luoghi"
                                             showSettings = true
-                                        }
-                                    )
-                                    HomeTab.MUSIC -> LiquidGlassLyricsPlayerScreen(
-                                        font = FontFamily.SansSerif,
-                                        onPlayPause = { BitChordListenerService.dispatchPlayPause(context) },
-                                        onNext = { BitChordListenerService.dispatchNext(context) },
-                                        onPrevious = { BitChordListenerService.dispatchPrevious(context) },
-                                        onOpenSettings = {
-                                            settingsSection = "Musica"
-                                            showSettings = true
-                                        }
-                                    )
-                                    HomeTab.FOOTBALL -> HomeScreen(
-                                        font = FontFamily.SansSerif,
-                                        onOpenSettings = {
-                                            settingsSection = "Partita"
-                                            showSettings = true
-                                        }
-                                    )
-                                    HomeTab.LOCATION -> LocationHomeScreen(onOpenSettings = {
-                                        settingsSection = "Luoghi"
-                                        showSettings = true
-                                    })
+                                        })
+                                    }
                                 }
                             }
                         }
@@ -285,47 +318,137 @@ private fun FloatingLiquidTabBar(
             .height(if (compactWindow) 52.dp else 64.dp)
             .clip(CircleShape),
         shape = CircleShape,
-        tintColor = Color.White.copy(alpha = 0.08f)
+        tintColor = Color(0xFF10141F).copy(alpha = 0.34f)
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val slotWidth = maxWidth / HomeTab.entries.size
+            val density = LocalDensity.current
+            val slotWidthPx = with(density) { slotWidth.toPx() }
+            val containerWidthPx = with(density) { maxWidth.toPx() }
+            val maxLensOffsetPx = (containerWidthPx - slotWidthPx).coerceAtLeast(0f)
+            val currentSelection by rememberUpdatedState(selected)
+            val currentOnSelect by rememberUpdatedState(onSelect)
+            val hapticFeedback = LocalHapticFeedback.current
+            var dragging by remember { mutableStateOf(false) }
+            var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+            val lastHapticIndex = remember { mutableIntStateOf(selected.ordinal) }
             val selectedOffset by animateDpAsState(
                 targetValue = slotWidth * selected.ordinal,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
+                animationSpec = spring(
+                    dampingRatio = 0.65f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
                 label = "tabBubbleOffset"
+            )
+            val lensScale by animateFloatAsState(
+                targetValue = if (dragging) 1.08f else 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.65f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "tabLensScale"
+            )
+            val lensHeightScale by animateFloatAsState(
+                targetValue = if (dragging) 1.04f else 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.65f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "tabLensHeight"
             )
             Box(
                 modifier = Modifier
-                    .offset(x = selectedOffset)
-                    .width(slotWidth)
-                    .padding(4.dp)
-                    .fillMaxHeight()
-                    .align(Alignment.CenterStart)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.13f))
-            )
-            Row(Modifier.fillMaxSize()) {
-                HomeTab.entries.forEach { tab ->
-                    val active = tab == selected
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(if (compactWindow) 52.dp else 64.dp)
-                            .clip(CircleShape)
-                            .clickable { onSelect(tab) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            tab.glyph,
-                            color = if (active) Color.White else Color(0xFF9AA4B4),
-                            style = MaterialTheme.typography.titleMedium
+                    .fillMaxSize()
+                    .pointerInput(slotWidthPx, containerWidthPx) {
+                        detectTapGestures { offset ->
+                            val index = (offset.x / slotWidthPx).toInt()
+                                .coerceIn(HomeTab.entries.indices)
+                            if (index != currentSelection.ordinal) {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnSelect(HomeTab.entries[index])
+                            }
+                        }
+                    }
+                    .pointerInput(slotWidthPx, maxLensOffsetPx) {
+                        fun updateTabAt(positionX: Float) {
+                            val index = (positionX / slotWidthPx).toInt()
+                                .coerceIn(HomeTab.entries.indices)
+                            if (index != lastHapticIndex.intValue) {
+                                lastHapticIndex.intValue = index
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnSelect(HomeTab.entries[index])
+                            }
+                        }
+
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                dragging = true
+                                dragOffsetPx = (offset.x - slotWidthPx / 2f)
+                                    .coerceIn(0f, maxLensOffsetPx)
+                                lastHapticIndex.intValue = currentSelection.ordinal
+                                updateTabAt(offset.x)
+                            },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragOffsetPx = (dragOffsetPx + dragAmount)
+                                    .coerceIn(0f, maxLensOffsetPx)
+                                updateTabAt(dragOffsetPx + slotWidthPx / 2f)
+                            },
+                            onDragEnd = { dragging = false },
+                            onDragCancel = { dragging = false }
                         )
-                        Text(
-                            tab.label,
-                            color = if (active) Color.White else Color(0xFF9AA4B4),
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                    }
+            ) {
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = if (dragging) dragOffsetPx.roundToInt() else selectedOffset.roundToPx(),
+                                y = 0
+                            )
+                        }
+                        .width(slotWidth)
+                        .padding(3.dp)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = lensScale
+                            scaleY = lensHeightScale
+                        },
+                    shape = CircleShape,
+                    tintColor = Color(0xFF10141F).copy(alpha = 0.25f),
+                    content = {}
+                )
+                Row(Modifier.fillMaxSize()) {
+                    HomeTab.entries.forEach { tab ->
+                        val active = tab == selected
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(if (compactWindow) 52.dp else 64.dp)
+                                .clip(CircleShape)
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Tab
+                                    this.selected = active
+                                    onClick(label = tab.label) {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        currentOnSelect(tab)
+                                        true
+                                    }
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                tab.glyph,
+                                color = if (active) Color.White.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.72f),
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                tab.label,
+                                color = if (active) Color.White.copy(alpha = 0.96f) else Color.White.copy(alpha = 0.52f),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     }
                 }
             }

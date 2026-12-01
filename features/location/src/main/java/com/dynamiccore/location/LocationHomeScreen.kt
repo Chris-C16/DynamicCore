@@ -2,7 +2,6 @@ package com.dynamiccore.location
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.dynamiccore.core.ui.glass.LiquidGlassButton
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dynamiccore.core.DynamicGlassCard
 import com.dynamiccore.core.ui.DynamicCoreHeader
@@ -319,8 +318,8 @@ fun LocationHomeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        TextButton(onClick = { showAddPlaceDialog = false }) { Text("Annulla") }
-                        TextButton(onClick = ::savePlace) { Text("Salva") }
+                        LiquidGlassButton(onClick = { showAddPlaceDialog = false }) { Text("Annulla") }
+                        LiquidGlassButton(onClick = ::savePlace) { Text("Salva") }
                     }
                 }
             }

@@ -45,6 +45,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dynamiccore.core.ui.glass.liquidPressEffect
 import androidx.compose.ui.unit.sp
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.livematch.island.AppPreferences
@@ -772,7 +775,7 @@ private fun SheetDiagnosticRow(
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = 0.06f))
             .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .liquidPressEffect(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Text(
@@ -814,7 +817,7 @@ private fun SourceChip(
                 if (selected) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.22f),
                 RoundedCornerShape(50)
             )
-            .clickable(onClick = onClick)
+            .liquidPressEffect(onClick = onClick, pressedScale = 0.90f)
             .padding(horizontal = 13.dp, vertical = 8.dp)
     ) {
         Text(
@@ -836,6 +839,7 @@ private fun SheetSwitchRow(
     font: FontFamily,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val hapticFeedback = LocalHapticFeedback.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -843,7 +847,7 @@ private fun SheetSwitchRow(
             .clip(RoundedCornerShape(18.dp))
             .background(Color.White.copy(alpha = 0.06f))
             .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
-            .clickable { onCheckedChange(!checked) }
+            .liquidPressEffect(onClick = { onCheckedChange(!checked) })
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
@@ -865,7 +869,10 @@ private fun SheetSwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(it)
+            },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = Color(0xFF22C55E),
@@ -891,7 +898,7 @@ private fun CopyChip(
                 )
             )
             .border(0.8.dp, Color(0xFF60A5FA), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
+            .liquidPressEffect(onClick = onClick, pressedScale = 0.90f)
             .padding(horizontal = 11.dp, vertical = 5.dp)
     ) {
         Text(
