@@ -73,6 +73,7 @@ import com.bitchord.island.LyricsPlaybackStore
 import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.IslandContent
 import com.dynamiccore.core.ui.glass.LiquidGlassBackdropLayout
+import com.dynamiccore.core.ui.glass.LiquidGlassPalette
 import com.dynamiccore.core.ui.glass.ProvideLiquidGlassCompactWindow
 import com.dynamiccore.location.LocationHomeScreen
 import com.dynamiccore.onboarding.PermissionsSetupScreen
@@ -304,19 +305,19 @@ private fun DynamicCoreHome() {
 private fun LiquidGlassAmbientBackground(tab: HomeTab) {
     val (topColor, midColor, bottomColor) = when (tab) {
         HomeTab.FOOTBALL -> Triple(
-            Color(0xFF10B981),
-            Color(0xFF0EA5E9),
-            Color(0xFF2563EB)
+            Color(0xFF587E70),
+            Color(0xFF536B7B),
+            Color(0xFF3D526B)
         )
         HomeTab.LOCATION -> Triple(
-            Color(0xFF8B5CF6),
-            Color(0xFF3B82F6),
-            Color(0xFFEC4899)
+            Color(0xFF655F79),
+            Color(0xFF52677A),
+            Color(0xFF655E70)
         )
         else -> Triple(
-            Color(0xFF4F7CFF),
-            Color(0xFF14B8A6),
-            Color(0xFF7C5CFF)
+            Color(0xFF566B87),
+            Color(0xFF4F716E),
+            Color(0xFF625D78)
         )
     }
 
@@ -326,9 +327,9 @@ private fun LiquidGlassAmbientBackground(tab: HomeTab) {
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFF090D16),
-                        Color(0xFF111827),
-                        Color(0xFF080B12)
+                        LiquidGlassPalette.Background,
+                        Color(0xFF10151E),
+                        Color(0xFF090B11)
                     )
                 )
             )
@@ -340,7 +341,7 @@ private fun LiquidGlassAmbientBackground(tab: HomeTab) {
                 .size(380.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(topColor.copy(alpha = 0.48f), Color.Transparent)
+                        listOf(topColor.copy(alpha = 0.23f), Color.Transparent)
                     ),
                     CircleShape
                 )
@@ -352,7 +353,7 @@ private fun LiquidGlassAmbientBackground(tab: HomeTab) {
                 .size(360.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(midColor.copy(alpha = 0.36f), Color.Transparent)
+                        listOf(midColor.copy(alpha = 0.17f), Color.Transparent)
                     ),
                     CircleShape
                 )
@@ -364,7 +365,7 @@ private fun LiquidGlassAmbientBackground(tab: HomeTab) {
                 .size(440.dp)
                 .background(
                     Brush.radialGradient(
-                        listOf(bottomColor.copy(alpha = 0.34f), Color.Transparent)
+                        listOf(bottomColor.copy(alpha = 0.13f), Color.Transparent)
                     ),
                     CircleShape
                 )
@@ -400,15 +401,15 @@ private fun FloatingLiquidTabBar(
                     blur(5.dp.toPx())
                     lens(14.dp.toPx(), 24.dp.toPx(), chromaticAberration = true)
                 },
-                highlight = { Highlight.Default.copy(alpha = 0.55f) },
-                shadow = { Shadow(alpha = 0.18f) },
+                highlight = { Highlight.Default.copy(alpha = 0.38f) },
+                shadow = { Shadow(alpha = 0.14f) },
                 onDrawSurface = {
-                    drawRect(Color(0xFF0E121B).copy(alpha = 0.13f))
+                    drawRect(Color(0xFF111722).copy(alpha = 0.10f))
                     drawRect(
                         Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = 0.16f),
+                            0f to Color.White.copy(alpha = 0.10f),
                             0.42f to Color.Transparent,
-                            1f to Color.Transparent
+                            1f to Color.White.copy(alpha = 0.012f)
                         )
                     )
                 }
@@ -417,9 +418,9 @@ private fun FloatingLiquidTabBar(
                 1.dp,
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.42f),
+                        Color.White.copy(alpha = 0.32f),
                         Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = 0.22f)
+                        Color.White.copy(alpha = 0.16f)
                     )
                 ),
                 barShape

@@ -114,6 +114,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -819,27 +820,7 @@ fun LiquidAmbientBackground(
         safeBlurRenderEffect(24f)
     }
 
-    val baseBrush = remember(coverImg, palette) {
-        if (coverImg != null) {
-            Brush.verticalGradient(
-                colors = listOf(
-                    palette.accent.copy(alpha = 0.86f),
-                    palette.primary,
-                    Color(0xFF05060C)
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF070914),
-                    Color(0xFF05060C),
-                    Color(0xFF04040A)
-                )
-            )
-        }
-    }
-
-    Box(modifier = Modifier.fillMaxSize().background(baseBrush)) {
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF090A0F))) {
         if (coverImg != null) {
             Image(
                 bitmap = coverImg,
@@ -851,6 +832,7 @@ fun LiquidAmbientBackground(
                     .graphicsLayer {
                         scaleX = 1.18f
                         scaleY = 1.18f
+                        alpha = 0.30f
                         renderEffect = blurEffect
                     }
             )
@@ -860,94 +842,30 @@ fun LiquidAmbientBackground(
                 val h = size.height
                 if (w <= 1f || h <= 1f) return@Canvas
 
-                val r1 = (w * 0.85f).coerceAtLeast(1f)
-                val r2 = (w * 0.90f).coerceAtLeast(1f)
-
-                // Bagliori radiali saturi su nero profondo (#05060C)
                 drawCircle(
                     brush = Brush.radialGradient(
                         listOf(
-                            Color(0xFF2563EB).copy(alpha = 0.56f),
-                            Color(0xFF4F46E5).copy(alpha = 0.24f),
+                            palette.accent.copy(alpha = 0.20f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.16f, h * 0.16f),
-                        radius = r1
+                        center = Offset(w * 0.12f, h * 0.20f),
+                        radius = (w * 0.82f).coerceAtLeast(1f)
                     ),
-                    center = Offset(w * 0.16f, h * 0.16f),
-                    radius = r1
+                    center = Offset(w * 0.12f, h * 0.20f),
+                    radius = (w * 0.82f).coerceAtLeast(1f)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         listOf(
-                            Color(0xFFDB2777).copy(alpha = 0.50f),
-                            Color(0xFF7C3AED).copy(alpha = 0.22f),
+                            palette.primary.copy(alpha = 0.12f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.86f, h * 0.78f),
-                        radius = r2
+                        center = Offset(w * 0.88f, h * 0.78f),
+                        radius = (w * 0.90f).coerceAtLeast(1f)
                     ),
-                    center = Offset(w * 0.86f, h * 0.78f),
-                    radius = r2
+                    center = Offset(w * 0.88f, h * 0.78f),
+                    radius = (w * 0.90f).coerceAtLeast(1f)
                 )
-
-                // Fasci luminosi diagonali definiti (massima resa della rifrazione su bordi e menisco)
-                rotate(degrees = -26f, pivot = Offset(w * 0.50f, h * 0.22f)) {
-                    val beamH = (h * 0.19f).coerceAtLeast(2f)
-                    val topY = h * 0.04f
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.25f to Color(0xFF38BDF8).copy(alpha = 0.42f),
-                            0.50f to Color(0xFF60A5FA).copy(alpha = 0.72f),
-                            0.75f to Color(0xFF6366F1).copy(alpha = 0.36f),
-                            1.0f to Color.Transparent,
-                            startY = topY,
-                            endY = topY + beamH
-                        ),
-                        topLeft = Offset(-w * 0.40f, topY),
-                        size = Size((w * 1.85f).coerceAtLeast(2f), beamH),
-                        cornerRadius = CornerRadius((h * 0.09f).coerceAtLeast(1f), (h * 0.09f).coerceAtLeast(1f))
-                    )
-                }
-
-                rotate(degrees = -24f, pivot = Offset(w * 0.50f, h * 0.52f)) {
-                    val beamH = (h * 0.22f).coerceAtLeast(2f)
-                    val topY = h * 0.40f
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.28f to Color(0xFF8B5CF6).copy(alpha = 0.44f),
-                            0.50f to Color(0xFFEC4899).copy(alpha = 0.68f),
-                            0.76f to Color(0xFF6366F1).copy(alpha = 0.34f),
-                            1.0f to Color.Transparent,
-                            startY = topY,
-                            endY = topY + beamH
-                        ),
-                        topLeft = Offset(-w * 0.40f, topY),
-                        size = Size((w * 1.85f).coerceAtLeast(2f), beamH),
-                        cornerRadius = CornerRadius((h * 0.11f).coerceAtLeast(1f), (h * 0.11f).coerceAtLeast(1f))
-                    )
-                }
-
-                rotate(degrees = -22f, pivot = Offset(w * 0.50f, h * 0.86f)) {
-                    val beamH = (h * 0.18f).coerceAtLeast(2f)
-                    val topY = h * 0.77f
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.25f to Color(0xFF3B82F6).copy(alpha = 0.48f),
-                            0.52f to Color(0xFFF43F5E).copy(alpha = 0.62f),
-                            0.80f to Color(0xFF8B5CF6).copy(alpha = 0.28f),
-                            1.0f to Color.Transparent,
-                            startY = topY,
-                            endY = topY + beamH
-                        ),
-                        topLeft = Offset(-w * 0.40f, topY),
-                        size = Size((w * 1.85f).coerceAtLeast(2f), beamH),
-                        cornerRadius = CornerRadius((h * 0.09f).coerceAtLeast(1f), (h * 0.09f).coerceAtLeast(1f))
-                    )
-                }
             }
         }
 
@@ -956,9 +874,9 @@ fun LiquidAmbientBackground(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.10f),
-                        0.5f to Color.Black.copy(alpha = 0.15f),
-                        1.0f to Color.Black.copy(alpha = 0.24f)
+                        0.0f to Color.Black.copy(alpha = 0.18f),
+                        0.5f to Color.Black.copy(alpha = 0.24f),
+                        1.0f to Color.Black.copy(alpha = 0.30f)
                     )
                 )
         )
@@ -1921,7 +1839,8 @@ fun LiquidGlassLyricsPlayerScreen(
                     cover = cover,
                     tintColor = palette.accent,
                     shape = RoundedCornerShape(30.dp),
-                    cornerRadius = 30.dp
+                    cornerRadius = 30.dp,
+                    preset = LiquidGlassPreset.CardGlass
                 ) {
                     Column(
                         modifier = Modifier

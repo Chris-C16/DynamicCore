@@ -44,6 +44,7 @@ import com.bitchord.island.AppPreferences as LyricsPreferences
 import com.bitchord.island.PreferredPlayer
 import com.bitchord.island.TargetFps as LyricsTargetFps
 import com.dynamiccore.core.DynamicGlassCard
+import com.dynamiccore.core.ui.glass.LiquidGlassPalette
 import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.core.ui.glass.liquidPressEffect
@@ -68,8 +69,9 @@ fun SettingsSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color.Black.copy(alpha = 0.45f), // Scrim scuro di protezione Apple-style
+        containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        scrimColor = Color.Black.copy(alpha = 0.46f),
         dragHandle = null
     ) {
         LiquidGlassSurface(
@@ -108,7 +110,7 @@ fun SettingsSheet(
                 Text(
                     "Impostazioni DynamicCore",
                     style = MaterialTheme.typography.titleLarge,
-                    color = Color.White,
+                color = LiquidGlassPalette.PrimaryText,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
                 )
 
@@ -117,7 +119,7 @@ fun SettingsSheet(
                 PrimaryTabRow(
                     selectedTabIndex = selectedIndex,
                     containerColor = Color.Transparent,
-                    contentColor = Color.White
+                    contentColor = LiquidGlassPalette.PrimaryText
                 ) {
                     settingsSections.forEachIndexed { index, section ->
                         Tab(
@@ -127,7 +129,11 @@ fun SettingsSheet(
                                 Text(
                                     section, 
                                     maxLines = 1,
-                                    color = if (selectedIndex == index) Color.White else Color.White.copy(alpha = 0.6f)
+                                    color = if (selectedIndex == index) {
+                                        LiquidGlassPalette.PrimaryText
+                                    } else {
+                                        LiquidGlassPalette.MutedText
+                                    }
                                 ) 
                             }
                         )

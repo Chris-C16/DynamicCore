@@ -50,6 +50,7 @@ import com.dynamiccore.core.ui.glass.LiquidGlassButton
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dynamiccore.core.DynamicGlassCard
 import com.dynamiccore.core.ui.DynamicCoreHeader
+import com.dynamiccore.core.ui.glass.LiquidGlassPalette
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -134,7 +135,17 @@ fun LocationHomeScreen(
             DynamicCoreHeader(
                 title = "Luoghi",
                 subtitle = "La tua cerchia, a colpo d'occhio",
-                onOpenSettings = onOpenSettings
+                onOpenSettings = onOpenSettings,
+                status = if (LocationPollingService.isRunning) {
+                    "Monitoraggio attivo"
+                } else {
+                    "Monitoraggio in pausa"
+                },
+                statusColor = if (LocationPollingService.isRunning) {
+                    LiquidGlassPalette.Success
+                } else {
+                    LiquidGlassPalette.MutedText
+                }
             )
         }
         item {
@@ -167,8 +178,12 @@ fun LocationHomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        modifier = Modifier.size(10.dp).clip(CircleShape).background(
-                            if (LocationPollingService.isRunning) Color(0xFF72E0B0) else Color(0xFF8994A6)
+                        modifier = Modifier.size(9.dp).clip(CircleShape).background(
+                            if (LocationPollingService.isRunning) {
+                                LiquidGlassPalette.Success
+                            } else {
+                                LiquidGlassPalette.MutedText
+                            }
                         )
                     )
                     Spacer(Modifier.width(10.dp))
@@ -225,7 +240,7 @@ fun LocationHomeScreen(
                 Text(
                     "Luoghi salvati",
                     style = MaterialTheme.typography.titleLarge,
-                    color = Color(0xFFF5F7FA),
+                    color = LiquidGlassPalette.PrimaryText,
                     modifier = Modifier.weight(1f)
                 )
                 LiquidGlassSurface(
@@ -244,8 +259,8 @@ fun LocationHomeScreen(
         if (places.isEmpty()) {
             item {
                 Text(
-                    "Aggiungi Casa, lavoro o un altro luogo per attivare i geofence locali.",
-                    color = Color(0xFFA7B0C0)
+                "Aggiungi Casa, lavoro o un altro luogo per attivare i geofence locali.",
+                color = LiquidGlassPalette.SecondaryText
                 )
             }
         } else {
@@ -385,9 +400,10 @@ private fun LocationMemberCard(member: CircleMember, places: List<TrackedPlace>)
         ) {
             LiquidGlassSurface(
                 modifier = Modifier.size(48.dp),
-                shape = CircleShape
+                shape = CircleShape,
+                tintColor = LiquidGlassPalette.Accent.copy(alpha = 0.12f)
             ) {
-                Text(initials, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(initials, color = LiquidGlassPalette.PrimaryText, style = MaterialTheme.typography.titleMedium)
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

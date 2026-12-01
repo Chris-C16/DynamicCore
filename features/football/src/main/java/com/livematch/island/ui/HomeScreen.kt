@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -60,6 +59,7 @@ import com.dynamiccore.core.ui.glass.liquidPressEffect
 import androidx.compose.ui.unit.sp
 import com.dynamiccore.core.DynamicGlassCard
 import com.dynamiccore.core.ui.DynamicCoreHeader
+import com.dynamiccore.core.ui.glass.LiquidGlassPalette
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.livematch.island.AppPreferences
 import com.livematch.island.PillDisplayMode
@@ -229,20 +229,9 @@ fun HomeScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            LiquidFootballBackdrop(
-                homeAccentHex = activeMatch?.homeColorHex ?: "#2563EB",
-                awayAccentHex = activeMatch?.awayColorHex ?: "#EF4444"
-            )
-        }
-
-        // Layer 1: UI completamente nitida
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 12.dp)
         ) {
@@ -252,7 +241,17 @@ fun HomeScreen(
                     "${it.homeTeam} ${it.homeScore} – ${it.awayScore} ${it.awayTeam}"
                 } ?: "Aggancia una partita live",
                 onOpenSettings = onOpenSettings,
-                titleColor = Color(0xFFF5F7FA)
+                titleColor = LiquidGlassPalette.PrimaryText,
+                status = if (activeMatch == null) {
+                    "In attesa di una partita live"
+                } else {
+                    "${activeMatch.competitionName} · ${MatchClock.computeDisplay(activeMatch, nowMs).label}"
+                },
+                statusColor = if (activeMatch == null) {
+                    LiquidGlassPalette.MutedText
+                } else {
+                    LiquidGlassPalette.Success
+                }
             )
 
             // Selettore rapido Multi-Partita a chip scorrevoli
@@ -271,12 +270,12 @@ fun HomeScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .background(
-                                    if (selected) Color(0xFF2563EB).copy(alpha = 0.42f)
-                                    else Color.White.copy(alpha = 0.08f)
+                                    if (selected) Color.White.copy(alpha = 0.14f)
+                                    else Color.White.copy(alpha = 0.045f)
                                 )
                                 .border(
-                                    1.dp,
-                                    if (selected) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.22f),
+                                    0.8.dp,
+                                    if (selected) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.12f),
                                     RoundedCornerShape(50)
                                 )
                                 .clickable {
@@ -344,7 +343,7 @@ fun HomeScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Simulatore & Test Alert", color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("13 eventi · anteprima HyperIsland", color = Color(0xFFB7C0CF), fontSize = 11.sp)
+                    Text("13 eventi · anteprima HyperIsland", color = LiquidGlassPalette.SecondaryText, fontSize = 11.sp)
                 }
             }
 

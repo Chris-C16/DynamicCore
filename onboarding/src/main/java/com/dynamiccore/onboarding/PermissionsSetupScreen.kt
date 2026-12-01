@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dynamiccore.core.DynamicGlassCard
+import com.dynamiccore.core.ui.glass.LiquidGlassPalette
 import com.dynamiccore.core.ui.glass.LiquidGlassButton
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -76,12 +77,12 @@ fun PermissionsSetupScreen(modifier: Modifier = Modifier) {
             Text(
                 "Configurazione iniziale",
                 style = MaterialTheme.typography.headlineSmall,
-                color = Color(0xFFF5F7FA)
+                color = LiquidGlassPalette.PrimaryText
             )
             Text(
                 "Completa questi passaggi in ordine per mantenere DynamicCore attivo su HyperOS.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFA7B0C0)
+                color = LiquidGlassPalette.SecondaryText
             )
         }
         item {

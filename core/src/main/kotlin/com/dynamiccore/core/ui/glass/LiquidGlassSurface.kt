@@ -45,6 +45,16 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 
+object LiquidGlassPalette {
+    val Background = Color(0xFF090A0F)
+    val Surface = Color(0xFF111722)
+    val PrimaryText = Color(0xFFF7F8FA)
+    val SecondaryText = Color(0xFFB8C2D0)
+    val MutedText = Color(0xFF8793A4)
+    val Accent = Color(0xFFA8BDD5)
+    val Success = Color(0xFF9BC8B1)
+}
+
 private val LocalLiquidGlassBackdrop = compositionLocalOf<Backdrop?> { null }
 private val LocalCompactGlassWindow = compositionLocalOf { false }
 private val LocalLiquidGlassDepth = compositionLocalOf { 0 }
@@ -99,7 +109,7 @@ fun LiquidGlassBackdropLayout(
     modifier: Modifier = Modifier,
     ambientContent: @Composable () -> Unit,
     content: @Composable () -> Unit,
-    overlay: @Composable BoxScope.(Backdrop) -> Unit
+    overlay: @Composable BoxScope.(Backdrop) -> Unit = {}
 ) {
     val ambientBackdrop = rememberLayerBackdrop()
     val contentBackdrop = rememberLayerBackdrop()
@@ -139,7 +149,7 @@ fun ProvideLiquidGlassCompactWindow(
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(24.dp),
-    tintColor: Color = Color(0xFF0E121B).copy(alpha = 0.20f),
+    tintColor: Color = LiquidGlassPalette.Surface.copy(alpha = 0.16f),
     accentTintColor: Color? = null,
     preset: LiquidGlassPreset = LiquidGlassPreset.CardGlass,
     onClick: (() -> Unit)? = null,
@@ -173,24 +183,24 @@ fun LiquidGlassSurface(
         LiquidGlassPreset.CardGlass -> 12.dp
     }
     val refractionHeight = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 14.dp
-        LiquidGlassPreset.CardGlass -> 8.dp
+        LiquidGlassPreset.FloatingGlass -> 12.dp
+        LiquidGlassPreset.CardGlass -> 7.dp
     }
     val refractionAmount = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 22.dp
-        LiquidGlassPreset.CardGlass -> 12.dp
+        LiquidGlassPreset.FloatingGlass -> 16.dp
+        LiquidGlassPreset.CardGlass -> 9.dp
     }
     val highlightAlpha = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 0.16f
-        LiquidGlassPreset.CardGlass -> 0.10f
+        LiquidGlassPreset.FloatingGlass -> 0.075f
+        LiquidGlassPreset.CardGlass -> 0.045f
     }
     val border = BorderStroke(
-        1.2.dp,
+        0.8.dp,
         Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = (0.55f + pressBoost).coerceAtMost(1f)),
-                Color.White.copy(alpha = 0.08f),
-                Color.White.copy(alpha = (0.25f + pressBoost).coerceAtMost(1f))
+                Color.White.copy(alpha = (0.42f + pressBoost).coerceAtMost(0.72f)),
+                Color.White.copy(alpha = 0.06f),
+                Color.White.copy(alpha = (0.18f + pressBoost).coerceAtMost(0.42f))
             )
         )
     )
@@ -227,20 +237,20 @@ fun LiquidGlassSurface(
                         },
                         highlight = {
                             Highlight.Default.copy(
-                                alpha = if (preset == LiquidGlassPreset.FloatingGlass) 0.55f else 0.42f
+                                alpha = if (preset == LiquidGlassPreset.FloatingGlass) 0.42f else 0.32f
                             )
                         },
                         shadow = {
-                            Shadow(alpha = if (preset == LiquidGlassPreset.FloatingGlass) 0.20f else 0.16f)
+                            Shadow(alpha = if (preset == LiquidGlassPreset.FloatingGlass) 0.16f else 0.12f)
                         },
                         onDrawSurface = {
                             drawRect(glassTint)
-                            accentTintColor?.let { drawRect(it.copy(alpha = 0.10f)) }
+                            accentTintColor?.let { drawRect(it.copy(alpha = 0.08f)) }
                             drawRect(
-                                Brush.verticalGradient(
+                                Brush.linearGradient(
                                     0f to Color.White.copy(alpha = highlightAlpha),
-                                    0.42f to Color.Transparent,
-                                    1f to Color.Transparent
+                                    0.48f to Color.Transparent,
+                                    1f to Color.White.copy(alpha = 0.012f)
                                 )
                             )
                         }
@@ -250,15 +260,15 @@ fun LiquidGlassSurface(
                         .background(glassTint)
                         .then(
                             accentTintColor?.let {
-                                Modifier.background(it.copy(alpha = 0.10f))
+                                Modifier.background(it.copy(alpha = 0.08f))
                             } ?: Modifier
                         )
                         .drawBehind {
                             drawRect(
-                                Brush.verticalGradient(
+                                Brush.linearGradient(
                                     0f to Color.White.copy(alpha = highlightAlpha),
-                                    0.42f to Color.Transparent,
-                                    1f to Color.Transparent
+                                    0.48f to Color.Transparent,
+                                    1f to Color.White.copy(alpha = 0.012f)
                                 )
                             )
                         }
@@ -287,55 +297,22 @@ fun LiquidGlassButton(
     outlined: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressBoost by animateFloatAsState(
-        targetValue = if (pressed) 0.08f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.6f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "liquidButtonBrightness"
-    )
-    val shape = RoundedCornerShape(50)
-
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .liquidPressEffect(
-                onClick = onClick,
-                pressedScale = 0.90f,
-                interactionSource = interactionSource,
-                enabled = enabled,
-                role = Role.Button
-            )
-            .background(
-                Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.14f + pressBoost),
-                    0.38f to Color.White.copy(alpha = if (outlined) 0.04f else 0.08f),
-                    1f to Color(0xFF0E121B).copy(alpha = 0.14f)
-                )
-            )
-            .border(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = (0.50f + pressBoost).coerceAtMost(1f)),
-                        Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = (0.23f + pressBoost).coerceAtMost(1f))
-                    )
-                ),
-                shape
-            ),
-        contentAlignment = Alignment.Center
+    LiquidGlassSurface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        tintColor = LiquidGlassPalette.Surface.copy(alpha = if (outlined) 0.10f else 0.16f),
+        accentTintColor = if (outlined) null else Color.White.copy(alpha = 0.05f),
+        preset = LiquidGlassPreset.FloatingGlass,
+        onClick = onClick,
+        enabled = enabled,
+        role = Role.Button,
+        pressedScale = 0.94f
     ) {
-        CompositionLocalProvider(LocalContentColor provides Color.White) {
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-                content = content
-            )
-        }
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
     }
 }

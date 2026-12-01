@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,6 +40,7 @@ import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.HyperIslandNotificationRouter
 import com.dynamiccore.core.IslandContent
 import com.dynamiccore.core.ui.DynamicCoreHeader
+import com.dynamiccore.core.ui.glass.LiquidGlassPalette
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.location.Life360Repository
 import com.dynamiccore.location.LocationSnapshot
@@ -86,13 +89,23 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
             end = 20.dp,
             bottom = 22.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             DynamicCoreHeader(
                 title = "DynamicCore",
                 subtitle = "Un solo spazio per ciò che conta",
-                onOpenSettings = onOpenSettings
+                onOpenSettings = onOpenSettings,
+                status = if (state.activeAlert != null) {
+                    "Avviso prioritario · ${moduleLabel(state.selectedModuleId)}"
+                } else {
+                    "HyperIsland attiva · ${moduleLabel(state.selectedModuleId)}"
+                },
+                statusColor = if (state.activeAlert != null) {
+                    LiquidGlassPalette.Accent
+                } else {
+                    LiquidGlassPalette.Success
+                }
             )
         }
         readiness?.takeIf { !it.isReady }?.let { missing ->
@@ -119,78 +132,109 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
             val shownContent = state.activeAlert?.content ?: state.moduleContent[state.selectedModuleId]
             val selectedIndex = state.modules.indexOf(state.selectedModuleId).coerceAtLeast(0)
             DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            if (state.activeAlert != null) "LIVE ISLAND · PRIORITÀ ALTA"
-                            else "LIVE ISLAND · ${moduleLabel(state.selectedModuleId).uppercase()}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (state.activeAlert != null) Color(0xFFFFC078) else MaterialTheme.colorScheme.primary
-                        )
-                        Text(shownContent?.title ?: "In attesa di attività", style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            shownContent?.subtitle?.takeIf(String::isNotBlank)
-                                ?: "Gli eventi live sostituiscono per pochi secondi lo stato base.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    if (state.modules.size > 1) {
-                        LiquidGlassSurface(
-                            modifier = Modifier.size(46.dp),
-                            shape = CircleShape,
-                            onClick = {
-                                val next = state.modules[(selectedIndex + 1) % state.modules.size]
-                                HyperIslandNotificationRouter.shared.switchToModule(next)
-                            }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text("⇄", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                if (state.activeAlert != null) "HYPERISLAND · AVVISO LIVE"
+                                else "HYPERISLAND · ${moduleLabel(state.selectedModuleId).uppercase()}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LiquidGlassPalette.Accent
+                            )
+                            Text(
+                                shownContent?.title ?: "In attesa di attività",
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                shownContent?.subtitle?.takeIf(String::isNotBlank)
+                                    ?: "Gli eventi live aggiornano qui il contenuto.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (state.modules.size > 1) {
+                            LiquidGlassSurface(
+                                modifier = Modifier.size(46.dp),
+                                shape = CircleShape,
+                                preset = com.dynamiccore.core.ui.glass.LiquidGlassPreset.FloatingGlass,
+                                onClick = {
+                                    val next = state.modules[(selectedIndex + 1) % state.modules.size]
+                                    HyperIslandNotificationRouter.shared.switchToModule(next)
+                                }
+                            ) {
+                                Text("⇄", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                            }
                         }
                     }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.08f))
+                    )
+                    Text(
+                        if (state.activeAlert != null) "Evento in evidenza"
+                        else "Stato base · ${moduleLabel(state.selectedModuleId)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
         item {
             Text(
                 "I tuoi moduli",
-                style = MaterialTheme.typography.titleLarge,
-                color = Color(0xFFF5F7FA)
+                style = MaterialTheme.typography.titleMedium,
+                color = LiquidGlassPalette.SecondaryText,
+                modifier = Modifier.padding(top = 2.dp)
             )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ModuleCard(
-                    modifier = Modifier.weight(1f),
-                    icon = "♫",
-                    title = "Musica",
-                    subtitle = title.takeIf(String::isNotBlank) ?: "In attesa del player",
-                    detail = artist.takeIf(String::isNotBlank) ?: if (playing) "In riproduzione" else "Testi sincronizzati",
-                    onClick = { onNavigate("music") }
-                )
-                ModuleCard(
-                    modifier = Modifier.weight(1f),
-                    icon = "⚽",
-                    title = "Partita",
-                    subtitle = activeMatch?.let(::matchScore) ?: "Aggancia partita",
-                    detail = activeMatch?.let { "${it.competitionName} · ${it.latestEventSummary()}" }
-                        ?: "Diretta, Flashscore e simulatore",
-                    onClick = { onNavigate("football") }
-                )
-            }
+            ModuleCard(
+                modifier = Modifier.fillMaxWidth(),
+                icon = "♫",
+                title = "Musica",
+                subtitle = title.takeIf(String::isNotBlank) ?: "In attesa del player",
+                detail = artist.takeIf(String::isNotBlank)
+                    ?: if (playing) "In riproduzione" else "Testi sincronizzati",
+                accent = LiquidGlassPalette.Accent,
+                onClick = { onNavigate("music") }
+            )
+        }
+        item {
+            ModuleCard(
+                modifier = Modifier.fillMaxWidth(),
+                icon = "⚽",
+                title = "Partita",
+                subtitle = activeMatch?.let(::matchScore) ?: "Aggancia partita",
+                detail = activeMatch?.let { "${it.competitionName} · ${it.latestEventSummary()}" }
+                    ?: "Diretta, Flashscore e simulatore",
+                accent = Color(0xFFB7C7D9),
+                onClick = { onNavigate("football") }
+            )
         }
         item {
             ModuleCard(
                 modifier = Modifier.fillMaxWidth(),
                 icon = "⌖",
                 title = "Luoghi",
-                subtitle = location?.let { "${it.members.size} persone nella cerchia" } ?: "Configura Life360 o usa Mock",
+                subtitle = location?.let { "${it.members.size} persone nella cerchia" }
+                    ?: "Configura Life360 o usa Mock",
                 detail = if (com.dynamiccore.location.LocationPollingService.isRunning) {
                     "Geofencing locale attivo"
                 } else {
                     "Monitoraggio in pausa"
                 },
+                accent = LiquidGlassPalette.Success,
                 onClick = { onNavigate("location") }
             )
         }
@@ -204,17 +248,54 @@ private fun ModuleCard(
     title: String,
     subtitle: String,
     detail: String,
+    accent: Color,
     onClick: () -> Unit
 ) {
     DynamicGlassCard(modifier = modifier, onClick = onClick) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(15.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(icon, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
-            Text(detail, maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.10f))
+                        .border(1.dp, accent.copy(alpha = 0.20f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(icon, color = accent, style = MaterialTheme.typography.titleLarge)
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        subtitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Text("›", color = LiquidGlassPalette.MutedText, style = MaterialTheme.typography.headlineSmall)
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 13.dp, bottom = 10.dp)
+                    .height(1.dp)
+                    .background(Color.White.copy(alpha = 0.07f))
+            )
+            Text(
+                detail,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium
+            )
         }
     }
 }
