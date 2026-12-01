@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.RenderEffect
-import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import android.graphics.Shader
 import android.hardware.display.DisplayManager
 import android.net.Uri
@@ -67,12 +66,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
@@ -1304,7 +1306,7 @@ fun LiquidPermissionsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 28.dp),
@@ -1548,16 +1550,19 @@ private fun findLiquidLineIndex(lines: List<LyricLine>, posMs: Long): Int {
 private fun PlayerDockControl(
     modifier: Modifier,
     shape: androidx.compose.ui.graphics.Shape,
+    cornerRadius: Dp,
+    cover: Bitmap?,
+    tintColor: Color,
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(Color(0x66161D2B))
-            .border(0.8.dp, Color(0x26FFFFFF), shape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
+    LiquidGlassContainer(
+        modifier = modifier,
+        cover = cover,
+        tintColor = tintColor,
+        shape = shape,
+        cornerRadius = cornerRadius,
+        onClick = onClick
     ) {
         content()
     }
@@ -1736,291 +1741,306 @@ fun LiquidGlassLyricsPlayerScreen(
         label = "sheetDim"
     )
 
-    val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBarBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(0f)
-        ) {
-            LiquidAmbientBackground(cover = cover, palette = palette)
+        LiquidAmbientBackground(cover = cover, palette = palette)
 
-            if (lines.isEmpty()) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+        if (!showSettingsSheet) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                LiquidGlassContainer(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(
-                            top = statusBarTopDp + 80.dp,
-                            bottom = navBarBottomDp + 132.dp,
-                            start = 32.dp,
-                            end = 32.dp
-                        )
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 10.dp),
+                    cover = cover,
+                    tintColor = palette.accent,
+                    shape = RoundedCornerShape(22.dp),
+                    cornerRadius = 22.dp
                 ) {
-                    Text(
-                        text = if (title.isBlank()) "Nessun brano attivo" else "Nessun testo sincronizzato",
-                        fontFamily = font,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 21.sp,
-                        letterSpacing = (-0.5).sp,
-                        color = Color.White,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = if (title.isBlank()) {
-                            "Avvia ${if (preferredPlayer == PreferredPlayer.AUTO) "il tuo player" else preferredPlayer.label} per visualizzare i testi in tempo reale"
-                        } else {
-                            "Nessun testo sincronizzato trovato per questo brano"
-                        },
-                        fontFamily = font,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
-                        letterSpacing = (-0.2).sp,
-                        color = Color.White.copy(alpha = 0.74f),
-                        textAlign = TextAlign.Center
-                    )
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 124.dp)
-                        .clipToBounds(),
-                    contentPadding = PaddingValues(
-                        bottom = 190.dp,
-                        start = 24.dp,
-                        end = 24.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(22.dp)
-                ) {
-                    itemsIndexed(
-                        items = lines,
-                        key = { idx, line -> "${idx}_${line.startMs}" }
-                    ) { idx, line ->
-                        LiquidLyricLineItem(
-                            line = line,
-                            isActive = idx == activeIndex,
-                            font = font,
-                            currentPosProvider = { currentPosState.longValue },
-                            onClick = {
-                                forceNextLineSync = true
-                                activeIndex = idx
-                                effectiveSeekTo(
-                                    (line.startMs - syncOffsetMs).coerceAtLeast(0L)
-                                )
-                            }
-                        )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                "Musica",
+                                fontFamily = font,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                color = Color.White
+                            )
+                            Text(
+                                title.ifBlank { "Nessun brano attivo" },
+                                fontFamily = font,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = Color.White
+                            )
+                            Text(
+                                artist.ifBlank { "Artista non disponibile" },
+                                fontFamily = font,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = Color(0xFFA7B0C0)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        LiquidGlassContainer(
+                            modifier = Modifier.size(42.dp),
+                            cover = cover,
+                            tintColor = palette.accent,
+                            shape = CircleShape,
+                            cornerRadius = 21.dp,
+                            onClick = onOpenSettings ?: { showSettingsSheet = true }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Impostazioni musica",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
-            }
 
-            if (dimAlpha > 0.01f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = dimAlpha))
-                )
-            }
-        }
-
-        // CTA AVVIO RAPIDO QUANDO NON C'È MUSICA ATTIVA
-        if (showCta) {
-            val launchLabel = if (preferredPlayer == PreferredPlayer.AUTO) {
-                "Avvia Player"
-            } else {
-                "Avvia ${preferredPlayer.label}"
-            }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .zIndex(10f)
-                    .padding(top = 110.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0xEB101520))
-                        .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(50))
-                        .clickable(onClick = effectivePlayPause)
-                        .padding(horizontal = 22.dp)
-                ) {
-                    PlayIcon(size = 16.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = launchLabel,
-                        fontFamily = font,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        letterSpacing = (-0.2).sp,
-                        color = Color.White,
-                        style = GlassTextShadowStyle
-                    )
-                }
-            }
-        }
-
-        // Header fisso sopra la lista, con contrasto indipendente dalla copertina.
-        if (!showSettingsSheet) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .zIndex(10f)
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xF50E131D))
-                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(22.dp))
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                if (lines.isEmpty()) {
                     Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 32.dp)
                     ) {
                         Text(
-                            "Musica",
-                            fontFamily = font,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            color = Color.White
-                        )
-                        Text(
-                            title.ifBlank { "Nessun brano attivo" },
+                            text = if (title.isBlank()) "Nessun brano attivo" else "Nessun testo sincronizzato",
                             fontFamily = font,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = Color.White
+                            fontSize = 21.sp,
+                            letterSpacing = (-0.5).sp,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(Modifier.height(6.dp))
                         Text(
-                            artist.ifBlank { "Artista non disponibile" },
+                            text = if (title.isBlank()) {
+                                "Avvia ${if (preferredPlayer == PreferredPlayer.AUTO) "il tuo player" else preferredPlayer.label} per visualizzare i testi in tempo reale"
+                            } else {
+                                "Nessun testo sincronizzato trovato per questo brano"
+                            },
                             fontFamily = font,
                             fontWeight = FontWeight.Medium,
                             fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = Color(0xFFA7B0C0)
+                            letterSpacing = (-0.2).sp,
+                            color = Color.White.copy(alpha = 0.74f),
+                            textAlign = TextAlign.Center
                         )
+                        if (showCta) {
+                            val launchLabel = if (preferredPlayer == PreferredPlayer.AUTO) {
+                                "Avvia Player"
+                            } else {
+                                "Avvia ${preferredPlayer.label}"
+                            }
+                            Spacer(Modifier.height(18.dp))
+                            LiquidGlassContainer(
+                                modifier = Modifier.height(50.dp),
+                                cover = cover,
+                                tintColor = palette.accent,
+                                shape = RoundedCornerShape(50.dp),
+                                cornerRadius = 25.dp,
+                                onClick = effectivePlayPause
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 22.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    PlayIcon(size = 16.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = launchLabel,
+                                        fontFamily = font,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        letterSpacing = (-0.2).sp,
+                                        color = Color.White,
+                                        style = GlassTextShadowStyle
+                                    )
+                                }
+                            }
+                        }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    LiquidGlassSurface(
-                        modifier = Modifier.size(42.dp),
-                        shape = CircleShape,
-                        tintColor = Color(0xCC161D2B),
-                        onClick = onOpenSettings ?: { showSettingsSheet = true }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clipToBounds()
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.Offscreen
+                            }
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        0.12f to Color.Black,
+                                        0.88f to Color.Black,
+                                        1f to Color.Transparent
+                                    ),
+                                    blendMode = BlendMode.DstIn
+                                )
+                            },
+                        contentPadding = PaddingValues(
+                            vertical = 24.dp,
+                            horizontal = 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(22.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Impostazioni musica",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        itemsIndexed(
+                            items = lines,
+                            key = { idx, line -> "${idx}_${line.startMs}" }
+                        ) { idx, line ->
+                            LiquidLyricLineItem(
+                                line = line,
+                                isActive = idx == activeIndex,
+                                font = font,
+                                currentPosProvider = { currentPosState.longValue },
+                                onClick = {
+                                    forceNextLineSync = true
+                                    activeIndex = idx
+                                    effectiveSeekTo(
+                                        (line.startMs - syncOffsetMs).coerceAtLeast(0L)
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
-            }
 
-            LiquidGlassSurface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .zIndex(10f)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
-                    .fillMaxWidth(),
-                shape = RoundedCornerShape(30.dp),
-                tintColor = Color(0xCC141B29)
-            ) {
-                Column(
+                LiquidGlassContainer(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (compactDock) 10.dp else 16.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    cover = cover,
+                    tintColor = palette.accent,
+                    shape = RoundedCornerShape(30.dp),
+                    cornerRadius = 30.dp
                 ) {
-                    LiquidEmbeddedScrubberRow(
-                        durationMs = durationMs,
-                        syncOffsetMs = syncOffsetMs,
-                        font = font,
-                        rawPosProvider = { rawPosState.longValue },
-                        onDragChange = { scrubberDragging = it },
-                        onSeekTo = effectiveSeekTo,
-                        onResetSync = {
-                            val resetOffset = AppPreferences.FACTORY_DEFAULT_OFFSET_MS
-                            AppPreferences.setDefaultSyncOffsetMs(context, resetOffset)
-                            LyricsPlaybackStore.syncOffsetMs.value = resetOffset
-                            BitChordListenerService.forceRepublishIfConnected(context)
-                            val s = if (resetOffset >= 0L) "+" else ""
-                            statusBannerText = String.format(Locale.US, "Sync ripristinato %s%.1fs", s, resetOffset / 1000f)
-                        }
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (compactDock) 10.dp else 16.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        PlayerDockControl(
-                            modifier = Modifier.size(width = if (compactDock) 48.dp else 60.dp, height = 42.dp),
-                            shape = RoundedCornerShape(21.dp),
-                            onClick = effectiveSyncMinus
+                        LiquidEmbeddedScrubberRow(
+                            durationMs = durationMs,
+                            syncOffsetMs = syncOffsetMs,
+                            font = font,
+                            rawPosProvider = { rawPosState.longValue },
+                            onDragChange = { scrubberDragging = it },
+                            onSeekTo = effectiveSeekTo,
+                            onResetSync = {
+                                val resetOffset = AppPreferences.FACTORY_DEFAULT_OFFSET_MS
+                                AppPreferences.setDefaultSyncOffsetMs(context, resetOffset)
+                                LyricsPlaybackStore.syncOffsetMs.value = resetOffset
+                                BitChordListenerService.forceRepublishIfConnected(context)
+                                val s = if (resetOffset >= 0L) "+" else ""
+                                statusBannerText = String.format(Locale.US, "Sync ripristinato %s%.1fs", s, resetOffset / 1000f)
+                            }
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                "-0.5s",
-                                fontFamily = font,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                color = Color.White
-                            )
-                        }
-                        PlayerDockControl(
-                            modifier = Modifier.size(if (compactDock) 38.dp else 44.dp),
-                            shape = CircleShape,
-                            onClick = effectivePrevious
-                        ) {
-                            SkipPrevIcon(size = 17.dp)
-                        }
-                        PlayerDockControl(
-                            modifier = Modifier.size(if (compactDock) 54.dp else 60.dp),
-                            shape = CircleShape,
-                            onClick = effectivePlayPause
-                        ) {
-                            if (isPlaying) PauseIcon(size = 21.dp) else PlayIcon(size = 21.dp)
-                        }
-                        PlayerDockControl(
-                            modifier = Modifier.size(if (compactDock) 38.dp else 44.dp),
-                            shape = CircleShape,
-                            onClick = effectiveNext
-                        ) {
-                            SkipNextIcon(size = 17.dp)
-                        }
-                        PlayerDockControl(
-                            modifier = Modifier.size(width = if (compactDock) 48.dp else 60.dp, height = 42.dp),
-                            shape = RoundedCornerShape(21.dp),
-                            onClick = effectiveSyncPlus
-                        ) {
-                            Text(
-                                "+0.5s",
-                                fontFamily = font,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                color = Color.White
-                            )
+                            PlayerDockControl(
+                                modifier = Modifier.size(width = if (compactDock) 48.dp else 60.dp, height = 42.dp),
+                                shape = RoundedCornerShape(21.dp),
+                                cornerRadius = 21.dp,
+                                cover = cover,
+                                tintColor = palette.accent,
+                                onClick = effectiveSyncMinus
+                            ) {
+                                Text(
+                                    "-0.5s",
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = Color.White
+                                )
+                            }
+                            PlayerDockControl(
+                                modifier = Modifier.size(if (compactDock) 38.dp else 44.dp),
+                                shape = CircleShape,
+                                cornerRadius = if (compactDock) 19.dp else 22.dp,
+                                cover = cover,
+                                tintColor = palette.accent,
+                                onClick = effectivePrevious
+                            ) {
+                                SkipPrevIcon(size = 17.dp)
+                            }
+                            PlayerDockControl(
+                                modifier = Modifier.size(if (compactDock) 54.dp else 60.dp),
+                                shape = CircleShape,
+                                cornerRadius = if (compactDock) 27.dp else 30.dp,
+                                cover = cover,
+                                tintColor = palette.accent,
+                                onClick = effectivePlayPause
+                            ) {
+                                if (isPlaying) PauseIcon(size = 21.dp) else PlayIcon(size = 21.dp)
+                            }
+                            PlayerDockControl(
+                                modifier = Modifier.size(if (compactDock) 38.dp else 44.dp),
+                                shape = CircleShape,
+                                cornerRadius = if (compactDock) 19.dp else 22.dp,
+                                cover = cover,
+                                tintColor = palette.accent,
+                                onClick = effectiveNext
+                            ) {
+                                SkipNextIcon(size = 17.dp)
+                            }
+                            PlayerDockControl(
+                                modifier = Modifier.size(width = if (compactDock) 48.dp else 60.dp, height = 42.dp),
+                                shape = RoundedCornerShape(21.dp),
+                                cornerRadius = 21.dp,
+                                cover = cover,
+                                tintColor = palette.accent,
+                                onClick = effectiveSyncPlus
+                            ) {
+                                Text(
+                                    "+0.5s",
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = Color.White
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+
+        if (dimAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dimAlpha))
+            )
         }
 
         // STRATO 3: POPOVER MENU HAMBURGER (rect5 quando aperto)
@@ -2050,7 +2070,7 @@ fun LiquidGlassLyricsPlayerScreen(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .zIndex(21f)
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                 .padding(top = 74.dp, end = 16.dp)
         ) {
             val granted = BitChordListenerService.isNotificationAccessGranted(context)
@@ -2058,109 +2078,118 @@ fun LiquidGlassLyricsPlayerScreen(
             val activeNow = granted && serviceConnected
 
             Column(
-                modifier = Modifier
-                    .width(238.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Color(0xFF121824))
-                    .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(26.dp))
-                    .padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.width(238.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            if (activeNow) Color(0xFF22C55E).copy(alpha = 0.18f)
-                            else Color(0xFFF59E0B).copy(alpha = 0.20f)
-                        )
-                        .clickable {
-                            menuExpanded = false
-                            val ok = BitChordListenerService.isNotificationAccessGranted(context)
-                            when {
-                                !ok -> openNotificationListenerSettings(context)
-                                !serviceConnected -> {
-                                    BitChordListenerService.forceHardRebind(context)
-                                    statusBannerText = "Riaggancio forzato in corso…"
+                LiquidGlassContainer(
+                    modifier = Modifier.fillMaxWidth(),
+                    cover = cover,
+                    tintColor = palette.accent,
+                    shape = RoundedCornerShape(26.dp),
+                    cornerRadius = 26.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(
+                                    if (activeNow) Color(0xFF22C55E).copy(alpha = 0.18f)
+                                    else Color(0xFFF59E0B).copy(alpha = 0.20f)
+                                )
+                                .clickable {
+                                    menuExpanded = false
+                                    val ok = BitChordListenerService.isNotificationAccessGranted(context)
+                                    when {
+                                        !ok -> openNotificationListenerSettings(context)
+                                        !serviceConnected -> {
+                                            BitChordListenerService.forceHardRebind(context)
+                                            statusBannerText = "Riaggancio forzato in corso…"
+                                        }
+                                        else -> {
+                                            BitChordListenerService.ensureConnected(context, forceRepublish = true)
+                                            statusBannerText = "Servizio attivo • ${targetFps.label}"
+                                        }
+                                    }
                                 }
-                                else -> {
-                                    BitChordListenerService.ensureConnected(context, forceRepublish = true)
-                                    statusBannerText = "Servizio attivo • ${targetFps.label}"
-                                }
+                                .padding(horizontal = 12.dp, vertical = 11.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (activeNow) Color(0xFF22C55E).copy(alpha = 0.28f)
+                                        else Color(0xFFF59E0B).copy(alpha = 0.28f)
+                                    )
+                            ) {
+                                CheckIcon(
+                                    color = if (activeNow) Color(0xFF4ADE80) else Color(0xFFFCD34D),
+                                    size = 16.dp
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = if (activeNow) "Servizio attivo" else "Servizio scollegato",
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    letterSpacing = (-0.2).sp,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (activeNow) "Tocca per verificare" else "Tocca per attivare",
+                                    fontFamily = font,
+                                    fontSize = 11.sp,
+                                    color = if (activeNow) Color(0xFF86EFAC) else Color(0xFFFDE68A)
+                                )
                             }
                         }
-                        .padding(horizontal = 12.dp, vertical = 11.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (activeNow) Color(0xFF22C55E).copy(alpha = 0.28f)
-                                else Color(0xFFF59E0B).copy(alpha = 0.28f)
-                            )
-                    ) {
-                        CheckIcon(
-                            color = if (activeNow) Color(0xFF4ADE80) else Color(0xFFFCD34D),
-                            size = 16.dp
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = if (activeNow) "Servizio attivo" else "Servizio scollegato",
-                            fontFamily = font,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            letterSpacing = (-0.2).sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = if (activeNow) "Tocca per verificare" else "Tocca per attivare",
-                            fontFamily = font,
-                            fontSize = 11.sp,
-                            color = if (activeNow) Color(0xFF86EFAC) else Color(0xFFFDE68A)
-                        )
-                    }
-                }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable {
-                            menuExpanded = false
-                            showSettingsSheet = true
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    menuExpanded = false
+                                    showSettingsSheet = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 11.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .iosGlassButton(CircleShape, elevated = false)
+                            ) {
+                                GearIcon(color = Color.White, size = 16.dp)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Impostazioni",
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    letterSpacing = (-0.2).sp,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "Player, FPS, offset e stato",
+                                    fontFamily = font,
+                                    fontSize = 11.sp,
+                                    color = Color.White.copy(alpha = 0.74f)
+                                )
+                            }
                         }
-                        .padding(horizontal = 12.dp, vertical = 11.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(30.dp)
-                            .iosGlassButton(CircleShape, elevated = false)
-                    ) {
-                        GearIcon(color = Color.White, size = 16.dp)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Impostazioni",
-                            fontFamily = font,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            letterSpacing = (-0.2).sp,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Player, FPS, offset e stato",
-                            fontFamily = font,
-                            fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.74f)
-                        )
                     }
                 }
             }
@@ -2174,26 +2203,29 @@ fun LiquidGlassLyricsPlayerScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .zIndex(25f)
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                 .padding(top = 74.dp, start = 24.dp, end = 24.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF0A261D).copy(alpha = 0.74f))
-                    .iosGlassButton(RoundedCornerShape(50), elevated = true)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            LiquidGlassContainer(
+                cover = cover,
+                tintColor = Color(0xFF0A261D),
+                shape = RoundedCornerShape(50.dp),
+                cornerRadius = 25.dp
             ) {
-                CheckIcon(color = Color(0xFF4ADE80), size = 16.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = statusBannerText.orEmpty(),
-                    fontFamily = font,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = Color.White
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    CheckIcon(color = Color(0xFF4ADE80), size = 16.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = statusBannerText.orEmpty(),
+                        fontFamily = font,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = Color.White
+                    )
+                }
             }
         }
 
@@ -2208,6 +2240,8 @@ fun LiquidGlassLyricsPlayerScreen(
         ) {
             LiquidSettingsModal(
                 font = font,
+                cover = cover,
+                tintColor = palette.accent,
                 dismissEnabled = showSettingsSheet,
                 onDismiss = { showSettingsSheet = false }
             )
@@ -2446,6 +2480,8 @@ private fun LiquidLyricLineItem(
 @Composable
 private fun LiquidSettingsModal(
     font: FontFamily,
+    cover: Bitmap?,
+    tintColor: Color,
     dismissEnabled: Boolean = true,
     onDismiss: () -> Unit
 ) {
@@ -2503,23 +2539,28 @@ private fun LiquidSettingsModal(
             ),
         contentAlignment = Alignment.BottomCenter
     ) {
-        Column(
+        LiquidGlassContainer(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 14.dp)
-                .background(Color(0xFF121824), RoundedCornerShape(36.dp))
-                .border(1.dp, Color(0x1FFFFFFF), RoundedCornerShape(36.dp))
-                .clip(RoundedCornerShape(36.dp))
-                .clickable(
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            cover = cover,
+            tintColor = tintColor,
+            shape = RoundedCornerShape(36.dp),
+            cornerRadius = 36.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 20.dp)
-        ) {
+            ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
@@ -2981,6 +3022,7 @@ private fun LiquidSettingsModal(
                     onClick = { AppPreferences.setDefaultSyncOffsetMs(context, defaultOffsetMs + 100L) }
                 )
             }
+        }
         }
     }
 }

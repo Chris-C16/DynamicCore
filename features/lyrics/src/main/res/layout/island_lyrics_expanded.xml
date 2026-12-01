@@ -2,7 +2,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="#FF0E131D">
+    android:background="@android:color/transparent">
 
     <ImageView
         android:id="@+id/iv_expanded_bg"
@@ -74,12 +74,12 @@
 
             <FrameLayout
                 android:layout_width="0dp"
-                android:layout_height="58dp"
+                android:layout_height="wrap_content"
                 android:layout_weight="1">
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="58dp"
+                    android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="vertical"
                     android:paddingEnd="28dp">
@@ -98,14 +98,15 @@
                     <TextView
                         android:id="@+id/tv_lyric_curr"
                         android:layout_width="match_parent"
-                        android:layout_height="22dp"
+                        android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:layout_marginBottom="2dp"
                         android:ellipsize="end"
                         android:fontFamily="sans-serif-medium"
                         android:includeFontPadding="false"
                         android:lineSpacingMultiplier="0.92"
-                        android:maxLines="1"
+                        android:maxLines="2"
+                        android:singleLine="false"
                         android:textColor="#FFFFFFFF"
                         android:textSize="16.5sp"
                         android:textStyle="bold" />

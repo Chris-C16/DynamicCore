@@ -4,6 +4,7 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <group android:translateY="6">
     <path android:pathData="M38,31 C28.6,31 21,38.6 21,48 C21,57.4 28.6,65 38,65 L70,65 C79.4,65 87,57.4 87,48 C87,38.6 79.4,31 70,31 Z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -26,4 +27,5 @@
     <path
         android:fillColor="#FFFFFFFF"
         android:pathData="M65,43 C65,41.9 65.9,41 67,41 C68.1,41 69,41.9 69,43 L69,53 C69,54.1 68.1,55 67,55 C65.9,55 65,54.1 65,53 Z" />
+    </group>
 </vector>
