@@ -128,6 +128,11 @@ class LocationIslandNotifier(context: Context) {
     ): Notification {
         ensureChannel()
         val expanded = buildExpandedRemoteViews(title, summary, members, places)
+        expanded.setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
+        expanded.setOnClickPendingIntent(
+            R.id.btn_switch_island_mode,
+            IslandModuleSwitchReceiver.nextPendingIntent(appContext, "location")
+        )
         val (focusParam, customFocusParam) = buildIslandPayload(ticker)
         val focusPictures = Bundle().apply {
             putParcelable(PIC_LOCATION, buildFocusIcon())
@@ -194,9 +199,6 @@ class LocationIslandNotifier(context: Context) {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         )
-        val nextModuleIntent = IslandModuleSwitchReceiver.nextPendingIntent(appContext, "location")
-        views.setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
-        views.setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
         if (members.isEmpty()) {
             views.setViewVisibility(R.id.tv_location_empty, View.VISIBLE)
             views.setViewVisibility(R.id.ll_location_members, View.GONE)
