@@ -20,11 +20,11 @@ class MatchActionReceiver : BroadcastReceiver() {
         when (action) {
             ACTION_PREV_MATCH -> {
                 MatchStateRepository.cycleActiveMatch(step = -1)
-                MatchIslandForegroundService.syncNow(context, forceFloat = false, forceNotify = true)
+                publishCurrentMatch(context)
             }
             ACTION_NEXT_MATCH -> {
                 MatchStateRepository.cycleActiveMatch(step = 1)
-                MatchIslandForegroundService.syncNow(context, forceFloat = false, forceNotify = true)
+                publishCurrentMatch(context)
             }
             ACTION_CLOSE_MATCH -> {
                 val matchId = intent.getStringExtra(EXTRA_MATCH_ID)
@@ -36,5 +36,19 @@ class MatchActionReceiver : BroadcastReceiver() {
                 MatchIslandForegroundService.syncNow(context, forceFloat = false)
             }
         }
+    }
+
+    private fun publishCurrentMatch(context: Context) {
+        val matches = MatchStateRepository.getSnapshotMatches()
+        val activeMatch = MatchStateRepository.getActiveMatch() ?: return
+        MatchIslandNotifier(context).notifyInstantResetSync(
+            match = activeMatch,
+            totalMatchCount = matches.size
+        )
+        MatchIslandForegroundService.syncNow(
+            context = context,
+            forceFloat = false,
+            forceNotify = true
+        )
     }
 }

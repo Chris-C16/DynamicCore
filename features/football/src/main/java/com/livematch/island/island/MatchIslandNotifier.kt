@@ -401,6 +401,7 @@ class MatchIslandNotifier(context: Context) {
 
         val closeIntent = Intent(appContext, MatchActionReceiver::class.java).apply {
             action = MatchActionReceiver.ACTION_CLOSE_MATCH
+            setPackage(appContext.packageName)
             putExtra(MatchActionReceiver.EXTRA_MATCH_ID, match.id)
         }
         val closePending = PendingIntent.getBroadcast(
@@ -545,12 +546,11 @@ class MatchIslandNotifier(context: Context) {
             setOnClickPendingIntent(R.id.btn_next_match, nextMatchPending)
             setOnClickPendingIntent(R.id.btn_close_island, closePending)
             val nextModuleIntent = IslandModuleSwitchReceiver.nextPendingIntent(appContext, "football")
-            setViewVisibility(
-                R.id.btn_module_next,
-                View.VISIBLE
-            )
             if (nextModuleIntent != null) {
+                setViewVisibility(R.id.btn_module_next, View.VISIBLE)
                 setOnClickPendingIntent(R.id.btn_module_next, nextModuleIntent)
+            } else {
+                setViewVisibility(R.id.btn_module_next, View.GONE)
             }
         }
 
@@ -599,6 +599,7 @@ class MatchIslandNotifier(context: Context) {
         val intent = Intent(appContext, MatchActionReceiver::class.java).apply {
             this.action = action
             data = Uri.parse("dynamiccore://football-match/$requestCode")
+            setPackage(appContext.packageName)
         }
         return PendingIntent.getBroadcast(
             appContext,

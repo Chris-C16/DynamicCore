@@ -780,101 +780,135 @@ object MatchStateRepository {
     fun ingestEspnLiveCandidate(
         candidate: EspnLiveMatchCandidate,
         nowMs: Long = System.currentTimeMillis()
-    ): LiveMatch {
-        synchronized(lock) {
-            matchesMap.entries.removeAll { it.value.isDemo }
+    ): LiveMatch = synchronized(lock) {
+        ingestEspnLiveCandidateLocked(candidate, nowMs).also {
+            emitAndPersistLocked()
+        }
+    }
 
+    fun ingestEspnLiveCandidates(
+        candidates: List<EspnLiveMatchCandidate>,
+        activeCandidate: EspnLiveMatchCandidate,
+        nowMs: Long = System.currentTimeMillis()
+    ): LiveMatch? = synchronized(lock) {
+        val uniqueCandidates = candidates.distinctBy { candidate ->
             val canonicalHome = TeamAliasRegistry.resolveSearchAlias(candidate.homeTeam)
             val canonicalAway = TeamAliasRegistry.resolveSearchAlias(candidate.awayTeam)
-            val matchId = TeamIdentityHelper.buildMatchId(canonicalHome, canonicalAway, isDemo = false)
-            val existing = matchesMap[matchId]
+            TeamIdentityHelper.buildMatchId(canonicalHome, canonicalAway, isDemo = false)
+        }
+        if (uniqueCandidates.isEmpty()) return@synchronized null
 
-            val homeColor = candidate.homeColorHex ?: existing?.homeColorHex
-                ?: CrestBitmapProcessor.deterministicTeamColorHex(candidate.homeTeam)
-            val awayColor = candidate.awayColorHex ?: existing?.awayColorHex
-                ?: CrestBitmapProcessor.deterministicTeamColorHex(candidate.awayTeam)
+        val attachedMatches = uniqueCandidates.map { candidate ->
+            candidate to ingestEspnLiveCandidateLocked(candidate, nowMs)
+        }
+        val activeMatchId = TeamIdentityHelper.buildMatchId(
+            TeamAliasRegistry.resolveSearchAlias(activeCandidate.homeTeam),
+            TeamAliasRegistry.resolveSearchAlias(activeCandidate.awayTeam),
+            isDemo = false
+        )
+        val activeMatch = attachedMatches.firstOrNull { it.second.id == activeMatchId }?.second
+            ?: return@synchronized null
 
-            val espnEventsNewestFirst = candidate.events
-                .sortedByDescending { it.minuteSortValue }
-                .map { ev ->
-                    val evType = when {
-                        ev.isRedCard -> MatchEventType.RED_CARD
-                        ev.isYellowCard -> MatchEventType.YELLOW_CARD
-                        else -> MatchEventType.GOAL
-                    }
-                    val evDesc = ev.description.trim().ifBlank {
-                        if (ev.isRedCard || ev.isYellowCard) "Panchina" else "Gol"
-                    }
-                    EventMerger.newEvent(
-                        type = evType,
-                        side = ev.side,
-                        minuteDisplay = ev.minuteDisplay,
-                        description = evDesc,
-                        timestampMs = nowMs
-                    )
+        _activeMatchId.value = activeMatch.id
+        emitAndPersistLocked()
+        activeMatch
+    }
+
+    private fun ingestEspnLiveCandidateLocked(
+        candidate: EspnLiveMatchCandidate,
+        nowMs: Long
+    ): LiveMatch {
+        matchesMap.entries.removeAll { it.value.isDemo }
+
+        val canonicalHome = TeamAliasRegistry.resolveSearchAlias(candidate.homeTeam)
+        val canonicalAway = TeamAliasRegistry.resolveSearchAlias(candidate.awayTeam)
+        val matchId = TeamIdentityHelper.buildMatchId(canonicalHome, canonicalAway, isDemo = false)
+        val existing = matchesMap[matchId]
+
+        val homeColor = candidate.homeColorHex ?: existing?.homeColorHex
+            ?: CrestBitmapProcessor.deterministicTeamColorHex(candidate.homeTeam)
+        val awayColor = candidate.awayColorHex ?: existing?.awayColorHex
+            ?: CrestBitmapProcessor.deterministicTeamColorHex(candidate.awayTeam)
+
+        val espnEventsNewestFirst = candidate.events
+            .sortedByDescending { it.minuteSortValue }
+            .map { ev ->
+                val evType = when {
+                    ev.isRedCard -> MatchEventType.RED_CARD
+                    ev.isYellowCard -> MatchEventType.YELLOW_CARD
+                    else -> MatchEventType.GOAL
                 }
-
-            val timeline = if (espnEventsNewestFirst.isNotEmpty()) {
-                (espnEventsNewestFirst + MatchEvent(
-                    id = UUID.randomUUID().toString(),
-                    type = MatchEventType.KICKOFF,
-                    side = EventSide.NEUTRAL,
-                    minuteDisplay = "1'",
-                    description = "Calcio d'inizio",
+                val evDesc = ev.description.trim().ifBlank {
+                    if (ev.isRedCard || ev.isYellowCard) "Panchina" else "Gol"
+                }
+                EventMerger.newEvent(
+                    type = evType,
+                    side = ev.side,
+                    minuteDisplay = ev.minuteDisplay,
+                    description = evDesc,
                     timestampMs = nowMs
-                )).take(MAX_TIMELINE_EVENTS)
-            } else {
-                listOf(
-                    MatchEvent(
-                        id = UUID.randomUUID().toString(),
-                        type = if (candidate.period == MatchPeriod.HALF_TIME) MatchEventType.HALFTIME else MatchEventType.KICKOFF,
-                        side = EventSide.NEUTRAL,
-                        minuteDisplay = candidate.minuteDisplay,
-                        description = if (candidate.period == MatchPeriod.HALF_TIME) "Intervallo" else "Agganciata live da ESPN",
-                        timestampMs = nowMs
-                    )
                 )
             }
 
-            val liveMatch = LiveMatch(
-                id = matchId,
-                homeTeam = candidate.homeTeam,
-                awayTeam = candidate.awayTeam,
-                homeCode = TeamIdentityHelper.resolvePreferredCode(candidate.homeTeam, candidate.homeAbbreviation),
-                awayCode = TeamIdentityHelper.resolvePreferredCode(candidate.awayTeam, candidate.awayAbbreviation),
-                homeScore = candidate.homeScore,
-                awayScore = candidate.awayScore,
-                period = candidate.period,
-                anchorMinute = candidate.minute,
-                anchorAddedMinute = candidate.addedMinute,
-                anchorTimestampMs = nowMs,
-                hasExplicitMinute = true,
-                timeline = EventMerger.sortNewestFirst(timeline, MAX_TIMELINE_EVENTS),
-                lastGoalSide = espnEventsNewestFirst.firstOrNull { it.type == MatchEventType.GOAL }?.side ?: existing?.lastGoalSide,
-                homeColorHex = homeColor,
-                awayColorHex = awayColor,
-                competitionName = candidate.competitionName.ifBlank { existing?.competitionName.orEmpty() },
-                matchdayOrRound = candidate.matchdayOrRound.ifBlank { existing?.matchdayOrRound.orEmpty() },
-                competitionAccentHex = candidate.competitionAccentHex.ifBlank {
-                    existing?.competitionAccentHex ?: "#38BDF8"
-                },
-                competitionLogoUrl = candidate.competitionLogoUrl ?: existing?.competitionLogoUrl,
-                scoreboardLeagueSlug = candidate.leagueCode.takeIf { it.isNotBlank() && it != "all" } ?: existing?.scoreboardLeagueSlug,
-                scoreboardEventId = candidate.espnEventId.takeIf { it.isNotBlank() } ?: existing?.scoreboardEventId,
-                homeRank = candidate.homeRank ?: existing?.homeRank,
-                awayRank = candidate.awayRank ?: existing?.awayRank,
-                isKnockout = candidate.isKnockout,
-                isDemo = false,
-                updatedAtMs = nowMs,
-                startedAtMs = existing?.startedAtMs ?: nowMs
+        val timeline = if (espnEventsNewestFirst.isNotEmpty()) {
+            (espnEventsNewestFirst + MatchEvent(
+                id = UUID.randomUUID().toString(),
+                type = MatchEventType.KICKOFF,
+                side = EventSide.NEUTRAL,
+                minuteDisplay = "1'",
+                description = "Calcio d'inizio",
+                timestampMs = nowMs
+            )).take(MAX_TIMELINE_EVENTS)
+        } else {
+            listOf(
+                MatchEvent(
+                    id = UUID.randomUUID().toString(),
+                    type = if (candidate.period == MatchPeriod.HALF_TIME) MatchEventType.HALFTIME else MatchEventType.KICKOFF,
+                    side = EventSide.NEUTRAL,
+                    minuteDisplay = candidate.minuteDisplay,
+                    description = if (candidate.period == MatchPeriod.HALF_TIME) "Intervallo" else "Agganciata live da ESPN",
+                    timestampMs = nowMs
+                )
             )
-            matchesMap[matchId] = liveMatch
-            if (_activeMatchId.value == null || existing != null) {
-                _activeMatchId.value = matchId
-            }
-            emitAndPersistLocked()
-            return liveMatch
         }
+
+        val liveMatch = LiveMatch(
+            id = matchId,
+            homeTeam = candidate.homeTeam,
+            awayTeam = candidate.awayTeam,
+            homeCode = TeamIdentityHelper.resolvePreferredCode(candidate.homeTeam, candidate.homeAbbreviation),
+            awayCode = TeamIdentityHelper.resolvePreferredCode(candidate.awayTeam, candidate.awayAbbreviation),
+            homeScore = candidate.homeScore,
+            awayScore = candidate.awayScore,
+            period = candidate.period,
+            anchorMinute = candidate.minute,
+            anchorAddedMinute = candidate.addedMinute,
+            anchorTimestampMs = nowMs,
+            hasExplicitMinute = true,
+            timeline = EventMerger.sortNewestFirst(timeline, MAX_TIMELINE_EVENTS),
+            lastGoalSide = espnEventsNewestFirst.firstOrNull { it.type == MatchEventType.GOAL }?.side ?: existing?.lastGoalSide,
+            homeColorHex = homeColor,
+            awayColorHex = awayColor,
+            competitionName = candidate.competitionName.ifBlank { existing?.competitionName.orEmpty() },
+            matchdayOrRound = candidate.matchdayOrRound.ifBlank { existing?.matchdayOrRound.orEmpty() },
+            competitionAccentHex = candidate.competitionAccentHex.ifBlank {
+                existing?.competitionAccentHex ?: "#38BDF8"
+            },
+            competitionLogoUrl = candidate.competitionLogoUrl ?: existing?.competitionLogoUrl,
+            scoreboardLeagueSlug = candidate.leagueCode.takeIf { it.isNotBlank() && it != "all" } ?: existing?.scoreboardLeagueSlug,
+            scoreboardEventId = candidate.espnEventId.takeIf { it.isNotBlank() } ?: existing?.scoreboardEventId,
+            homeRank = candidate.homeRank ?: existing?.homeRank,
+            awayRank = candidate.awayRank ?: existing?.awayRank,
+            isKnockout = candidate.isKnockout,
+            isDemo = false,
+            updatedAtMs = nowMs,
+            startedAtMs = existing?.startedAtMs ?: nowMs
+        )
+        matchesMap[matchId] = liveMatch
+        if (_activeMatchId.value == null || existing != null) {
+            _activeMatchId.value = matchId
+        }
+        return liveMatch
     }
 
     fun applyEspnPollUpdate(

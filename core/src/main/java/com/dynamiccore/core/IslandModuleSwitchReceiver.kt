@@ -8,7 +8,7 @@ import android.content.Intent
 class IslandModuleSwitchReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != ACTION_SELECT_MODULE) return
-        val moduleId = intent?.getStringExtra(EXTRA_MODULE_ID) ?: return
+        val moduleId = intent.getStringExtra(EXTRA_MODULE_ID) ?: return
         if (moduleId !in MODULE_REQUEST_CODES) return
         HyperIslandNotificationRouter.shared.switchToModule(moduleId)
     }
@@ -32,6 +32,7 @@ class IslandModuleSwitchReceiver : BroadcastReceiver() {
                 requestCode,
                 Intent(context, IslandModuleSwitchReceiver::class.java).apply {
                     action = ACTION_SELECT_MODULE
+                    setPackage(context.packageName)
                     putExtra(EXTRA_MODULE_ID, moduleId)
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

@@ -110,6 +110,51 @@ class MatchStateRepositoryTest {
     }
 
     @Test
+    fun `ingests all on-demand ESPN matches and selects the requested match for cycling`() {
+        val t0 = 3_500_000L
+        val first = EspnLiveMatchCandidate(
+            espnEventId = "event-1",
+            leagueCode = "esp.1",
+            competitionName = "La Liga",
+            matchdayOrRound = "Giornata 12",
+            competitionAccentHex = "#F43F5E",
+            homeTeam = "Barcelona",
+            awayTeam = "Deportivo La Coruna",
+            homeScore = 0,
+            awayScore = 0,
+            minuteDisplay = "20'",
+            minute = 20,
+            addedMinute = 0,
+            period = MatchPeriod.FIRST_HALF,
+            homeRank = 1,
+            awayRank = 8,
+            isKnockout = false,
+            homeLogoUrl = null,
+            awayLogoUrl = null,
+            homeColorHex = "#A50044",
+            awayColorHex = "#FFFFFF",
+            events = emptyList()
+        )
+        val second = first.copy(
+            espnEventId = "event-2",
+            homeTeam = "Real Madrid",
+            awayTeam = "Valencia"
+        )
+
+        val activeMatch = MatchStateRepository.ingestEspnLiveCandidates(
+            candidates = listOf(first, second),
+            activeCandidate = second,
+            nowMs = t0
+        )
+
+        assertEquals(2, MatchStateRepository.getSnapshotMatches().size)
+        assertEquals(second.espnEventId, activeMatch?.scoreboardEventId)
+        assertEquals(activeMatch?.id, MatchStateRepository.activeMatchId.value)
+        assertEquals(first.espnEventId, MatchStateRepository.cycleActiveMatch(step = -1)?.scoreboardEventId)
+        assertEquals(second.espnEventId, MatchStateRepository.cycleActiveMatch(step = 1)?.scoreboardEventId)
+    }
+
+    @Test
     fun `aliases resolve to the same live match`() {
         val t0 = 4_000_000L
         val u1 = DirettaNotificationParser.parseNotification("Inter - Milan", "1' Calcio d'inizio").first()

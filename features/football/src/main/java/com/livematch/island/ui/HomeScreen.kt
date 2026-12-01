@@ -143,8 +143,11 @@ fun HomeScreen(
 
     fun attachEspnLiveCandidate(candidate: EspnLiveMatchCandidate) {
         val nowAttach = System.currentTimeMillis()
-        val liveMatch = MatchStateRepository.ingestEspnLiveCandidate(candidate, nowAttach)
-        MatchStateRepository.switchActiveMatch(liveMatch.id)
+        val liveMatch = MatchStateRepository.ingestEspnLiveCandidates(
+            candidates = liveEspnCandidates.orEmpty() + candidate,
+            activeCandidate = candidate,
+            nowMs = nowAttach
+        ) ?: return
         MatchIslandForegroundService.syncNow(
             context = context,
             forceFloat = false,
