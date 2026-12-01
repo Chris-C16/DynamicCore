@@ -44,6 +44,7 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
+import dev.chrisbanes.haze.hazeChild
 
 private val LocalLiquidGlassBackdrop = compositionLocalOf<Backdrop?> { null }
 private val LocalCompactGlassWindow = compositionLocalOf { false }
