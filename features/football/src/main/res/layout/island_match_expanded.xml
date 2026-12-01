@@ -11,17 +11,17 @@
     android:paddingBottom="10dp">
 
     <!-- Riga superiore: Switch modulo + cambio partita | Badge Torneo | Chiudi -->
-    <RelativeLayout
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="38dp"
+        android:gravity="center_vertical"
         android:layout_marginBottom="4dp">
 
         <TextView
             android:id="@+id/btn_module_next"
             android:layout_width="30dp"
             android:layout_height="22dp"
-            android:layout_alignParentStart="true"
-            android:layout_centerVertical="true"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/bg_module_switch_item"
             android:clickable="true"
             android:contentDescription="Modulo successivo"
@@ -35,9 +35,7 @@
             android:id="@+id/btn_prev_match"
             android:layout_width="36dp"
             android:layout_height="36dp"
-            android:layout_toEndOf="@id/btn_module_next"
-            android:layout_centerVertical="true"
-            android:layout_marginStart="6dp"
+            android:layout_marginEnd="4dp"
             android:background="@drawable/bg_module_switch_item"
             android:clickable="true"
             android:contentDescription="Partita precedente"
@@ -52,9 +50,7 @@
             android:id="@+id/btn_next_match"
             android:layout_width="36dp"
             android:layout_height="36dp"
-            android:layout_toStartOf="@id/btn_close_island"
-            android:layout_centerVertical="true"
-            android:layout_marginEnd="6dp"
+            android:layout_marginStart="4dp"
             android:background="@drawable/bg_module_switch_item"
             android:clickable="true"
             android:contentDescription="Partita successiva"
@@ -67,13 +63,9 @@
 
         <LinearLayout
             android:id="@+id/ll_competition_header"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="22dp"
-            android:layout_toEndOf="@id/btn_prev_match"
-            android:layout_toStartOf="@id/btn_next_match"
-            android:layout_centerVertical="true"
-            android:layout_marginStart="6dp"
-            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
             android:background="@drawable/bg_island_comp_pill"
             android:gravity="center_vertical"
             android:orientation="horizontal"
@@ -109,8 +101,7 @@
             android:id="@+id/btn_close_island"
             android:layout_width="22dp"
             android:layout_height="22dp"
-            android:layout_alignParentEnd="true"
-            android:layout_centerVertical="true"
+            android:layout_marginStart="6dp"
             android:background="@drawable/bg_island_icon_btn"
             android:clickable="true"
             android:contentDescription="Chiudi"
@@ -118,7 +109,7 @@
             android:padding="4dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_island_close" />
-    </RelativeLayout>
+    </LinearLayout>
 
     <!-- Tabellone centrale Casa vs Trasferta -->
     <LinearLayout

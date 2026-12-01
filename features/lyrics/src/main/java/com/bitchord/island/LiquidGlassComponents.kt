@@ -1646,8 +1646,6 @@ fun LiquidGlassLyricsPlayerScreen(
         statusBannerText = String.format(Locale.US, "Sync %s%.1fs", s, shown / 1000f)
     }
 
-    var scrubberDragging by remember { mutableStateOf(false) }
-
     val showCta = !showSettingsSheet && !menuExpanded && lines.isEmpty() && title.isBlank()
 
     DisposableEffect(context) {
@@ -1673,7 +1671,6 @@ fun LiquidGlassLyricsPlayerScreen(
     }
 
     val currentPosState = remember { mutableLongStateOf(LyricsPlaybackStore.currentPositionMs()) }
-    val rawPosState = remember { mutableLongStateOf(LyricsPlaybackStore.rawPositionMs()) }
     var activeIndex by remember(lines) { mutableIntStateOf(-1) }
     var forceNextLineSync by remember { mutableStateOf(true) }
 
@@ -1695,9 +1692,7 @@ fun LiquidGlassLyricsPlayerScreen(
         var nextTickAt = SystemClock.uptimeMillis()
         while (true) {
             val pos = LyricsPlaybackStore.currentPositionMs()
-            val raw = LyricsPlaybackStore.rawPositionMs()
             currentPosState.longValue = pos
-            rawPosState.longValue = raw
 
             if (lines.isEmpty()) {
                 activeIndex = -1
@@ -1741,8 +1736,6 @@ fun LiquidGlassLyricsPlayerScreen(
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        LiquidAmbientBackground(cover = cover, palette = palette)
-
         if (!showSettingsSheet) {
             Column(modifier = Modifier.fillMaxSize()) {
                 LiquidGlassContainer(
@@ -1759,25 +1752,18 @@ fun LiquidGlassLyricsPlayerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Text(
-                                "Musica",
-                                fontFamily = font,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                                color = Color.White
-                            )
                             Text(
                                 title.ifBlank { "Nessun brano attivo" },
                                 fontFamily = font,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
+                                fontSize = 16.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 color = Color.White
@@ -1786,10 +1772,10 @@ fun LiquidGlassLyricsPlayerScreen(
                                 artist.ifBlank { "Artista non disponibile" },
                                 fontFamily = font,
                                 fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                color = Color(0xFFA7B0C0)
+                                color = Color.White.copy(alpha = 0.72f)
                             )
                         }
                         Spacer(Modifier.width(12.dp))
@@ -1945,33 +1931,65 @@ fun LiquidGlassLyricsPlayerScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         LiquidEmbeddedScrubberRow(
+                            isPlaying = isPlaying,
+                            targetFps = targetFps,
                             durationMs = durationMs,
-                            syncOffsetMs = syncOffsetMs,
                             font = font,
-                            rawPosProvider = { rawPosState.longValue },
-                            onDragChange = { scrubberDragging = it },
                             onSeekTo = effectiveSeekTo,
-                            onResetSync = {
-                                val resetOffset = AppPreferences.FACTORY_DEFAULT_OFFSET_MS
-                                AppPreferences.setDefaultSyncOffsetMs(context, resetOffset)
-                                LyricsPlaybackStore.syncOffsetMs.value = resetOffset
-                                BitChordListenerService.forceRepublishIfConnected(context)
-                                val s = if (resetOffset >= 0L) "+" else ""
-                                statusBannerText = String.format(Locale.US, "Sync ripristinato %s%.1fs", s, resetOffset / 1000f)
-                            }
                         )
 
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(5.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             PlayerDockControl(
-                                modifier = Modifier.size(width = if (compactDock) 48.dp else 60.dp, height = 42.dp),
-                                shape = RoundedCornerShape(21.dp),
-                                cornerRadius = 21.dp,
+                                modifier = Modifier.size(if (compactDock) 38.dp else 42.dp),
+                                shape = CircleShape,
+                                cornerRadius = if (compactDock) 19.dp else 21.dp,
+                                cover = cover,
+                                tintColor = palette.accent,
+                                onClick = effectivePrevious
+                            ) {
+                                SkipPrevIcon(size = 17.dp)
+                            }
+                            Spacer(Modifier.width(if (compactDock) 22.dp else 28.dp))
+                            PlayerDockControl(
+                                modifier = Modifier.size(if (compactDock) 52.dp else 58.dp),
+                                shape = CircleShape,
+                                cornerRadius = if (compactDock) 26.dp else 29.dp,
+                                cover = cover,
+                                tintColor = palette.accent,
+                                onClick = effectivePlayPause
+                            ) {
+                                if (isPlaying) PauseIcon(size = 21.dp) else PlayIcon(size = 21.dp)
+                            }
+                            Spacer(Modifier.width(if (compactDock) 22.dp else 28.dp))
+                            PlayerDockControl(
+                                modifier = Modifier.size(if (compactDock) 38.dp else 42.dp),
+                                shape = CircleShape,
+                                cornerRadius = if (compactDock) 19.dp else 21.dp,
+                                cover = cover,
+                                tintColor = palette.accent,
+                                onClick = effectiveNext
+                            ) {
+                                SkipNextIcon(size = 17.dp)
+                            }
+                        }
+
+                        Spacer(Modifier.height(5.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PlayerDockControl(
+                                modifier = Modifier.size(width = 44.dp, height = 30.dp),
+                                shape = RoundedCornerShape(15.dp),
+                                cornerRadius = 15.dp,
                                 cover = cover,
                                 tintColor = palette.accent,
                                 onClick = effectiveSyncMinus
@@ -1980,44 +1998,45 @@ fun LiquidGlassLyricsPlayerScreen(
                                     "-0.5s",
                                     fontFamily = font,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
+                                    fontSize = 10.sp,
                                     color = Color.White
                                 )
                             }
+                            Spacer(Modifier.width(8.dp))
                             PlayerDockControl(
-                                modifier = Modifier.size(if (compactDock) 38.dp else 44.dp),
-                                shape = CircleShape,
-                                cornerRadius = if (compactDock) 19.dp else 22.dp,
+                                modifier = Modifier.size(width = 92.dp, height = 30.dp),
+                                shape = RoundedCornerShape(15.dp),
+                                cornerRadius = 15.dp,
                                 cover = cover,
                                 tintColor = palette.accent,
-                                onClick = effectivePrevious
+                                onClick = {
+                                    val resetOffset = AppPreferences.FACTORY_DEFAULT_OFFSET_MS
+                                    AppPreferences.setDefaultSyncOffsetMs(context, resetOffset)
+                                    LyricsPlaybackStore.syncOffsetMs.value = resetOffset
+                                    BitChordListenerService.forceRepublishIfConnected(context)
+                                    val s = if (resetOffset >= 0L) "+" else ""
+                                    statusBannerText = String.format(
+                                        Locale.US,
+                                        "Sync ripristinato %s%.1fs",
+                                        s,
+                                        resetOffset / 1000f
+                                    )
+                                }
                             ) {
-                                SkipPrevIcon(size = 17.dp)
+                                val sign = if (syncOffsetMs >= 0L) "+" else ""
+                                Text(
+                                    text = String.format(Locale.US, "Sync %s%.1fs", sign, syncOffsetMs / 1000f),
+                                    fontFamily = font,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 10.sp,
+                                    color = Color.White
+                                )
                             }
+                            Spacer(Modifier.width(8.dp))
                             PlayerDockControl(
-                                modifier = Modifier.size(if (compactDock) 54.dp else 60.dp),
-                                shape = CircleShape,
-                                cornerRadius = if (compactDock) 27.dp else 30.dp,
-                                cover = cover,
-                                tintColor = palette.accent,
-                                onClick = effectivePlayPause
-                            ) {
-                                if (isPlaying) PauseIcon(size = 21.dp) else PlayIcon(size = 21.dp)
-                            }
-                            PlayerDockControl(
-                                modifier = Modifier.size(if (compactDock) 38.dp else 44.dp),
-                                shape = CircleShape,
-                                cornerRadius = if (compactDock) 19.dp else 22.dp,
-                                cover = cover,
-                                tintColor = palette.accent,
-                                onClick = effectiveNext
-                            ) {
-                                SkipNextIcon(size = 17.dp)
-                            }
-                            PlayerDockControl(
-                                modifier = Modifier.size(width = if (compactDock) 48.dp else 60.dp, height = 42.dp),
-                                shape = RoundedCornerShape(21.dp),
-                                cornerRadius = 21.dp,
+                                modifier = Modifier.size(width = 44.dp, height = 30.dp),
+                                shape = RoundedCornerShape(15.dp),
+                                cornerRadius = 15.dp,
                                 cover = cover,
                                 tintColor = palette.accent,
                                 onClick = effectiveSyncPlus
@@ -2026,7 +2045,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                     "+0.5s",
                                     fontFamily = font,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
+                                    fontSize = 10.sp,
                                     color = Color.White
                                 )
                             }
@@ -2252,19 +2271,30 @@ fun LiquidGlassLyricsPlayerScreen(
 
 @Composable
 private fun LiquidEmbeddedScrubberRow(
+    isPlaying: Boolean,
+    targetFps: TargetFps,
     durationMs: Long,
-    syncOffsetMs: Long,
     font: FontFamily,
-    rawPosProvider: () -> Long,
-    onDragChange: (Boolean) -> Unit,
-    onSeekTo: (Long) -> Unit,
-    onResetSync: () -> Unit
+    onSeekTo: (Long) -> Unit
 ) {
     val safeDuration = durationMs.coerceAtLeast(1L)
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    val rawPositionMs = remember { mutableLongStateOf(LyricsPlaybackStore.rawPositionMs()) }
 
-    val rawPosMs = rawPosProvider()
+    LaunchedEffect(isPlaying, targetFps) {
+        if (isPlaying) {
+            val frameIntervalMs = (1000L / targetFps.fps.coerceAtLeast(1)).coerceAtLeast(8L)
+            while (true) {
+                rawPositionMs.longValue = LyricsPlaybackStore.rawPositionMs()
+                delay(frameIntervalMs)
+            }
+        } else {
+            rawPositionMs.longValue = LyricsPlaybackStore.rawPositionMs()
+        }
+    }
+
+    val rawPosMs = rawPositionMs.longValue
     val liveFraction = (rawPosMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
     val shownFraction = if (isDragging) dragFraction else liveFraction
     val shownTimeMs = if (isDragging) (dragFraction * safeDuration).toLong() else rawPosMs
@@ -2302,7 +2332,6 @@ private fun LiquidEmbeddedScrubberRow(
                             down.consume()
                             val w = size.width.toFloat().coerceAtLeast(1f)
                             isDragging = true
-                            onDragChange(true)
                             dragFraction = (down.position.x / w).coerceIn(0f, 1f)
 
                             var pointerId = down.id
@@ -2323,7 +2352,7 @@ private fun LiquidEmbeddedScrubberRow(
 
                             val targetSeekMs = (dragFraction * safeDuration).toLong().coerceIn(0L, safeDuration)
                             isDragging = false
-                            onDragChange(false)
+                            rawPositionMs.longValue = targetSeekMs
                             onSeekTo(targetSeekMs)
                         }
                     }
@@ -2380,26 +2409,6 @@ private fun LiquidEmbeddedScrubberRow(
             )
         }
 
-        val syncResetInteraction = remember { MutableInteractionSource() }
-        val syncResetPressed by syncResetInteraction.collectIsPressedAsState()
-        val sign = if (syncOffsetMs >= 0L) "+" else ""
-        Text(
-            text = String.format(Locale.US, "Sync %s%.1fs", sign, syncOffsetMs / 1000f),
-            fontFamily = font,
-            color = Color.White.copy(alpha = if (syncResetPressed) 1f else 0.90f),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            style = GlassTextShadowStyle,
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Color.White.copy(alpha = if (syncResetPressed) 0.24f else 0.12f))
-                .clickable(
-                    interactionSource = syncResetInteraction,
-                    indication = null,
-                    onClick = onResetSync
-                )
-                .padding(horizontal = 9.dp, vertical = 2.dp)
-        )
     }
 }
 

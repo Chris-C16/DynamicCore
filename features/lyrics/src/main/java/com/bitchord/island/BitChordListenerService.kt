@@ -663,8 +663,23 @@ open class BitChordListenerService : NotificationListenerService() {
         val ctrl = resolveFreshMediaController()
         val targetPkg = ctrl?.packageName
             ?: currentPlayerPackage.ifBlank { AppPreferences.getLaunchTargetPackage(this) }
-        val wasPlaying = (ctrl?.playbackState?.state == PlaybackState.STATE_PLAYING) ||
-            LyricsPlaybackStore.isPlaying.value
+        val wasPlaying = ctrl?.playbackState?.let {
+            it.state == PlaybackState.STATE_PLAYING
+        } ?: LyricsPlaybackStore.isPlaying.value
+        val optimisticPlaying = !wasPlaying
+        val optimisticPosition = LyricsPlaybackStore.rawPositionMs()
+        LyricsPlaybackStore.basePositionMs.value = optimisticPosition
+        LyricsPlaybackStore.baseRealtimeMs.value = SystemClock.elapsedRealtime()
+        LyricsPlaybackStore.isPlaying.value = optimisticPlaying
+        syncLyrics(isPlaying = optimisticPlaying, forceImmediate = true)
+        handler.postDelayed({
+            val freshPlaybackState = resolveFreshMediaController()?.playbackState ?: return@postDelayed
+            syncPlaybackClock(freshPlaybackState, forceSync = true)
+            syncLyrics(
+                isPlaying = freshPlaybackState.state == PlaybackState.STATE_PLAYING,
+                forceImmediate = true
+            )
+        }, 900L)
 
         val actionsMask = ctrl?.playbackState?.actions ?: 0L
         val supportsLevel1 = actionsMask == 0L ||

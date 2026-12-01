@@ -135,8 +135,6 @@ class HyperIslandNotifier(private val context: Context) {
     private val smallPauseIcon: Icon
     private val wingWaveIcon: Icon
     private val wingPauseIcon: Icon
-    private val playButtonBitmap: Bitmap
-    private val pauseButtonBitmap: Bitmap
     private val nextButtonBitmap: Bitmap
     private val lyricsPendingIntent: PendingIntent
 
@@ -192,8 +190,6 @@ class HyperIslandNotifier(private val context: Context) {
         smallPauseIcon = Icon.createWithBitmap(renderPauseGlyphBitmap(48))
         wingWaveIcon = Icon.createWithBitmap(renderWaveBitmap(WING_ICON_SIZE))
         wingPauseIcon = Icon.createWithBitmap(renderPauseGlyphBitmap(WING_ICON_SIZE))
-        playButtonBitmap = renderPlayButtonBitmap()
-        pauseButtonBitmap = renderPauseButtonBitmap()
         nextButtonBitmap = renderNextButtonBitmap()
 
         lyricsPendingIntent = PendingIntent.getActivity(
@@ -830,9 +826,9 @@ class HyperIslandNotifier(private val context: Context) {
         }
 
         val togglePendingIntent = buildPlayPausePendingIntent()
-        rv.setImageViewBitmap(
+        rv.setImageViewResource(
             R.id.btn_play_pause,
-            if (isPlaying) pauseButtonBitmap else playButtonBitmap
+            if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
         )
         rv.setOnClickPendingIntent(R.id.btn_play_pause, togglePendingIntent)
         rv.setImageViewBitmap(R.id.btn_next, nextButtonBitmap)
@@ -1661,47 +1657,6 @@ class HyperIslandNotifier(private val context: Context) {
         }
         canvas.drawCircle(cx, cy, size * 0.125f, holeRimPaint)
 
-        return bmp
-    }
-
-    private fun renderPlayButtonBitmap(): Bitmap {
-        val size = 64
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL_AND_STROKE
-            strokeWidth = 4.5f
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-        }
-        val path = Path().apply {
-            moveTo(size * 0.34f, size * 0.22f)
-            lineTo(size * 0.76f, size * 0.50f)
-            lineTo(size * 0.34f, size * 0.78f)
-            close()
-        }
-        canvas.drawPath(path, paint)
-        return bmp
-    }
-
-    private fun renderPauseButtonBitmap(): Bitmap {
-        val size = 64
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL
-        }
-        val barW = size * 0.17f
-        val barH = size * 0.56f
-        val gap = size * 0.18f
-        val cy = size / 2f
-        val leftX = size / 2f - gap / 2f - barW
-        val rightX = size / 2f + gap / 2f
-        val radius = barW / 2f
-        canvas.drawRoundRect(RectF(leftX, cy - barH / 2f, leftX + barW, cy + barH / 2f), radius, radius, paint)
-        canvas.drawRoundRect(RectF(rightX, cy - barH / 2f, rightX + barW, cy + barH / 2f), radius, radius, paint)
         return bmp
     }
 

@@ -34,13 +34,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 
-private val LocalHazeState = compositionLocalOf<HazeState?> { null }
+private val LocalLiquidGlassBackdrop = compositionLocalOf<Backdrop?> { null }
 private val LocalCompactGlassWindow = compositionLocalOf { false }
+private val LocalLiquidGlassDepth = compositionLocalOf { 0 }
 
 @Composable
 fun Modifier.liquidPressEffect(
@@ -95,13 +101,13 @@ fun LiquidGlassBackdropLayout(
     content: @Composable () -> Unit,
     overlay: @Composable BoxScope.() -> Unit
 ) {
-    val state = rememberHazeState()
-    CompositionLocalProvider(LocalHazeState provides state) {
+    val backdrop = rememberLayerBackdrop()
+    CompositionLocalProvider(LocalLiquidGlassBackdrop provides backdrop) {
         Box(modifier) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .hazeSource(state)
+                    .layerBackdrop(backdrop)
             ) {
                 content()
             }
@@ -111,20 +117,11 @@ fun LiquidGlassBackdropLayout(
 }
 
 @Composable
-fun Modifier.liquidGlassBackdropEffect(tintColor: Color): Modifier {
-    val hazeState = LocalHazeState.current ?: return this
-    return hazeEffect(state = hazeState) {
-        blurRadius = 24.dp
-        noiseFactor = 0.02f
-        backgroundColor = tintColor.copy(alpha = 0.08f)
-    }
-}
-
-@Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(24.dp),
-    tintColor: Color = Color(0xFF10141F).copy(alpha = 0.34f),
+    tintColor: Color = Color(0xFF0E121B).copy(alpha = 0.22f),
+    accentTintColor: Color? = null,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     role: Role? = null,
@@ -132,8 +129,9 @@ fun LiquidGlassSurface(
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val hazeState = LocalHazeState.current
-    val useBackdropGlass = hazeState != null
+    val backdrop = LocalLiquidGlassBackdrop.current
+    val isNestedGlass = LocalLiquidGlassDepth.current > 0
+    val useBackdropGlass = backdrop != null && !isNestedGlass
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val pressBoost by animateFloatAsState(
@@ -168,24 +166,49 @@ fun LiquidGlassSurface(
                     Modifier
                 }
             )
+            .then(
+                if (useBackdropGlass) {
+                    Modifier.drawBackdrop(
+                        backdrop = requireNotNull(backdrop),
+                        shape = { shape },
+                        effects = {
+                            vibrancy()
+                            blur(8.dp.toPx())
+                            lens(
+                                refractionHeight = 14.dp.toPx(),
+                                refractionAmount = 22.dp.toPx(),
+                                chromaticAberration = true
+                            )
+                        },
+                        highlight = { Highlight.Default.copy(alpha = 0.42f) },
+                        shadow = { Shadow(alpha = 0.16f) },
+                        onDrawSurface = {
+                            drawRect(glassTint)
+                            accentTintColor?.let { drawRect(it.copy(alpha = 0.10f)) }
+                            drawRect(
+                                Brush.verticalGradient(
+                                    0f to Color.White.copy(alpha = 0.10f),
+                                    0.35f to Color.Transparent,
+                                    1f to Color.Transparent
+                                )
+                            )
+                        }
+                    )
+                } else {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.12f),
+                                accentTintColor?.copy(alpha = 0.10f) ?: Color.Transparent,
+                                glassTint
+                            )
+                        )
+                    )
+                }
+            )
             .border(border, shape),
         contentAlignment = contentAlignment
     ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .then(
-                    if (useBackdropGlass) {
-                        Modifier.hazeEffect(state = hazeState) {
-                            blurRadius = 24.dp
-                            noiseFactor = 0.02f
-                            backgroundColor = glassTint
-                        }
-                    } else {
-                        Modifier.background(glassTint)
-                    }
-                )
-        )
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -197,12 +220,17 @@ fun LiquidGlassSurface(
                     )
                 )
         )
-        CompositionLocalProvider(LocalContentColor provides Color.White.copy(alpha = 0.96f)) {
+        CompositionLocalProvider(
+            LocalContentColor provides Color.White,
+            LocalLiquidGlassDepth provides (LocalLiquidGlassDepth.current + 1)
+        ) {
             content()
         }
     }
-
 }
+
+@Composable
+fun currentLiquidGlassBackdrop(): Backdrop? = LocalLiquidGlassBackdrop.current
 
 @Composable
 fun LiquidGlassButton(
@@ -212,20 +240,51 @@ fun LiquidGlassButton(
     outlined: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
-    LiquidGlassSurface(
-        modifier = modifier,
-        shape = RoundedCornerShape(50),
-        tintColor = Color.White.copy(alpha = if (outlined) 0.06f else 0.12f),
-        onClick = onClick,
-        enabled = enabled,
-        role = Role.Button,
-        pressedScale = 0.90f
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressBoost by animateFloatAsState(
+        targetValue = if (pressed) 0.08f else 0f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "liquidButtonBrightness"
+    )
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .liquidPressEffect(
+                onClick = onClick,
+                pressedScale = 0.90f,
+                interactionSource = interactionSource,
+                enabled = enabled,
+                role = Role.Button
+            )
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.14f + pressBoost),
+                    0.38f to Color.White.copy(alpha = if (outlined) 0.04f else 0.08f),
+                    1f to Color(0xFF0E121B).copy(alpha = 0.14f)
+                )
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.50f + pressBoost),
+                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = 0.23f + pressBoost)
+                    )
+                ),
+                shape
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-            content = content
-        )
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                content = content
+            )
+        }
     }
 }

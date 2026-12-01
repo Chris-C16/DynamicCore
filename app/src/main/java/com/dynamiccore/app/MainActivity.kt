@@ -16,6 +16,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.bitchord.island.BitChordListenerService
+import com.bitchord.island.LiquidAmbientBackground
 import com.bitchord.island.LiquidGlassLyricsPlayerScreen
 import com.bitchord.island.LyricsPlaybackStore
 import com.dynamiccore.core.HyperIslandCoordinator
@@ -77,6 +79,15 @@ import com.dynamiccore.core.IslandContent
 import com.dynamiccore.core.ui.glass.LiquidGlassBackdropLayout
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.core.ui.glass.ProvideLiquidGlassCompactWindow
+import com.dynamiccore.core.ui.glass.currentLiquidGlassBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 import com.dynamiccore.location.LocationHomeScreen
 import com.dynamiccore.onboarding.PermissionsSetupScreen
 import com.dynamiccore.onboarding.readSetupReadiness
@@ -126,6 +137,8 @@ private fun DynamicCoreHome() {
     val coordinator = HyperIslandCoordinator.shared
     val title by LyricsPlaybackStore.title.collectAsState()
     val artist by LyricsPlaybackStore.artist.collectAsState()
+    val cover by LyricsPlaybackStore.cover.collectAsState()
+    val musicPalette by LyricsPlaybackStore.palette.collectAsState()
     val playing by LyricsPlaybackStore.isPlaying.collectAsState()
     val matches by MatchStateRepository.matches.collectAsState()
     val activeMatchId by MatchStateRepository.activeMatchId.collectAsState()
@@ -173,8 +186,14 @@ private fun DynamicCoreHome() {
                 LiquidGlassBackdropLayout(
                     modifier = Modifier.fillMaxSize(),
                     content = {
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        if (selectedTab == HomeTab.MUSIC) {
+                            LiquidAmbientBackground(cover = cover, palette = musicPalette)
+                        } else {
                             LiquidGlassAmbientBackground()
+                        }
+                    },
+                    overlay = {
+                        Box(Modifier.fillMaxSize()) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -223,10 +242,6 @@ private fun DynamicCoreHome() {
                                     }
                                 }
                             }
-                        }
-                    },
-                    overlay = {
-                        Box(Modifier.fillMaxSize()) {
                             FloatingLiquidTabBar(
                                 selected = selectedTab,
                                 onSelect = { selectedTab = it },
@@ -309,16 +324,42 @@ private fun FloatingLiquidTabBar(
     compactWindow: Boolean,
     modifier: Modifier = Modifier
 ) {
-    LiquidGlassSurface(
+    val backdrop = currentLiquidGlassBackdrop() ?: rememberLayerBackdrop()
+    val barBackdrop = rememberLayerBackdrop()
+    val lensBackdrop = rememberCombinedBackdrop(backdrop, barBackdrop)
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = 380.dp)
             .navigationBarsPadding()
             .padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
             .height(if (compactWindow) 52.dp else 64.dp)
-            .clip(CircleShape),
-        shape = CircleShape,
-        tintColor = Color(0xFF10141F).copy(alpha = 0.34f)
+            .clip(CircleShape)
+            .drawBackdrop(
+                backdrop = backdrop,
+                exportedBackdrop = barBackdrop,
+                shape = { CircleShape },
+                effects = {
+                    vibrancy()
+                    blur(8.dp.toPx())
+                    lens(14.dp.toPx(), 22.dp.toPx(), chromaticAberration = true)
+                },
+                highlight = { Highlight.Default.copy(alpha = 0.5f) },
+                shadow = { Shadow(alpha = 0.18f) },
+                onDrawSurface = { drawRect(Color(0xFF0E121B).copy(alpha = 0.26f)) }
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.48f),
+                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = 0.24f)
+                    )
+                ),
+                CircleShape
+            ),
+        contentAlignment = Alignment.CenterStart
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val slotWidth = maxWidth / HomeTab.entries.size
@@ -399,7 +440,7 @@ private fun FloatingLiquidTabBar(
                         )
                     }
             ) {
-                LiquidGlassSurface(
+                Box(
                     modifier = Modifier
                         .offset {
                             IntOffset(
@@ -410,13 +451,28 @@ private fun FloatingLiquidTabBar(
                         .width(slotWidth)
                         .padding(3.dp)
                         .fillMaxHeight()
-                        .graphicsLayer {
-                            scaleX = lensScale
-                            scaleY = lensHeightScale
-                        },
-                    shape = CircleShape,
-                    tintColor = Color(0xFF10141F).copy(alpha = 0.25f),
-                    content = {}
+                        .drawBackdrop(
+                            backdrop = lensBackdrop,
+                            shape = { CircleShape },
+                            effects = {
+                                lens(
+                                    14.dp.toPx(),
+                                    22.dp.toPx(),
+                                    chromaticAberration = true
+                                )
+                            },
+                            highlight = {
+                                Highlight.Default.copy(alpha = if (dragging) 1f else 0.7f)
+                            },
+                            shadow = { Shadow(alpha = 0.22f) },
+                            layerBlock = {
+                                scaleX = lensScale
+                                scaleY = lensHeightScale
+                            },
+                            onDrawSurface = {
+                                drawRect(Color.White.copy(alpha = if (dragging) 0.14f else 0.08f))
+                            }
+                        )
                 )
                 Row(Modifier.fillMaxSize()) {
                     HomeTab.entries.forEach { tab ->
