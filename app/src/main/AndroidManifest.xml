@@ -1,0 +1,129 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+
+    <application
+        android:name=".DynamicCoreApp"
+        android:allowBackup="false"
+        android:label="DynamicCore"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <activity
+            android:name=".MainActivity"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name="com.bitchord.island.MainActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+        <activity
+            android:name="com.bitchord.island.LyricsPlayerActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+        <activity
+            android:name="com.bitchord.island.CrashReportActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:excludeFromRecents="true" />
+        <activity
+            android:name="com.livematch.island.MainActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+        <activity
+            android:name="com.livematch.island.CrashReportActivity"
+            android:exported="false"
+            android:process=":crash"
+            android:excludeFromRecents="true" />
+
+        <service
+            android:name=".DynamicCoreNotificationListenerService"
+            android:exported="true"
+            android:label="DynamicCore"
+            android:foregroundServiceType="mediaPlayback"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:stopWithTask="false">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="com.bitchord.island.AutoLyricsMediaService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="com.bitchord.island.BitChordQualityAccessibilityService"
+            android:exported="true"
+            android:label="@string/accessibility_bitchord_quality_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/bitchord_quality_accessibility" />
+        </service>
+        <receiver android:name="com.bitchord.island.MediaActionReceiver" android:exported="false" />
+        <receiver android:name="com.bitchord.island.IslandPlaybackReceiver" android:exported="false" />
+
+        <service
+            android:name="com.livematch.island.island.MatchIslandForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Live match notifications on Xiaomi HyperIsland" />
+        </service>
+        <receiver android:name="com.livematch.island.island.MatchActionReceiver" android:exported="false" />
+        <receiver android:name="com.livematch.island.engine.PendingKickoffReceiver" android:exported="false" />
+
+        <service
+            android:name="com.dynamiccore.location.LocationPollingService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
+        <receiver
+            android:name="com.dynamiccore.location.LocationRefreshReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="com.dynamiccore.core.IslandModuleSwitchReceiver"
+            android:exported="false" />
+    </application>
+
+    <queries>
+        <package android:name="eu.livesport.Diretta_com" />
+        <package android:name="eu.livesport.FlashScore_com" />
+        <package android:name="eu.livesport.FlashScore_it" />
+        <package android:name="com.flashscore.app" />
+        <package android:name="com.diretta.app" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+</manifest>

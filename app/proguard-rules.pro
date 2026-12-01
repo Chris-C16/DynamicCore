@@ -1,0 +1,3 @@
+-keep class com.bitchord.island.** { *; }
+-keep class com.livematch.island.** { *; }
+-keep class com.dynamiccore.location.** { *; }

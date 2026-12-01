@@ -1,0 +1,251 @@
+package com.dynamiccore.app
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.bitchord.island.AppPreferences as LyricsPreferences
+import com.bitchord.island.PreferredPlayer
+import com.bitchord.island.TargetFps as LyricsTargetFps
+import com.dynamiccore.core.DynamicGlassCard
+import com.dynamiccore.location.LocationScreen
+import com.dynamiccore.onboarding.PermissionsSetupScreen
+import com.livematch.island.AppPreferences as FootballPreferences
+import com.livematch.island.TargetFps as FootballTargetFps
+import com.livematch.island.engine.MatchStateRepository
+import java.text.DateFormat
+import java.util.Date
+
+private val settingsSections = listOf("Generale", "Musica", "Partita", "Luoghi")
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+fun SettingsSheet(
+    initialSection: String,
+    onDismiss: () -> Unit
+) {
+    val initialIndex = settingsSections.indexOf(initialSection).coerceAtLeast(0)
+    var selectedIndex by rememberSaveable(initialSection) { mutableIntStateOf(initialIndex) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        dragHandle = null
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .statusBarsPadding()
+        ) {
+            Text(
+                "Impostazioni DynamicCore",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 10.dp)
+            )
+            TabRow(selectedTabIndex = selectedIndex) {
+                settingsSections.forEachIndexed { index, section ->
+                    Tab(
+                        selected = selectedIndex == index,
+                        onClick = { selectedIndex = index },
+                        text = { Text(section, maxLines = 1) }
+                    )
+                }
+            }
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                when (selectedIndex) {
+                    0 -> PermissionsSetupScreen(Modifier.fillMaxHeight())
+                    1 -> MusicSettingsPanel()
+                    2 -> FootballSettingsPanel()
+                    else -> LocationScreen(Modifier.fillMaxHeight())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicSettingsPanel() {
+    val context = LocalContext.current
+    val player by LyricsPreferences.preferredPlayer.collectAsState()
+    val offsetMs by LyricsPreferences.defaultSyncOffsetMs.collectAsState()
+    val fps by LyricsPreferences.targetFps.collectAsState()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxHeight().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)
+    ) {
+        item {
+            DynamicGlassCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Player predefinito", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PreferredPlayer.entries.forEach { option ->
+                            FilterChip(
+                                selected = player == option,
+                                onClick = { LyricsPreferences.setPreferredPlayer(context, option) },
+                                label = { Text(option.label) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            DynamicGlassCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Sincronizzazione testi", style = MaterialTheme.typography.titleMedium)
+                    Text("Offset ${if (offsetMs >= 0L) "+" else ""}${"%.1f".format(offsetMs / 1000f)} s")
+                    Slider(
+                        value = offsetMs.toFloat() / 1000f,
+                        onValueChange = { value ->
+                            LyricsPreferences.setDefaultSyncOffsetMs(context, (value * 1000f).toLong())
+                        },
+                        valueRange = -5f..5f
+                    )
+                }
+            }
+        }
+        item {
+            DynamicGlassCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Frequenza interfaccia", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LyricsTargetFps.entries.forEach { option ->
+                            FilterChip(
+                                selected = fps == option,
+                                onClick = {
+                                    LyricsPreferences.setTargetFps(context, option)
+                                    FootballPreferences.setTargetFps(
+                                        context,
+                                        FootballTargetFps.fromFps(option.fps)
+                                    )
+                                },
+                                label = { Text(option.label) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FootballSettingsPanel() {
+    val context = LocalContext.current
+    val fps by FootballPreferences.targetFps.collectAsState()
+    val goalSeconds by FootballPreferences.goalHighlightSeconds.collectAsState()
+    val rawLogs by MatchStateRepository.rawLogs.collectAsState()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxHeight().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)
+    ) {
+        item {
+            DynamicGlassCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Frequenza interfaccia", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FootballTargetFps.entries.forEach { option ->
+                            FilterChip(
+                                selected = fps == option,
+                                onClick = {
+                                    FootballPreferences.setTargetFps(context, option)
+                                    LyricsPreferences.setTargetFps(
+                                        context,
+                                        LyricsTargetFps.fromFps(option.fps)
+                                    )
+                                },
+                                label = { Text(option.label) }
+                            )
+                        }
+                    }
+                    Text("Durata avvisi goal: ${goalSeconds}s")
+                    Slider(
+                        value = goalSeconds.toFloat(),
+                        onValueChange = {
+                            FootballPreferences.setGoalHighlightSeconds(context, it.toInt())
+                        },
+                        valueRange = FootballPreferences.MIN_GOAL_HIGHLIGHT_SECONDS.toFloat()..
+                            FootballPreferences.MAX_GOAL_HIGHLIGHT_SECONDS.toFloat(),
+                        steps = FootballPreferences.MAX_GOAL_HIGHLIGHT_SECONDS -
+                            FootballPreferences.MIN_GOAL_HIGHLIGHT_SECONDS - 1
+                    )
+                }
+            }
+        }
+        item {
+            Text("Log notifiche Diretta / Flashscore", style = MaterialTheme.typography.titleMedium)
+        }
+        if (rawLogs.isEmpty()) {
+            item { Text("Nessun evento registrato.") }
+        } else {
+            items(rawLogs.take(20)) { entry ->
+                DynamicGlassCard(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            DateFormat.getTimeInstance().format(Date(entry.timestampMs)),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(entry.title.ifBlank { entry.packageName }, style = MaterialTheme.typography.titleSmall)
+                        Text(entry.parseOutcome, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(8.dp)) }
+    }
+}

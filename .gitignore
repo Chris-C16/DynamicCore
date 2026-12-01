@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+build/
+**/build/
+**/build-*/
+local.properties
+.idea/
+*.iml
+app-release.apk
+/bitchord-repo/
+/DynamicFootball/

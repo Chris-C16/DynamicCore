@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Cerchio esterno simmetrico -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,3 A9,9 0 1,1 11.999,3 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9" />
+    <!-- Pentagono centrale perfetto attorno a (12,12) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12.00,8.70 L15.14,10.98 L13.94,14.67 L10.06,14.67 L8.86,10.98 Z" />
+    <!-- 5 cuciture radiali perfettamente simmetriche -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12.00,8.90 L12.00,5.20 M14.95,11.04 L18.45,9.90 M13.82,14.51 L16.00,17.50 M10.18,14.51 L8.00,17.50 M9.05,11.04 L5.55,9.90"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.5" />
+    <!-- 5 tacche pentagonali simmetriche lungo il bordo -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12.00,5.30 L9.54,3.45 L14.46,3.45 Z M18.37,9.93 L19.38,7.02 L20.89,11.69 Z M15.94,17.42 L19.01,17.48 L15.04,20.37 Z M8.06,17.42 L8.96,20.37 L4.99,17.48 Z M5.63,9.93 L3.11,11.69 L4.62,7.02 Z" />
+</vector>
