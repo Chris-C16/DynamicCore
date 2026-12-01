@@ -58,8 +58,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +94,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -1789,7 +1788,7 @@ fun LiquidGlassLyricsPlayerScreen(
                             pressedScale = 0.90f
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Settings,
+                                painter = painterResource(com.dynamiccore.core.R.drawable.ic_settings),
                                 contentDescription = "Impostazioni musica",
                                 tint = Color.White,
                                 modifier = Modifier.size(22.dp)

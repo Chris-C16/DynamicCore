@@ -33,16 +33,6 @@
             </intent-filter>
         </activity>
         <activity
-            android:name="com.bitchord.island.MainActivity"
-            android:exported="false"
-            android:launchMode="singleTop" />
-        <activity
-            android:name="com.bitchord.island.LyricsPlayerActivity"
-            android:exported="false"
-            android:launchMode="singleTop"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true" />
-        <activity
             android:name="com.bitchord.island.CrashReportActivity"
             android:exported="false"
             android:process=":crash"
