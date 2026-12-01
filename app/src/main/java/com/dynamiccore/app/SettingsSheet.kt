@@ -44,6 +44,7 @@ import com.bitchord.island.AppPreferences as LyricsPreferences
 import com.bitchord.island.PreferredPlayer
 import com.bitchord.island.TargetFps as LyricsTargetFps
 import com.dynamiccore.core.DynamicGlassCard
+import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.core.ui.glass.liquidPressEffect
 import com.dynamiccore.location.LocationScreen
@@ -67,37 +68,79 @@ fun SettingsSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color.Transparent,
+        containerColor = Color.Black.copy(alpha = 0.45f), // Scrim scuro di protezione Apple-style
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = null
     ) {
         LiquidGlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .statusBarsPadding(),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                .fillMaxHeight(0.88f),
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            preset = LiquidGlassPreset.CardGlass,
             contentAlignment = Alignment.TopStart
         ) {
-            Column(Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(top = 8.dp)
+            ) {
+                // Barra di trascinamento superiore (Indicator pill)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.15f)
+                            .height(4.dp)
+                            .padding(vertical = 2.dp)
+                    ) {
+                        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                            drawRect(color = Color.White.copy(alpha = 0.35f))
+                        }
+                    }
+                }
+
                 Text(
                     "Impostazioni DynamicCore",
                     style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 10.dp)
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp)
                 )
+
+                Spacer(Modifier.height(8.dp))
+
                 PrimaryTabRow(
                     selectedTabIndex = selectedIndex,
-                    containerColor = Color.Transparent
+                    containerColor = Color.Transparent,
+                    contentColor = Color.White
                 ) {
                     settingsSections.forEachIndexed { index, section ->
                         Tab(
                             selected = selectedIndex == index,
                             onClick = { selectedIndex = index },
-                            text = { Text(section, maxLines = 1) }
+                            text = { 
+                                Text(
+                                    section, 
+                                    maxLines = 1,
+                                    color = if (selectedIndex == index) Color.White else Color.White.copy(alpha = 0.6f)
+                                ) 
+                            }
                         )
                     }
                 }
-                Box(Modifier.fillMaxWidth().weight(1f)) {
+
+                Spacer(Modifier.height(4.dp))
+
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
                     when (selectedIndex) {
                         0 -> PermissionsSetupScreen(Modifier.fillMaxHeight())
                         1 -> MusicSettingsPanel()
@@ -121,7 +164,7 @@ private fun MusicSettingsPanel() {
     LazyColumn(
         modifier = Modifier.fillMaxHeight().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 32.dp)
     ) {
         item {
             DynamicGlassCard(Modifier.fillMaxWidth()) {
@@ -129,7 +172,7 @@ private fun MusicSettingsPanel() {
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Player predefinito", style = MaterialTheme.typography.titleMedium)
+                    Text("Player predefinito", style = MaterialTheme.typography.titleMedium, color = Color.White)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -150,8 +193,8 @@ private fun MusicSettingsPanel() {
                                 label = { Text(option.label) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     containerColor = Color.White.copy(alpha = 0.05f),
-                                    selectedContainerColor = Color.White.copy(alpha = 0.14f),
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedContainerColor = Color.White.copy(alpha = 0.22f),
+                                    labelColor = Color.White.copy(alpha = 0.8f),
                                     selectedLabelColor = Color.White
                                 )
                             )
@@ -166,8 +209,8 @@ private fun MusicSettingsPanel() {
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Sincronizzazione testi", style = MaterialTheme.typography.titleMedium)
-                    Text("Offset ${if (offsetMs >= 0L) "+" else ""}${"%.1f".format(offsetMs / 1000f)} s")
+                    Text("Sincronizzazione testi", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text("Offset ${if (offsetMs >= 0L) "+" else ""}${"%.1f".format(offsetMs / 1000f)} s", color = Color.White.copy(alpha = 0.7f))
                     Slider(
                         value = offsetMs.toFloat() / 1000f,
                         onValueChange = { value ->
@@ -184,7 +227,7 @@ private fun MusicSettingsPanel() {
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Frequenza interfaccia", style = MaterialTheme.typography.titleMedium)
+                    Text("Frequenza interfaccia", style = MaterialTheme.typography.titleMedium, color = Color.White)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -209,8 +252,8 @@ private fun MusicSettingsPanel() {
                                 label = { Text(option.label) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     containerColor = Color.White.copy(alpha = 0.05f),
-                                    selectedContainerColor = Color.White.copy(alpha = 0.14f),
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedContainerColor = Color.White.copy(alpha = 0.22f),
+                                    labelColor = Color.White.copy(alpha = 0.8f),
                                     selectedLabelColor = Color.White
                                 )
                             )
@@ -233,7 +276,7 @@ private fun FootballSettingsPanel() {
     LazyColumn(
         modifier = Modifier.fillMaxHeight().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 32.dp)
     ) {
         item {
             DynamicGlassCard(Modifier.fillMaxWidth()) {
@@ -241,7 +284,7 @@ private fun FootballSettingsPanel() {
                     Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Frequenza interfaccia", style = MaterialTheme.typography.titleMedium)
+                    Text("Frequenza interfaccia", style = MaterialTheme.typography.titleMedium, color = Color.White)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FootballTargetFps.entries.forEach { option ->
                             val interactionSource = remember { MutableInteractionSource() }
@@ -263,14 +306,14 @@ private fun FootballSettingsPanel() {
                                 label = { Text(option.label) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     containerColor = Color.White.copy(alpha = 0.05f),
-                                    selectedContainerColor = Color.White.copy(alpha = 0.14f),
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
+                                    selectedContainerColor = Color.White.copy(alpha = 0.22f),
+                                    labelColor = Color.White.copy(alpha = 0.8f),
                                     selectedLabelColor = Color.White
                                 )
                             )
                         }
                     }
-                    Text("Durata avvisi goal: ${goalSeconds}s")
+                    Text("Durata avvisi goal: ${goalSeconds}s", color = Color.White.copy(alpha = 0.7f))
                     Slider(
                         value = goalSeconds.toFloat(),
                         onValueChange = {
@@ -285,10 +328,10 @@ private fun FootballSettingsPanel() {
             }
         }
         item {
-            Text("Log notifiche Diretta / Flashscore", style = MaterialTheme.typography.titleMedium)
+            Text("Log notifiche Diretta / Flashscore", style = MaterialTheme.typography.titleMedium, color = Color.White)
         }
         if (rawLogs.isEmpty()) {
-            item { Text("Nessun evento registrato.") }
+            item { Text("Nessun evento registrato.", color = Color.White.copy(alpha = 0.6f)) }
         } else {
             items(rawLogs.take(20)) { entry ->
                 DynamicGlassCard(Modifier.fillMaxWidth()) {
@@ -299,10 +342,10 @@ private fun FootballSettingsPanel() {
                         Text(
                             DateFormat.getTimeInstance().format(Date(entry.timestampMs)),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = Color.White.copy(alpha = 0.5f)
                         )
-                        Text(entry.title.ifBlank { entry.packageName }, style = MaterialTheme.typography.titleSmall)
-                        Text(entry.parseOutcome, style = MaterialTheme.typography.bodySmall)
+                        Text(entry.title.ifBlank { entry.packageName }, style = MaterialTheme.typography.titleSmall, color = Color.White)
+                        Text(entry.parseOutcome, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
                     }
                 }
             }
