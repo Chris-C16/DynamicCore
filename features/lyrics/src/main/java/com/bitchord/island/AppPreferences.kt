@@ -62,7 +62,9 @@ object AppPreferences {
     private const val KEY_SHADER_SAFE_MODE = "shader_safe_mode"
     private const val KEY_SHADER_PENDING_FRAME = "shader_pending_frame"
     private const val KEY_BITCHORD_QUALITY_LRU = "bitchord_quality_lru_v1"
+    private const val KEY_PER_TRACK_OFFSET_MAP = "per_track_sync_offsets_v1"
     private const val MAX_QUALITY_CACHE_ENTRIES = 100
+    private const val MAX_TRACK_OFFSETS = 200
 
     const val FACTORY_DEFAULT_OFFSET_MS = 600L
 
@@ -70,6 +72,12 @@ object AppPreferences {
     private val qualityCache = object : LinkedHashMap<String, Pair<String, String>>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, String>>?): Boolean {
             return size > MAX_QUALITY_CACHE_ENTRIES
+        }
+    }
+    private val trackOffsetLock = Any()
+    private val trackOffsetCache = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
+            return size > MAX_TRACK_OFFSETS
         }
     }
 
@@ -139,6 +147,7 @@ object AppPreferences {
         targetFps.value = TargetFps.fromFps(safeInt(sp, KEY_TARGET_FPS, TargetFps.FPS_60.fps))
         lastUncaughtCrash.value = safeString(sp, KEY_LAST_CRASH, "")
         loadQualityCacheLocked(sp)
+        loadTrackOffsetsLocked(sp)
 
         val wasPending = safeBoolean(sp, KEY_SHADER_PENDING_FRAME, false)
         val savedSafeMode = safeBoolean(sp, KEY_SHADER_SAFE_MODE, false)
@@ -155,7 +164,11 @@ object AppPreferences {
             shaderSafeMode.value = savedSafeMode
         }
 
-        LyricsPlaybackStore.syncOffsetMs.value = defaultSyncOffsetMs.value
+        LyricsPlaybackStore.syncOffsetMs.value = getEffectiveSyncOffsetMs(
+            context,
+            LyricsPlaybackStore.artist.value,
+            LyricsPlaybackStore.title.value
+        )
     }
 
     fun markShaderPendingFrameSync(context: Context, pending: Boolean) {
@@ -271,8 +284,119 @@ object AppPreferences {
         init(context)
         val clamped = offsetMs.coerceIn(-5000L, 5000L)
         defaultSyncOffsetMs.value = clamped
-        LyricsPlaybackStore.syncOffsetMs.value = clamped
         prefs?.edit()?.putLong(KEY_DEFAULT_OFFSET_MS, clamped)?.apply()
+        val key = normalizeTrackKey(LyricsPlaybackStore.artist.value, LyricsPlaybackStore.title.value)
+        val hasPerTrack = key.isNotEmpty() && synchronized(trackOffsetLock) { trackOffsetCache.containsKey(key) }
+        if (!hasPerTrack) {
+            LyricsPlaybackStore.syncOffsetMs.value = clamped
+        }
+    }
+
+    fun normalizeTrackKey(artist: String, title: String): String {
+        val cleanTitle = title.trim().lowercase().replace(Regex("""\s+"""), " ")
+        if (cleanTitle.isBlank()) return ""
+        val cleanArtist = artist.trim().lowercase().replace(Regex("""\s+"""), " ")
+        return "$cleanArtist|$cleanTitle"
+    }
+
+    fun getTrackSyncOffsetMs(context: Context, artist: String, title: String): Long? {
+        init(context)
+        val key = normalizeTrackKey(artist, title)
+        if (key.isEmpty()) return null
+        return synchronized(trackOffsetLock) { trackOffsetCache[key] }
+    }
+
+    fun getEffectiveSyncOffsetMs(context: Context, artist: String, title: String): Long {
+        return getTrackSyncOffsetMs(context, artist, title) ?: defaultSyncOffsetMs.value
+    }
+
+    fun setTrackSyncOffsetMs(context: Context, artist: String, title: String, offsetMs: Long): Long {
+        init(context)
+        val clamped = offsetMs.coerceIn(-5000L, 5000L)
+        val key = normalizeTrackKey(artist, title)
+        if (key.isEmpty()) {
+            setDefaultSyncOffsetMs(context, clamped)
+            return clamped
+        }
+        val serialized = synchronized(trackOffsetLock) {
+            trackOffsetCache[key] = clamped
+            serializeTrackOffsetsLocked()
+        }
+        try {
+            prefs?.edit()?.putString(KEY_PER_TRACK_OFFSET_MAP, serialized)?.apply()
+        } catch (_: Throwable) {
+        }
+        LyricsPlaybackStore.syncOffsetMs.value = clamped
+        return clamped
+    }
+
+    fun clearTrackSyncOffset(context: Context, artist: String, title: String): Long {
+        init(context)
+        val key = normalizeTrackKey(artist, title)
+        if (key.isNotEmpty()) {
+            val serialized = synchronized(trackOffsetLock) {
+                if (trackOffsetCache.remove(key) != null) serializeTrackOffsetsLocked() else null
+            }
+            if (serialized != null) {
+                try {
+                    prefs?.edit()?.putString(KEY_PER_TRACK_OFFSET_MAP, serialized)?.apply()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        return defaultSyncOffsetMs.value.also { LyricsPlaybackStore.syncOffsetMs.value = it }
+    }
+
+    fun exportTrackOffsets(context: Context): Map<String, Long> {
+        init(context)
+        return synchronized(trackOffsetLock) { LinkedHashMap(trackOffsetCache) }
+    }
+
+    fun importTrackOffsets(context: Context, entries: Map<String, Long>) {
+        init(context)
+        val serialized = synchronized(trackOffsetLock) {
+            trackOffsetCache.clear()
+            entries.entries.toList().takeLast(MAX_TRACK_OFFSETS).forEach { (k, v) ->
+                if (k.isNotBlank()) trackOffsetCache[k] = v.coerceIn(-5000L, 5000L)
+            }
+            serializeTrackOffsetsLocked()
+        }
+        try {
+            prefs?.edit()?.putString(KEY_PER_TRACK_OFFSET_MAP, serialized)?.apply()
+        } catch (_: Throwable) {
+        }
+        LyricsPlaybackStore.syncOffsetMs.value = getEffectiveSyncOffsetMs(
+            context,
+            LyricsPlaybackStore.artist.value,
+            LyricsPlaybackStore.title.value
+        )
+    }
+
+    private fun loadTrackOffsetsLocked(sp: SharedPreferences) {
+        val raw = safeString(sp, KEY_PER_TRACK_OFFSET_MAP, "")
+        if (raw.isBlank()) return
+        synchronized(trackOffsetLock) {
+            trackOffsetCache.clear()
+            try {
+                val obj = JSONObject(raw)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    if (key.isNotBlank()) {
+                        trackOffsetCache[key] = obj.optLong(key, defaultSyncOffsetMs.value).coerceIn(-5000L, 5000L)
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun serializeTrackOffsetsLocked(): String {
+        val obj = JSONObject()
+        for ((k, v) in trackOffsetCache) {
+            obj.put(k, v)
+        }
+        return obj.toString()
     }
 
     fun markAppInfoDone(context: Context, done: Boolean = true) {

@@ -142,6 +142,38 @@ class LocationSettingsStore(private val context: Context) {
         return LocationSnapshot(members, emptyList(), timestamp)
     }
 
+    suspend fun exportBackupJson(): JSONObject {
+        val prefs = context.locationDataStore.data.first()
+        val placesJson = JSONArray(prefs[placesKey] ?: "[]")
+        val membersJson = JSONArray(prefs[selectedMembersKey] ?: "[]")
+        return JSONObject().apply {
+            put("pollIntervalMinutes", prefs[intervalMinutesKey] ?: DEFAULT_POLL_INTERVAL_MINUTES)
+            put("selectedCircleId", prefs[selectedCircleKey] ?: JSONObject.NULL)
+            put("selectedMemberIds", membersJson)
+            put("places", placesJson)
+        }
+    }
+
+    suspend fun importBackupJson(obj: JSONObject) {
+        val interval = obj.optInt("pollIntervalMinutes", DEFAULT_POLL_INTERVAL_MINUTES)
+            .coerceIn(MIN_POLL_INTERVAL_MINUTES, MAX_POLL_INTERVAL_MINUTES)
+        val circleId = obj.optString("selectedCircleId", "").takeIf { it.isNotBlank() && it != "null" }
+        val membersArr = obj.optJSONArray("selectedMemberIds") ?: JSONArray()
+        val placesArr = obj.optJSONArray("places") ?: JSONArray()
+        val decodedPlaces = decodePlaces(placesArr.toString())
+            .filter { it.id.isNotBlank() && it.name.isNotBlank() && it.radiusMeters > 0.0 }
+            .distinctBy { it.id }
+
+        context.locationDataStore.edit { prefs ->
+            prefs[intervalMinutesKey] = interval
+            if (circleId != null) {
+                prefs[selectedCircleKey] = circleId
+            }
+            prefs[selectedMembersKey] = membersArr.toString()
+            prefs[placesKey] = encodePlaces(decodedPlaces)
+        }
+    }
+
     private fun decodeStringSet(raw: String): Set<String> {
         val array = JSONArray(raw)
         return (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }.toSet()

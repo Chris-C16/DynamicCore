@@ -17,3 +17,9 @@ object LocationIslandModule : IslandModule {
     override val label = "Luoghi"
     override val priority = 30
 }
+
+object WaterIslandModule : IslandModule {
+    override val id = "water"
+    override val label = "Acqua"
+    override val priority = 40
+}

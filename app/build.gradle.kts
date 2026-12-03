@@ -76,6 +76,7 @@ dependencies {
     implementation(project(":features:lyrics"))
     implementation(project(":features:football"))
     implementation(project(":features:location"))
+    implementation(project(":features:water"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)

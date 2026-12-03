@@ -42,7 +42,7 @@ class HyperIslandCoordinator(
     private var activeAlertEndsAt = 0L
     private var manualOverrideModuleId: String? = null
     private var manualOverrideUntilMs = 0L
-    private var registeredModuleIds = listOf("lyrics", "football", "location")
+    private var registeredModuleIds = listOf("lyrics", "football", "location", "water")
     private val availableModuleIds = linkedSetOf<String>()
     private val mutableState = MutableStateFlow(HyperIslandState())
     val state: StateFlow<HyperIslandState> = mutableState.asStateFlow()
@@ -177,6 +177,23 @@ class HyperIslandCoordinator(
             if (moduleId in mutableState.value.modules) {
                 mutableState.value = mutableState.value.copy(expandedModuleId = moduleId)
             }
+        }
+    }
+
+    fun dismissActiveAlert() {
+        synchronized(lock) {
+            activeAlertJob?.cancel()
+            activateNextOrRestore(System.currentTimeMillis())
+        }
+    }
+
+    fun dismissAllAlertsForUserAction() {
+        synchronized(lock) {
+            activeAlertJob?.cancel()
+            activeAlertJob = null
+            activeAlertEndsAt = 0L
+            queue.clear()
+            mutableState.value = mutableState.value.copy(activeAlert = null)
         }
     }
 

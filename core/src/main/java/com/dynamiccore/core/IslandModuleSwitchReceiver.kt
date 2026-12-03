@@ -30,13 +30,15 @@ class IslandModuleSwitchReceiver : BroadcastReceiver() {
         private val MODULE_REQUEST_CODES = mapOf(
             "lyrics" to 101,
             "football" to 102,
-            "location" to 103
+            "location" to 103,
+            "water" to 104
         )
 
         private val CYCLE_REQUEST_CODES = mapOf(
             "lyrics" to 201,
             "football" to 202,
-            "location" to 203
+            "location" to 203,
+            "water" to 204
         )
 
         fun pendingIntent(context: Context, moduleId: String): PendingIntent {
@@ -78,6 +80,7 @@ class IslandModuleSwitchReceiver : BroadcastReceiver() {
 internal fun nextIslandModuleId(currentModuleId: String): String = when (currentModuleId) {
     "lyrics" -> "football"
     "football" -> "location"
-    "location" -> "lyrics"
+    "location" -> "water"
+    "water" -> "lyrics"
     else -> error("Unknown island module: $currentModuleId")
 }

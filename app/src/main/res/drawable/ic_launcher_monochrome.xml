@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Contorno pulito della pillola HyperIsland (centrato in safe zone 62%) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M37,41 L71,41 A13,13 0 0 1 71,67 L37,67 A13,13 0 0 1 37,41 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.8" />
+
+    <!-- Nucleo centrale -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,50 A4,4 0 1 0 54,58 A4,4 0 1 0 54,50 Z" />
+
+    <!-- Micro-punti simmetrici -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M42.5,52 A2,2 0 1 0 42.5,56 A2,2 0 1 0 42.5,52 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M65.5,52 A2,2 0 1 0 65.5,56 A2,2 0 1 0 65.5,52 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M35,52.65 A1.35,1.35 0 1 0 35,55.35 A1.35,1.35 0 1 0 35,52.65 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M73,52.65 A1.35,1.35 0 1 0 73,55.35 A1.35,1.35 0 1 0 73,52.65 Z" />
+</vector>

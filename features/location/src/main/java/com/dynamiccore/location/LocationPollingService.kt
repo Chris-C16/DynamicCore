@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.dynamiccore.core.DynamicCoreControlStore
 import com.dynamiccore.core.HyperIslandCoordinator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,20 +35,38 @@ class LocationPollingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopPolling()
-            isRunning = false
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
+        if (intent?.action == ACTION_STOP || !DynamicCoreControlStore.isModuleEnabled(this, "location")) {
+            stopServiceSilently(startId)
+            return START_NOT_STICKY
+        }
+
+        if (intent?.action == ACTION_REFRESH && !isRunning) {
+            // Se il modulo non è attivo in polling, non mostrare notifiche di servizio o errore
+            stopServiceSilently(startId, startedAsForeground = true)
+            return START_NOT_STICKY
+        }
+
+        if (intent == null) {
+            stopServiceSilently(startId)
             return START_NOT_STICKY
         }
 
         startForeground(STATUS_NOTIFICATION_ID, buildStatusNotification("Monitoraggio attivo"))
         isRunning = true
-        if (intent?.action == ACTION_REFRESH) {
-            serviceScope.launch { pollOnce() }
+
+        serviceScope.launch {
+            val configured = runCatching {
+                repository.hasBearerToken() && !repository.selectedCircleId().isNullOrBlank()
+            }.getOrDefault(false)
+            if (!configured) {
+                stopServiceSilently(startId, startedAsForeground = true)
+                return@launch
+            }
+            if (intent.action == ACTION_REFRESH) {
+                pollOnce()
+            }
+            startPolling()
         }
-        startPolling()
         return START_STICKY
     }
 
@@ -70,6 +89,11 @@ class LocationPollingService : Service() {
 
     private suspend fun pollOnce() {
         try {
+            if (!repository.hasBearerToken() || repository.selectedCircleId().isNullOrBlank()) {
+                stopServiceSilently(startedAsForeground = isRunning)
+                return
+            }
+            DynamicCoreControlStore.recordWakeup(applicationContext, "location")
             val snapshot = repository.refresh()
             val places = repository.places()
             val notifier = LocationIslandNotifier(this)
@@ -86,9 +110,25 @@ class LocationPollingService : Service() {
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (illegalState: IllegalStateException) {
+            Log.w(TAG, "Life360 polling skipped: ${illegalState.message}")
+            stopServiceSilently(startedAsForeground = isRunning)
         } catch (exception: Exception) {
             Log.e(TAG, "Life360 polling failed", exception)
-            updateStatus("Errore di aggiornamento: ${exception.message ?: "errore sconosciuto"}")
+        }
+    }
+
+    private fun stopServiceSilently(startId: Int? = null, startedAsForeground: Boolean = isRunning) {
+        stopPolling()
+        isRunning = false
+        if (startedAsForeground) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        }
+        getSystemService(NotificationManager::class.java)?.cancel(STATUS_NOTIFICATION_ID)
+        if (startId != null) {
+            stopSelf(startId)
+        } else {
+            stopSelf()
         }
     }
 
@@ -114,7 +154,7 @@ class LocationPollingService : Service() {
 
     private fun buildStatusNotification(status: String): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(com.dynamiccore.core.R.drawable.ic_dynamiccore_stat)
             .setContentTitle("DynamicCore · Life360")
             .setContentText(status)
             .setCategory(Notification.CATEGORY_SERVICE)
@@ -150,20 +190,32 @@ class LocationPollingService : Service() {
             private set
 
         fun start(context: Context) {
+            if (!DynamicCoreControlStore.isModuleEnabled(context, "location")) return
             val intent = Intent(context, LocationPollingService::class.java).setAction(ACTION_START)
             ContextCompat.startForegroundService(context, intent)
             LocationWorkScheduler.scheduleFallback(context)
         }
 
         fun refreshNow(context: Context) {
+            if (!isRunning || !DynamicCoreControlStore.isModuleEnabled(context, "location")) return
             val intent = Intent(context, LocationPollingService::class.java).setAction(ACTION_REFRESH)
             ContextCompat.startForegroundService(context, intent)
         }
 
+        fun cancelNotificationIfIdle(context: Context) {
+            if (isRunning) return
+            context.applicationContext.getSystemService(NotificationManager::class.java)
+                ?.cancel(STATUS_NOTIFICATION_ID)
+        }
+
         fun stop(context: Context) {
-            val intent = Intent(context, LocationPollingService::class.java).setAction(ACTION_STOP)
-            context.startService(intent)
             LocationWorkScheduler.cancelFallback(context)
+            context.applicationContext.getSystemService(NotificationManager::class.java)
+                ?.cancel(STATUS_NOTIFICATION_ID)
+            if (isRunning) {
+                val intent = Intent(context, LocationPollingService::class.java).setAction(ACTION_STOP)
+                runCatching { context.startService(intent) }
+            }
         }
     }
 }

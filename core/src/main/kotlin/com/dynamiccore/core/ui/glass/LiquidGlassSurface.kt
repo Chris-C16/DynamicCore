@@ -4,9 +4,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -46,9 +49,36 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 
+@Composable
+fun LiquidGlassLayerHost(
+    modifier: Modifier = Modifier,
+    backgroundContent: @Composable BoxScope.() -> Unit,
+    overlayContent: @Composable BoxScope.() -> Unit
+) {
+    val parentBackdrop = LocalLiquidGlassBackdrop.current
+    val localBackdrop = rememberLayerBackdrop()
+    val combinedBackdrop = if (parentBackdrop != null) {
+        rememberCombinedBackdrop(parentBackdrop, localBackdrop)
+    } else {
+        localBackdrop
+    }
+
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(localBackdrop),
+            content = backgroundContent
+        )
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides combinedBackdrop) {
+            overlayContent()
+        }
+    }
+}
+
 object LiquidGlassPalette {
-    val Background = Color(0xFF0A0A0C)
-    val Surface = Color(0xFF121317)
+    val Background = Color(0xFF050811)
+    val Surface = Color(0xFF121824)
     val PrimaryText = Color(0xFFF7F8FA)
     val SecondaryText = Color(0xFFB8C2D0)
     val MutedText = Color(0xFF8793A4)
@@ -59,15 +89,52 @@ object LiquidGlassPalette {
 private val LocalLiquidGlassBackdrop = compositionLocalOf<Backdrop?> { null }
 private val LocalCompactGlassWindow = compositionLocalOf { false }
 private val LocalLiquidGlassDepth = compositionLocalOf { 0 }
+private val LocalLiquidGlassParentPreset = compositionLocalOf<LiquidGlassPreset?> { null }
+
+private val IdleGlassBorderStroke = BorderStroke(
+    width = 1.dp,
+    Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = 0.38f),
+            Color.White.copy(alpha = 0.10f),
+            Color.White.copy(alpha = 0.22f)
+        )
+    )
+)
+
+private val NestedGlassBorderStroke = BorderStroke(
+    width = 1.dp,
+    Brush.linearGradient(
+        listOf(
+            Color.White.copy(alpha = 0.44f),
+            Color.White.copy(alpha = 0.14f),
+            Color.White.copy(alpha = 0.28f)
+        )
+    )
+)
+
+private val IdleSurfaceTopBrush = Brush.verticalGradient(
+    0f to Color.White.copy(alpha = 0.14f),
+    0.42f to Color.White.copy(alpha = 0.02f),
+    1f to Color.Transparent
+)
+
+private val FloatingHighlight = Highlight.Default.copy(alpha = 0.58f)
+private val CardHighlight = Highlight.Default.copy(alpha = 0.72f)
+private val FloatingShadow = Shadow(alpha = 0.18f)
+private val CardShadow = Shadow(alpha = 0.16f)
 
 enum class LiquidGlassPreset {
     FloatingGlass,
-    CardGlass
+    CardGlass,
+    SheetGlass
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.liquidPressEffect(
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     pressedScale: Float = 0.97f,
     interactionSource: MutableInteractionSource? = null,
     hapticFeedbackType: HapticFeedbackType = HapticFeedbackType.TextHandleMove,
@@ -79,23 +146,38 @@ fun Modifier.liquidPressEffect(
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = 0.6f,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.48f,
+            stiffness = Spring.StiffnessMediumLow
         ),
         label = "liquidPressScale"
     )
     val hapticFeedback = LocalHapticFeedback.current
-    val clickModifier = if (onClick == null) {
-        Modifier
-    } else {
-        Modifier.clickable(
+    val clickModifier = when {
+        onClick == null && onLongClick == null -> Modifier
+        onLongClick != null -> Modifier.combinedClickable(
+            enabled = enabled,
+            interactionSource = source,
+            indication = null,
+            role = role,
+            onLongClick = {
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLongClick()
+            },
+            onClick = {
+                onClick?.let {
+                    hapticFeedback.performHapticFeedback(hapticFeedbackType)
+                    it()
+                }
+            }
+        )
+        else -> Modifier.clickable(
             enabled = enabled,
             interactionSource = source,
             indication = null,
             role = role
         ) {
             hapticFeedback.performHapticFeedback(hapticFeedbackType)
-            onClick()
+            onClick?.invoke()
         }
     }
 
@@ -114,6 +196,7 @@ fun LiquidGlassBackdropLayout(
 ) {
     val ambientBackdrop = rememberLayerBackdrop()
     val contentBackdrop = rememberLayerBackdrop()
+    val combinedOverlayBackdrop = rememberCombinedBackdrop(ambientBackdrop, contentBackdrop)
 
     Box(modifier) {
         Box(
@@ -132,8 +215,8 @@ fun LiquidGlassBackdropLayout(
                 content()
             }
         }
-        CompositionLocalProvider(LocalLiquidGlassBackdrop provides contentBackdrop) {
-            overlay(contentBackdrop)
+        CompositionLocalProvider(LocalLiquidGlassBackdrop provides combinedOverlayBackdrop) {
+            overlay(combinedOverlayBackdrop)
         }
     }
 }
@@ -150,145 +233,207 @@ fun ProvideLiquidGlassCompactWindow(
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(24.dp),
-    tintColor: Color = LiquidGlassPalette.Surface.copy(alpha = 0.16f),
+    tintColor: Color = LiquidGlassPalette.Surface.copy(alpha = 0.08f),
     accentTintColor: Color? = null,
     preset: LiquidGlassPreset = LiquidGlassPreset.CardGlass,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     role: Role? = null,
     pressedScale: Float = 0.97f,
     contentAlignment: Alignment = Alignment.Center,
+    backdropEffectsEnabled: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val backdrop = LocalLiquidGlassBackdrop.current
-    val isNestedGlass = LocalLiquidGlassDepth.current > 0
-    val useBackdropGlass = backdrop != null && !isNestedGlass
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressBoost by animateFloatAsState(
-        targetValue = if (pressed) 0.08f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.6f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "liquidPressBrightness"
-    )
-    val glassTint = tintColor.copy(
-        alpha = when (preset) {
-            LiquidGlassPreset.FloatingGlass -> tintColor.alpha.coerceIn(0.08f, 0.12f)
-            LiquidGlassPreset.CardGlass -> tintColor.alpha.coerceIn(0.14f, 0.20f)
-        }
-    )
-    val blurRadius = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 5.dp
-        LiquidGlassPreset.CardGlass -> 12.dp
-    }
-    val refractionHeight = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 12.dp
-        LiquidGlassPreset.CardGlass -> 7.dp
-    }
-    val refractionAmount = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 16.dp
-        LiquidGlassPreset.CardGlass -> 9.dp
-    }
-    val highlightAlpha = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 0.075f
-        LiquidGlassPreset.CardGlass -> 0.045f
-    }
-    val border = BorderStroke(
-        0.5.dp,
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = (0.35f + pressBoost).coerceAtMost(0.68f)),
-                Color.White.copy(alpha = 0.05f),
-                Color.White.copy(alpha = (0.15f + pressBoost).coerceAtMost(0.40f))
-            )
+    val depth = LocalLiquidGlassDepth.current
+    val parentPreset = LocalLiquidGlassParentPreset.current
+    val useBackdropGlass = backdropEffectsEnabled &&
+        backdrop != null &&
+        (depth == 0 || (depth == 1 && preset == LiquidGlassPreset.FloatingGlass && parentPreset != LiquidGlassPreset.CardGlass))
+
+    val pressProgress: Float
+    val clickModifier: Modifier
+    if (onClick != null || onLongClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val animatedPress by animateFloatAsState(
+            targetValue = if (pressed) 1f else 0f,
+            animationSpec = spring(
+                dampingRatio = 0.48f,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "liquidPressProgress"
         )
-    )
+        pressProgress = animatedPress
+        clickModifier = Modifier.liquidPressEffect(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            pressedScale = pressedScale,
+            interactionSource = interactionSource,
+            enabled = enabled,
+            role = role
+        )
+    } else {
+        pressProgress = 0f
+        clickModifier = Modifier
+    }
+
+    val baseBlurDp = when (preset) {
+        LiquidGlassPreset.FloatingGlass -> 4.dp
+        LiquidGlassPreset.CardGlass -> 3.dp
+        LiquidGlassPreset.SheetGlass -> 22.dp
+    }
+    val baseRefractionHeightDp = when (preset) {
+        LiquidGlassPreset.FloatingGlass -> 14.dp
+        LiquidGlassPreset.CardGlass -> 20.dp
+        LiquidGlassPreset.SheetGlass -> 16.dp
+    }
+    val baseRefractionAmountDp = when (preset) {
+        LiquidGlassPreset.FloatingGlass -> 22.dp
+        LiquidGlassPreset.CardGlass -> 28.dp
+        LiquidGlassPreset.SheetGlass -> 24.dp
+    }
+    val baseHighlightAlpha = when (preset) {
+        LiquidGlassPreset.FloatingGlass -> 0.16f
+        LiquidGlassPreset.CardGlass -> 0.12f
+        LiquidGlassPreset.SheetGlass -> 0.08f
+    }
+
+    val pressedTintColor = remember(tintColor, pressProgress) {
+        if (pressProgress == 0f) {
+            tintColor
+        } else {
+            tintColor.copy(
+                alpha = tintColor.alpha +
+                    (0.40f - tintColor.alpha).coerceAtLeast(0f) * pressProgress
+            )
+        }
+    }
+    val accentOverlayColor = remember(accentTintColor, pressProgress) {
+        accentTintColor?.copy(alpha = 0.11f + pressProgress * 0.06f)
+    }
+    val surfaceTopBrush = if (pressProgress == 0f) {
+        IdleSurfaceTopBrush
+    } else {
+        remember(pressProgress) {
+            Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.14f + pressProgress * 0.08f),
+                0.42f to Color.White.copy(alpha = 0.02f + pressProgress * 0.02f),
+                1f to Color.Transparent
+            )
+        }
+    }
+    val border = if (pressProgress == 0f) {
+        if (!useBackdropGlass && depth >= 1) NestedGlassBorderStroke else IdleGlassBorderStroke
+    } else {
+        remember(pressProgress, useBackdropGlass, depth) {
+            val topAlpha = if (!useBackdropGlass && depth >= 1) 0.44f else 0.38f
+            BorderStroke(
+                width = 1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = topAlpha + pressProgress * 0.10f),
+                        Color.White.copy(alpha = 0.10f + pressProgress * 0.04f),
+                        Color.White.copy(alpha = 0.22f + pressProgress * 0.06f)
+                    )
+                )
+            )
+        }
+    }
+    val useChromaticAberration = preset != LiquidGlassPreset.CardGlass
+    val backdropHighlight = if (pressProgress == 0f) {
+        if (preset == LiquidGlassPreset.FloatingGlass) FloatingHighlight else CardHighlight
+    } else {
+        remember(preset, pressProgress) {
+            val baseAlpha = if (preset == LiquidGlassPreset.FloatingGlass) 0.58f else 0.72f
+            Highlight.Default.copy(
+                alpha = (baseAlpha + pressProgress * 0.22f).coerceAtMost(0.94f)
+            )
+        }
+    }
+    val backdropShadow = if (preset == LiquidGlassPreset.FloatingGlass) FloatingShadow else CardShadow
+
+    val shapeProvider = remember(shape) { { shape } }
+    val highlightProvider = remember(backdropHighlight) { { backdropHighlight } }
+    val shadowProvider = remember(backdropShadow) { { backdropShadow } }
+    val effectsProvider = remember(
+        baseBlurDp,
+        baseRefractionHeightDp,
+        baseRefractionAmountDp,
+        pressProgress,
+        useChromaticAberration
+    ) {
+        val block: com.kyant.backdrop.BackdropEffectScope.() -> Unit = {
+            vibrancy()
+            blur((baseBlurDp.toPx() * (1f - pressProgress * 0.2f)).coerceAtLeast(1f))
+            lens(
+                refractionHeight = baseRefractionHeightDp.toPx() * (1f + pressProgress * 0.35f),
+                refractionAmount = baseRefractionAmountDp.toPx() * (1f + pressProgress * 0.45f),
+                chromaticAberration = useChromaticAberration
+            )
+        }
+        block
+    }
+    val surfaceDrawProvider = remember(pressedTintColor, accentOverlayColor, surfaceTopBrush) {
+        val block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
+            drawRect(pressedTintColor)
+            if (accentOverlayColor != null) {
+                drawRect(accentOverlayColor)
+            }
+            drawRect(surfaceTopBrush)
+        }
+        block
+    }
 
     Box(
         modifier = modifier
-            .shadow(4.dp, shape, clip = false)
-            .clip(shape)
-            .then(
-                if (onClick != null) {
-                    Modifier.liquidPressEffect(
-                        onClick = onClick,
-                        pressedScale = pressedScale,
-                        interactionSource = interactionSource,
-                        enabled = enabled,
-                        role = role
-                    )
-                } else {
-                    Modifier
-                }
-            )
+            .then(clickModifier)
             .then(
                 if (useBackdropGlass) {
                     Modifier.drawBackdrop(
                         backdrop = requireNotNull(backdrop),
-                        shape = { shape },
-                        effects = {
-                            vibrancy()
-                            blur(blurRadius.toPx())
-                            lens(
-                                refractionHeight = refractionHeight.toPx(),
-                                refractionAmount = refractionAmount.toPx(),
-                                chromaticAberration = true
-                            )
-                        },
-                        highlight = {
-                            Highlight.Default.copy(
-                                alpha = if (preset == LiquidGlassPreset.FloatingGlass) 0.42f else 0.32f
-                            )
-                        },
-                        shadow = {
-                            Shadow(alpha = if (preset == LiquidGlassPreset.FloatingGlass) 0.16f else 0.12f)
-                        },
-                        onDrawSurface = {
-                            drawRect(glassTint)
-                            accentTintColor?.let { drawRect(it.copy(alpha = 0.08f)) }
-                            drawRect(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.12f),
-                                        Color.White.copy(alpha = 0.04f)
-                                    )
-                                )
-                            )
-                            drawRect(
-                                Brush.linearGradient(
-                                    0f to Color.White.copy(alpha = highlightAlpha),
-                                    0.48f to Color.Transparent,
-                                    1f to Color.White.copy(alpha = 0.012f)
-                                )
-                            )
-                        }
+                        shape = shapeProvider,
+                        effects = effectsProvider,
+                        highlight = highlightProvider,
+                        shadow = shadowProvider,
+                        onDrawSurface = surfaceDrawProvider
                     )
                 } else {
                     Modifier
-                        .background(glassTint)
                         .then(
-                            accentTintColor?.let {
-                                Modifier.background(it.copy(alpha = 0.08f))
+                            if (depth == 0) {
+                                Modifier.shadow(
+                                    elevation = if (preset == LiquidGlassPreset.FloatingGlass) 6.dp else 4.dp,
+                                    shape = shape,
+                                    clip = false
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clip(shape)
+                        .background(pressedTintColor)
+                        .then(
+                            accentOverlayColor?.let {
+                                Modifier.background(it)
                             } ?: Modifier
                         )
-                        .drawBehind {
-                            drawRect(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.12f),
-                                        Color.White.copy(alpha = 0.04f)
-                                    )
-                                )
+                        .drawWithCache {
+                            val verticalHighlight = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.18f + pressProgress * 0.06f),
+                                0.45f to Color.White.copy(alpha = 0.04f),
+                                1f to Color.White.copy(alpha = 0.09f)
                             )
-                            drawRect(
-                                Brush.linearGradient(
-                                    0f to Color.White.copy(alpha = highlightAlpha),
-                                    0.48f to Color.Transparent,
-                                    1f to Color.White.copy(alpha = 0.012f)
-                                )
+                            val edgeHighlight = Brush.linearGradient(
+                                0f to Color.White.copy(alpha = baseHighlightAlpha + pressProgress * 0.06f),
+                                0.42f to Color.Transparent,
+                                1f to Color.White.copy(alpha = 0.06f)
                             )
+                            onDrawBehind {
+                                drawRect(verticalHighlight)
+                                drawRect(edgeHighlight)
+                            }
                         }
                 }
             )
@@ -297,7 +442,8 @@ fun LiquidGlassSurface(
     ) {
         CompositionLocalProvider(
             LocalContentColor provides Color.White,
-            LocalLiquidGlassDepth provides (LocalLiquidGlassDepth.current + 1)
+            LocalLiquidGlassDepth provides (depth + 1),
+            LocalLiquidGlassParentPreset provides preset
         ) {
             content()
         }
@@ -318,13 +464,13 @@ fun LiquidGlassButton(
     LiquidGlassSurface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        tintColor = LiquidGlassPalette.Surface.copy(alpha = if (outlined) 0.10f else 0.16f),
-        accentTintColor = if (outlined) null else Color.White.copy(alpha = 0.05f),
+        tintColor = LiquidGlassPalette.Surface.copy(alpha = if (outlined) 0.08f else 0.13f),
+        accentTintColor = if (outlined) null else Color.White.copy(alpha = 0.06f),
         preset = LiquidGlassPreset.FloatingGlass,
         onClick = onClick,
         enabled = enabled,
         role = Role.Button,
-        pressedScale = 0.94f
+        pressedScale = 0.97f
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),

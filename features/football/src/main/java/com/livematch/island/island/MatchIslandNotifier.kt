@@ -16,6 +16,7 @@ import android.widget.RemoteViews
 import com.livematch.island.AppPreferences
 import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.HyperIslandNotificationRouter
+import com.dynamiccore.core.ForegroundServiceNotificationChannel
 import com.dynamiccore.core.IslandContent
 import com.dynamiccore.core.IslandModuleSwitchReceiver
 import com.livematch.island.MainActivity
@@ -37,7 +38,7 @@ import kotlinx.coroutines.withContext
 class MatchIslandNotifier(context: Context) {
 
     companion object {
-        const val ALERT_DISPLAY_DURATION_MS = 6_500L
+        const val ALERT_DISPLAY_DURATION_MS = 9_000L
         private const val LEGACY_CHANNEL_ID = "livematch_hyperisland_live"
         const val CHANNEL_ID = "livematch_hyperisland_v2"
         const val NOTIFICATION_ID = HyperIslandCoordinator.NOTIFICATION_ID
@@ -266,19 +267,6 @@ class MatchIslandNotifier(context: Context) {
             .setCategory(Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openPending)
-            .build()
-    }
-
-    fun buildForegroundServiceNotification(): Notification {
-        ensureChannel()
-        return Notification.Builder(appContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_football)
-            .setContentTitle("DynamicCore · Partita")
-            .setContentText("Monitoraggio degli eventi sportivi attivo")
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .build()
     }
 

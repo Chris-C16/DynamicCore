@@ -13,10 +13,11 @@ import org.junit.Test
 class IslandMatchHighlightsFormatterTest {
 
     @Test
-    fun `formats 2-line sliding window newest on top without Ammonito prefix`() {
+    fun `formats every supported event newest on top without Ammonito prefix`() {
         val now = 1_000_000L
         // LiveMatch timeline is stored newest-first
         val timelineNewestFirst = listOf(
+            MatchEvent("5", MatchEventType.SUBSTITUTION, EventSide.AWAY, "80'", "Ferran Torres for Raphinha", now + 5),
             MatchEvent("4", MatchEventType.RED_CARD, EventSide.AWAY, "74'", "Espulsione Theo Hernandez (Milan)", now + 4),
             MatchEvent("3", MatchEventType.GOAL, EventSide.HOME, "61'", "Yamal", now + 3),
             MatchEvent("2", MatchEventType.YELLOW_CARD, EventSide.HOME, "51'", "Ammonito Gavi", now + 2),
@@ -44,12 +45,12 @@ class IslandMatchHighlightsFormatterTest {
         assertFalse(summary.homeText.contains("•"))
         assertFalse(summary.awayText.contains("•"))
         assertFalse(summary.homeText.contains("Ammonito", ignoreCase = true))
-        assertEquals("⚽ 61' Yamal\n🟨 51' Gavi", summary.homeText)
-        assertEquals("🟥 74' Theo Hernandez\n⚽ 41' Bellingham", summary.awayText)
+        assertEquals("⚽ 61' Yamal\n🟨 51' Gavi\n⚽ 23' Pedri", summary.homeText)
+        assertEquals("🔄 80' Ferran Torres for Raphinha\n🟥 74' Theo Hernandez\n⚽ 41' Bellingham", summary.awayText)
     }
 
     @Test
-    fun `sliding window keeps latest 2 home events in reverse chronological order and omits card prefix when player missing`() {
+    fun `includes older team events and omits card prefix when player missing`() {
         val now = 3_000_000L
         val match = LiveMatch(
             id = "inter__vs__milan",
@@ -73,7 +74,7 @@ class IslandMatchHighlightsFormatterTest {
         )
 
         val summary = IslandMatchHighlightsFormatter.formatTeamHighlights(match)
-        assertEquals("⚽ 54' M. Thuram\n🟨 35' Barella", summary.homeText)
+        assertEquals("⚽ 54' M. Thuram\n🟨 35' Barella\n⚽ 20' Lautaro Martinez", summary.homeText)
         assertEquals("🟨 42'", summary.awayText)
         assertFalse(summary.awayText.contains("Ammonito", ignoreCase = true))
     }

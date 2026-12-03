@@ -3,28 +3,31 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingTop="8dp"
-    android:paddingBottom="8dp">
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
 
     <TextView
         android:id="@+id/tv_member_name"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
         android:textColor="#FFFFFFFF"
-        android:textSize="15sp"
+        android:textSize="14sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/tv_member_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="#FFD5E1EB"
-        android:textSize="13sp" />
+        android:layout_marginTop="2dp"
+        android:textColor="#B3FFFFFF"
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/tv_member_details"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="#FF9EADB9"
-        android:textSize="12sp" />
+        android:layout_marginTop="2dp"
+        android:textColor="#8FFFFFFF"
+        android:textSize="11sp" />
 </LinearLayout>

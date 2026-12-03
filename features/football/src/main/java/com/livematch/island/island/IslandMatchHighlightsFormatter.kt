@@ -30,10 +30,8 @@ object IslandMatchHighlightsFormatter {
     )
     private val trailingTeamRegex = Regex("""\s*\([^)]*\)\s*$""")
 
-    private const val MAX_LINES_PER_SIDE = 2
-
     /**
-     * Builds the 2-line sliding summary per team from [LiveMatch.timeline] (stored newest-first).
+     * Builds a complete event summary per team from [LiveMatch.timeline] (stored newest-first).
      * Never includes words such as "Ammonito" or "Yellow card" on card chips.
      */
     fun formatTeamHighlights(match: LiveMatch): TeamHighlightsSummary {
@@ -44,11 +42,10 @@ object IslandMatchHighlightsFormatter {
             if (ev.side != EventSide.HOME && ev.side != EventSide.AWAY) continue
             val formattedLine = formatEventLine(ev) ?: continue
             when (ev.side) {
-                EventSide.HOME -> if (homeLines.size < MAX_LINES_PER_SIDE) homeLines += formattedLine
-                EventSide.AWAY -> if (awayLines.size < MAX_LINES_PER_SIDE) awayLines += formattedLine
+                EventSide.HOME -> homeLines += formattedLine
+                EventSide.AWAY -> awayLines += formattedLine
                 EventSide.NEUTRAL -> Unit
             }
-            if (homeLines.size >= MAX_LINES_PER_SIDE && awayLines.size >= MAX_LINES_PER_SIDE) break
         }
 
         return TeamHighlightsSummary(

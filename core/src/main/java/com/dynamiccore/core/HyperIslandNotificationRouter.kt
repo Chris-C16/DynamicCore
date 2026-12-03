@@ -13,12 +13,19 @@ import kotlinx.coroutines.launch
 class HyperIslandNotificationRouter(
     private val coordinator: HyperIslandCoordinator = HyperIslandCoordinator.shared
 ) {
+    @Volatile
+    var isWaterPriorityMode: Boolean = false
+
     private val lock = Any()
+    private val enabledModules = MODULE_ORDER.toMutableSet()
     private val baseNotifications = mutableMapOf<String, Notification>()
     private val deferredBaseModules = mutableSetOf<String>()
     private val pendingModuleIds = mutableSetOf<String>()
     private val alertNotifications = mutableMapOf<String, Notification>()
     private val notificationByEventKey = mutableMapOf<String, String>()
+    private val eventKeyByAlertId = mutableMapOf<String, String>()
+    private val dismissedEventKeys = ArrayDeque<String>()
+    private val dismissedEventKeySet = mutableSetOf<String>()
     private val moduleRefreshHandlers = mutableMapOf<String, () -> Unit>()
     private var notificationManager: NotificationManager? = null
     private var collectorScope: CoroutineScope? = null
@@ -59,12 +66,51 @@ class HyperIslandNotificationRouter(
         }
     }
 
+    fun setModuleEnabled(moduleId: String, enabled: Boolean) {
+        if (moduleId !in MODULE_IDS) return
+        val refreshHandler = synchronized(lock) {
+            if (enabled) {
+                enabledModules.add(moduleId)
+                val shouldBeAvailable = moduleId in baseNotifications || moduleId == MODULE_WATER
+                coordinator.setModuleAvailable(moduleId, shouldBeAvailable)
+                if (moduleId != MODULE_WATER) moduleRefreshHandlers[moduleId] else null
+            } else {
+                enabledModules.remove(moduleId)
+                baseNotifications.remove(moduleId)
+                deferredBaseModules.remove(moduleId)
+                pendingModuleIds.remove(moduleId)
+                if (coordinator.state.value.activeAlert?.content?.moduleId == moduleId) {
+                    coordinator.dismissActiveAlert()
+                }
+                coordinator.setModuleAvailable(moduleId, false)
+                render(forceNotify = true)
+                null
+            }
+        }
+        refreshHandler?.invoke()
+    }
+
+    fun isModuleEnabled(moduleId: String): Boolean = synchronized(lock) {
+        moduleId in enabledModules
+    }
+
+    fun currentRenderedNotification(): Notification? = synchronized(lock) {
+        lastRenderedNotification
+    }
+
     fun submitBase(
         moduleId: String,
         notification: Notification,
         deferUntilSelected: Boolean = false
     ) {
         synchronized(lock) {
+            if (moduleId !in enabledModules) {
+                baseNotifications.remove(moduleId)
+                deferredBaseModules.remove(moduleId)
+                pendingModuleIds.remove(moduleId)
+                coordinator.setModuleAvailable(moduleId, false)
+                return
+            }
             baseNotifications[moduleId] = notification
             pendingModuleIds.remove(moduleId)
             if (deferUntilSelected) {
@@ -102,16 +148,40 @@ class HyperIslandNotificationRouter(
     ) {
         require(eventKey.isNotBlank()) { "Alert event key must not be blank" }
         synchronized(lock) {
+            if (content.moduleId !in enabledModules) return
+            if (eventKey in dismissedEventKeySet) return
             val existingId = notificationByEventKey[eventKey]
-            if (existingId != null) {
-                alertNotifications[existingId] = notification
-                render()
-                return
+            val isStillActive = existingId != null &&
+                coordinator.state.value.activeAlert?.id == existingId
+            if (isStillActive) {
+                alertNotifications.remove(existingId)
+                eventKeyByAlertId.remove(existingId)
+                notificationByEventKey.remove(eventKey)
+                coordinator.dismissActiveAlert()
+            } else if (existingId != null) {
+                alertNotifications.remove(existingId)
+                eventKeyByAlertId.remove(existingId)
+                notificationByEventKey.remove(eventKey)
             }
             val id = coordinator.enqueueAlert(content, priority, durationMs)
             notificationByEventKey[eventKey] = id
+            eventKeyByAlertId[id] = eventKey
             alertNotifications[id] = notification
-            render()
+            render(forceNotify = isStillActive)
+        }
+    }
+
+    fun cancelActiveAlertFor(moduleId: String, userAction: Boolean = true) {
+        synchronized(lock) {
+            val active = coordinator.state.value.activeAlert
+            if (active?.content?.moduleId != moduleId) return
+            if (userAction) {
+                eventKeyByAlertId[active.id]?.let(::markEventDismissedLocked)
+            }
+            alertNotifications.remove(active.id)
+            eventKeyByAlertId.remove(active.id)?.let(notificationByEventKey::remove)
+            coordinator.dismissAllAlertsForUserAction()
+            render(forceNotify = true)
         }
     }
 
@@ -120,8 +190,9 @@ class HyperIslandNotificationRouter(
             baseNotifications.remove(moduleId)
             deferredBaseModules.remove(moduleId)
             pendingModuleIds.remove(moduleId)
-            coordinator.setModuleAvailable(moduleId, false)
-            render()
+            val keepAvailable = moduleId == MODULE_WATER && moduleId in enabledModules
+            coordinator.setModuleAvailable(moduleId, keepAvailable)
+            render(forceNotify = true)
         }
     }
 
@@ -140,7 +211,7 @@ class HyperIslandNotificationRouter(
     fun refreshManualLock(moduleId: String) {
         if (moduleId !in MODULE_IDS) return
         synchronized(lock) {
-            if (moduleId in coordinator.state.value.modules) {
+            if (moduleId in enabledModules && moduleId in coordinator.state.value.modules) {
                 coordinator.selectCompactModule(moduleId, manualOverride = true)
                 coordinator.selectExpandedModule(moduleId)
             }
@@ -149,19 +220,40 @@ class HyperIslandNotificationRouter(
 
     fun cycleModule(fromModuleId: String?) {
         val targetModuleId = synchronized(lock) {
-            val candidates = MODULE_ORDER
-            val origin = coordinator.state.value.selectedModuleId.takeIf { it in candidates }
+            val candidates = availableSwitchModulesLocked()
+            if (candidates.isEmpty()) return@synchronized null
+            val activeAlertModuleId = coordinator.state.value.activeAlert?.content?.moduleId
+            val origin = activeAlertModuleId?.takeIf { it in candidates }
+                ?: coordinator.state.value.selectedModuleId.takeIf { it in candidates }
                 ?: fromModuleId?.takeIf { it in candidates }
                 ?: candidates.first()
             val originIndex = candidates.indexOf(origin)
-            candidates[(originIndex + 1) % candidates.size]
-        }
+            val nextIndex = if (originIndex >= 0) (originIndex + 1) % candidates.size else 0
+            candidates[nextIndex]
+        } ?: return
         switchToModule(targetModuleId)
     }
 
     fun switchToModule(moduleId: String) {
         require(moduleId in MODULE_IDS) { "Unknown island module: $moduleId" }
         val refreshHandler = synchronized(lock) {
+            if (moduleId !in enabledModules) return
+            val previousSelected = coordinator.state.value.selectedModuleId
+            coordinator.state.value.activeAlert?.id?.let { activeId ->
+                eventKeyByAlertId[activeId]?.let(::markEventDismissedLocked)
+                alertNotifications.remove(activeId)
+                eventKeyByAlertId.remove(activeId)?.let(notificationByEventKey::remove)
+            }
+            coordinator.dismissAllAlertsForUserAction()
+
+            // Quando si esce manualmente da Acqua verso un altro modulo, rimuovi la notifica base Acqua
+            // mantenendo però Acqua disponibile nel ciclo ⇄.
+            if (previousSelected == MODULE_WATER && moduleId != MODULE_WATER) {
+                baseNotifications.remove(MODULE_WATER)
+                deferredBaseModules.remove(MODULE_WATER)
+                pendingModuleIds.remove(MODULE_WATER)
+            }
+
             val hasBaseNotification = moduleId in baseNotifications
             val refreshHandler = moduleRefreshHandlers[moduleId]
             if (!hasBaseNotification) {
@@ -177,27 +269,38 @@ class HyperIslandNotificationRouter(
             coordinator.selectCompactModule(moduleId, manualOverride = true)
             coordinator.selectExpandedModule(moduleId)
             if (hasBaseNotification) {
-                render()
+                render(forceNotify = true)
             }
             refreshHandler
         }
         refreshHandler?.invoke()
     }
 
-    private fun availableSwitchModulesLocked(): List<String> {
-        val registered = coordinator.state.value.modules
-        return MODULE_ORDER.filter { id ->
-            id in registered && id in baseNotifications
+    private fun markEventDismissedLocked(eventKey: String) {
+        if (!dismissedEventKeySet.add(eventKey)) return
+        dismissedEventKeys.addLast(eventKey)
+        while (dismissedEventKeys.size > MAX_DISMISSED_EVENTS) {
+            val oldest = dismissedEventKeys.removeFirst()
+            dismissedEventKeySet.remove(oldest)
         }
     }
 
-    private fun render() {
+    private fun availableSwitchModulesLocked(): List<String> {
+        val registered = coordinator.state.value.modules
+        return MODULE_ORDER.filter { id ->
+            id in enabledModules &&
+                id in registered &&
+                (id in baseNotifications || (id == MODULE_WATER && id in moduleRefreshHandlers))
+        }
+    }
+
+    private fun render(forceNotify: Boolean = false) {
         val manager = notificationManager ?: return
         val currentState = coordinator.state.value
         val activeAlert = currentState.activeAlert
         if (activeAlert != null) {
             val notification = alertNotifications[activeAlert.id] ?: return
-            if (notification !== lastRenderedNotification) {
+            if (forceNotify || notification !== lastRenderedNotification) {
                 manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, notification)
                 lastRenderedNotification = notification
             }
@@ -214,7 +317,7 @@ class HyperIslandNotificationRouter(
                 lastRenderedAlertId = null
                 return
             }
-            if (notification !== lastRenderedNotification) {
+            if (forceNotify || notification !== lastRenderedNotification) {
                 manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, notification)
                 lastRenderedNotification = notification
             }
@@ -224,7 +327,9 @@ class HyperIslandNotificationRouter(
     }
 
     companion object {
-        private val MODULE_ORDER = listOf("lyrics", "football", "location")
+        private const val MODULE_WATER = "water"
+        private const val MAX_DISMISSED_EVENTS = 32
+        private val MODULE_ORDER = listOf("lyrics", "football", "location", "water")
         private val MODULE_IDS = MODULE_ORDER.toSet()
         val shared = HyperIslandNotificationRouter()
     }

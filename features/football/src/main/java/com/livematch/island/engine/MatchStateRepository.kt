@@ -1,6 +1,7 @@
 package com.livematch.island.engine
 
 import android.content.Context
+import com.dynamiccore.core.DynamicCoreControlStore
 import com.livematch.island.AppPreferences
 import com.livematch.island.crests.CrestBitmapProcessor
 import com.livematch.island.crests.EspnLiveMatchCandidate
@@ -277,7 +278,11 @@ object MatchStateRepository {
                     description = cleanDetail,
                     timestampMs = nowMs
                 )
-                val mergedTimeline = EventMerger.mergeSingleEvent(existing.timeline, histEv, MAX_TIMELINE_EVENTS)
+                val mergedTimeline = reconcileGoalTimeline(
+                    EventMerger.mergeSingleEvent(existing.timeline, histEv, MAX_TIMELINE_EVENTS),
+                    existing.homeScore,
+                    existing.awayScore
+                )
                 if (mergedTimeline == existing.timeline) {
                     return IngestResult(
                         match = existing,
@@ -341,7 +346,7 @@ object MatchStateRepository {
                     } else {
                         resolvedPeriod
                     }
-                    val updatedTimeline = existing.timeline.map { ev ->
+                    val updatedTimeline = reconcileGoalTimeline(existing.timeline.map { ev ->
                         if (ev.id == lastGoalEvent.id) {
                             ev.copy(
                                 description = finalDesc,
@@ -350,7 +355,7 @@ object MatchStateRepository {
                         } else {
                             ev
                         }
-                    }
+                    }, existing.homeScore, existing.awayScore)
                     val updatedMatch = existing.copy(
                         period = finalPeriod,
                         anchorMinute = if (parsed.minute != null) resolvedMinute else existing.anchorMinute,
@@ -449,7 +454,11 @@ object MatchStateRepository {
                     description = cleanDetail,
                     timestampMs = nowMs
                 )
-                val updatedTimeline = EventMerger.mergeSingleEvent(existing.timeline, backfilledEv, MAX_TIMELINE_EVENTS)
+                val updatedTimeline = reconcileGoalTimeline(
+                    EventMerger.mergeSingleEvent(existing.timeline, backfilledEv, MAX_TIMELINE_EVENTS),
+                    existing.homeScore,
+                    existing.awayScore
+                )
                 if (updatedTimeline == existing.timeline) {
                     return IngestResult(
                         match = existing,
@@ -517,7 +526,7 @@ object MatchStateRepository {
                 !sameScore ||
                 (existing.timeline.firstOrNull()?.type == null)
 
-            val updatedTimeline = if (shouldAddTimelineEvent) {
+            val updatedTimeline = reconcileGoalTimeline(if (shouldAddTimelineEvent) {
                 val ev = EventMerger.newEvent(
                     type = resolvedTimelineType,
                     side = parsed.eventSide,
@@ -528,7 +537,7 @@ object MatchStateRepository {
                 EventMerger.mergeSingleEvent(existing.timeline, ev, MAX_TIMELINE_EVENTS)
             } else {
                 existing.timeline
-            }
+            }, parsed.homeScore, parsed.awayScore)
 
             // Monotonic clock guard inside the same phase: never step clock backward (e.g. 69' -> 61')
             val liveTotalMin = (liveClock?.minute ?: existing.anchorMinute) + (liveClock?.addedMinute ?: existing.anchorAddedMinute)
@@ -1110,7 +1119,71 @@ object MatchStateRepository {
                 )
             )
         }
-        return EventMerger.mergeEvents(existing.timeline, incoming, MAX_TIMELINE_EVENTS)
+        return reconcileGoalTimeline(
+            EventMerger.mergeEvents(existing.timeline, incoming, MAX_TIMELINE_EVENTS),
+            maxOf(existing.homeScore, candidate.homeScore),
+            maxOf(existing.awayScore, candidate.awayScore)
+        )
+    }
+
+    private fun isGenericGoalDescription(desc: String): Boolean {
+        val trimmed = desc.trim()
+        return trimmed.isBlank() ||
+            trimmed.equals("Gol", ignoreCase = true) ||
+            trimmed.equals("Gol!", ignoreCase = true) ||
+            trimmed.equals("Aggiornamento live", ignoreCase = true) ||
+            trimmed.startsWith("Gol ", ignoreCase = true)
+    }
+
+    private fun reconcileGoalTimeline(
+        timeline: List<MatchEvent>,
+        homeScore: Int,
+        awayScore: Int
+    ): List<MatchEvent> {
+        var reconciled = timeline
+        for (side in listOf(EventSide.HOME, EventSide.AWAY)) {
+            val sideGoals = reconciled.filter {
+                it.side == side &&
+                    (it.type == MatchEventType.GOAL || it.type == MatchEventType.PENALTY_SCORED)
+            }
+            val realGoalMinutes = sideGoals
+                .filterNot { isGenericGoalDescription(it.description) }
+                .mapNotNull { EventMerger.parseMinuteSort(it.minuteDisplay) }
+            val nearbyGenericGoals = sideGoals.filter { event ->
+                if (!isGenericGoalDescription(event.description)) return@filter false
+                val minute = EventMerger.parseMinuteSort(event.minuteDisplay) ?: return@filter false
+                realGoalMinutes.any { realMinute -> kotlin.math.abs(realMinute - minute) <= 3 }
+            }
+            if (nearbyGenericGoals.isNotEmpty()) {
+                val removed = nearbyGenericGoals.toSet()
+                reconciled = reconciled.filterNot { it in removed }
+            }
+
+            val score = if (side == EventSide.HOME) homeScore else awayScore
+            val excessGoals = reconciled.count {
+                it.side == side &&
+                    (it.type == MatchEventType.GOAL || it.type == MatchEventType.PENALTY_SCORED)
+            } - score
+            if (excessGoals > 0) {
+                val oldestGenericGoals = reconciled
+                    .filter {
+                        it.side == side &&
+                            (it.type == MatchEventType.GOAL || it.type == MatchEventType.PENALTY_SCORED) &&
+                            isGenericGoalDescription(it.description)
+                    }
+                    .sortedWith(
+                        compareBy<MatchEvent> {
+                            EventMerger.parseMinuteSort(it.minuteDisplay) ?: Int.MAX_VALUE
+                        }.thenBy { it.timestampMs }
+                    )
+                    .take(excessGoals)
+                    .toSet()
+                if (oldestGenericGoals.isNotEmpty()) {
+                    reconciled = reconciled.filterNot { it in oldestGenericGoals }
+                }
+            }
+        }
+        return reconciled
     }
 
     private fun isSameEspnEvent(first: MatchEvent, second: MatchEvent): Boolean {
@@ -1262,7 +1335,14 @@ object MatchStateRepository {
     }
 
     private fun emitAndPersistLocked() {
-        _matches.value = matchesMap.values.toList()
+        val list = matchesMap.values.toList()
+        _matches.value = list
+        appContext?.let { ctx ->
+            DynamicCoreControlStore.setLiveMatchActive(
+                ctx,
+                list.any { it.period != MatchPeriod.FULL_TIME }
+            )
+        }
         persistSnapshotLocked()
     }
 
@@ -1288,6 +1368,10 @@ object MatchStateRepository {
             _activeMatchId.value = restoredActiveId?.takeIf { matchesMap.containsKey(it) }
                 ?: matchesMap.keys.firstOrNull()
             _matches.value = matchesMap.values.toList()
+            DynamicCoreControlStore.setLiveMatchActive(
+                ctx,
+                matchesMap.values.any { it.period != MatchPeriod.FULL_TIME }
+            )
         } catch (_: Throwable) {
         }
     }
@@ -1397,7 +1481,11 @@ object MatchStateRepository {
                     anchorAddedMinute = obj.optInt("anchorAddedMinute", 0),
                     anchorTimestampMs = obj.optLong("anchorTimestampMs"),
                     hasExplicitMinute = obj.optBoolean("hasExplicitMinute"),
-                    timeline = timeline,
+                    timeline = reconcileGoalTimeline(
+                        timeline,
+                        obj.optInt("homeScore"),
+                        obj.optInt("awayScore")
+                    ),
                     lastGoalSide = lastGoalSide,
                     goalHighlightSide = highlightSide,
                     goalHighlightUntilMs = obj.optLong("goalHighlightUntilMs", 0L),

@@ -29,6 +29,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import android.view.KeyEvent
+import com.dynamiccore.core.DynamicCoreControlStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
@@ -40,7 +41,7 @@ import kotlin.math.min
 open class BitChordListenerService : NotificationListenerService() {
 
     companion object {
-        private const val FOREGROUND_SERVICE_NOTIFICATION_ID = 7912
+        private const val LEGACY_FOREGROUND_SERVICE_NOTIFICATION_ID = 7912
         private const val MIN_TICK_DELAY_MS = 40L
         private const val MIN_LINE_INTERVAL_MS = 90L
         private const val BACKWARD_JITTER_GUARD_MS = 1400L
@@ -151,6 +152,10 @@ open class BitChordListenerService : NotificationListenerService() {
         fun ensureConnected(context: Context, forceRepublish: Boolean = false) {
             val appCtx = context.applicationContext
             AppPreferences.init(appCtx)
+            if (!DynamicCoreControlStore.isModuleEnabled(appCtx, "lyrics")) {
+                instance?.hidePhoneNotificationOnly()
+                return
+            }
             if (!isNotificationAccessGranted(appCtx)) return
 
             val component = ComponentName(appCtx.packageName, CENTRAL_LISTENER_SERVICE)
@@ -421,7 +426,7 @@ open class BitChordListenerService : NotificationListenerService() {
     private var activeController: MediaController? = null
     private var fetchJob: Job? = null
     private var paletteJob: Job? = null
-    private var isForegroundStarted = false
+    private var hasPostedPill = false
     private var isTicking = false
     private var isSessionsRegistered = false
     private var isScreenInteractive = true
@@ -563,7 +568,15 @@ open class BitChordListenerService : NotificationListenerService() {
                 stopTicker()
                 qualityFlashUntilElapsedMs = 0L
                 lastRenderKey = ""
-                syncLyrics(isPlaying = false, forceImmediate = true)
+                val playbackState = state?.state ?: PlaybackState.STATE_NONE
+                if (playbackState == PlaybackState.STATE_STOPPED ||
+                    playbackState == PlaybackState.STATE_NONE ||
+                    playbackState == PlaybackState.STATE_ERROR
+                ) {
+                    hidePhoneNotificationOnly()
+                } else {
+                    syncLyrics(isPlaying = false, forceImmediate = true)
+                }
             }
         }
 
@@ -594,6 +607,7 @@ open class BitChordListenerService : NotificationListenerService() {
         super.onCreate()
         instance = this
         AppPreferences.init(this)
+        getSystemService(android.app.NotificationManager::class.java)?.cancel(LEGACY_FOREGROUND_SERVICE_NOTIFICATION_ID)
         notifier = HyperIslandNotifier(this)
         wearBridge = WearLyricsBridge(this)
         sessionManager = getSystemService(MediaSessionManager::class.java)
@@ -923,10 +937,7 @@ open class BitChordListenerService : NotificationListenerService() {
 
     private fun hidePhoneNotificationOnly() {
         notifier.cancel()
-        if (isForegroundStarted) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            isForegroundStarted = false
-        }
+        hasPostedPill = false
     }
 
     open override fun onListenerConnected() {
@@ -1170,11 +1181,11 @@ open class BitChordListenerService : NotificationListenerService() {
                 val playing = target.playbackState?.state == PlaybackState.STATE_PLAYING
                 if (playing) {
                     startTicker()
-                    if (!isForegroundStarted) {
+                    if (!hasPostedPill) {
                         lastRenderKey = ""
                         notifier.resetCache()
                     }
-                    syncLyrics(isPlaying = true, forceImmediate = !isForegroundStarted)
+                    syncLyrics(isPlaying = true, forceImmediate = !hasPostedPill)
                 }
             }
             return
@@ -1699,14 +1710,21 @@ open class BitChordListenerService : NotificationListenerService() {
         }
 
         if (isNewTrack || (currentLines.isEmpty() && fetchJob?.isActive != true)) {
+            if (isNewTrack) {
+                DynamicCoreControlStore.recordWakeup(applicationContext, "lyrics")
+            }
             currentTrackKey = key
             currentLines = emptyList()
             lastLineIndex = -1
             LyricsPlaybackStore.lines.value = emptyList()
-            val defOffset = AppPreferences.defaultSyncOffsetMs.value
-            if (LyricsPlaybackStore.syncOffsetMs.value != defOffset) {
-                ignoredProgrammaticSyncMs = defOffset
-                LyricsPlaybackStore.syncOffsetMs.value = defOffset
+            val trackOffset = AppPreferences.getEffectiveSyncOffsetMs(
+                applicationContext,
+                currentArtist,
+                currentTitle
+            )
+            if (LyricsPlaybackStore.syncOffsetMs.value != trackOffset) {
+                ignoredProgrammaticSyncMs = trackOffset
+                LyricsPlaybackStore.syncOffsetMs.value = trackOffset
             } else {
                 ignoredProgrammaticSyncMs = null
             }
@@ -1848,7 +1866,10 @@ open class BitChordListenerService : NotificationListenerService() {
     }
 
     private fun syncLyrics(isPlaying: Boolean, forceImmediate: Boolean) {
-        if (currentTitle.isBlank()) return
+        if (currentTitle.isBlank() || !DynamicCoreControlStore.isModuleEnabled(applicationContext, "lyrics")) {
+            hidePhoneNotificationOnly()
+            return
+        }
 
         val now = SystemClock.elapsedRealtime()
         val lyricPosMs = LyricsPlaybackStore.currentPositionMs()
@@ -1893,7 +1914,7 @@ open class BitChordListenerService : NotificationListenerService() {
         if (!forceImmediate && renderKey == lastRenderKey) return
 
         // Non scartare mai i cambi fase/pagina/flash della pillola anche se vicini a una riga lyrics
-        if (!forceImmediate && !wingChanged && isForegroundStarted && now - lastNotifyRealtimeMs < MIN_LINE_INTERVAL_MS) {
+        if (!forceImmediate && !wingChanged && hasPostedPill && now - lastNotifyRealtimeMs < MIN_LINE_INTERVAL_MS) {
             return
         }
 
@@ -1945,91 +1966,24 @@ open class BitChordListenerService : NotificationListenerService() {
         }
 
         val hasSyncedLyrics = currentLines.isNotEmpty()
-
-        if (!isForegroundStarted) {
-            val islandNotification = notifier.buildNotification(
-                title = currentTitle,
-                artist = currentArtist,
-                prevLyric = prev1,
-                currentLine = currLine,
-                nextLyric1 = next1,
-                cover = currentCover,
-                albumArtHash = albumArtHash,
-                palette = currentPalette,
-                isPlaying = isPlaying,
-                posMs = rawPosMs,
-                durationMs = currentDurationMs,
-                audioCodecBadge = currentCodecBadge,
-                audioSpecBadge = currentSpecBadge,
-                hasSyncedLyrics = hasSyncedLyrics,
-                forcePhase3Flash = forcePhase3Flash
-            )
-            try {
-                startForeground(
-                    FOREGROUND_SERVICE_NOTIFICATION_ID,
-                    notifier.buildForegroundServiceNotification(),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                )
-                com.dynamiccore.core.HyperIslandNotificationRouter.shared.submitBase(
-                    "lyrics",
-                    islandNotification
-                )
-                isForegroundStarted = true
-                notifier.markForegroundPosted(
-                    title = currentTitle,
-                    artist = currentArtist,
-                    prevLyric = prev1,
-                    currentLine = currLine,
-                    nextLyric1 = next1,
-                    cover = currentCover,
-                    albumArtHash = albumArtHash,
-                    palette = currentPalette,
-                    isPlaying = isPlaying,
-                    posMs = rawPosMs,
-                    durationMs = currentDurationMs,
-                    audioCodecBadge = currentCodecBadge,
-                    audioSpecBadge = currentSpecBadge,
-                    hasSyncedLyrics = hasSyncedLyrics,
-                    forcePhase3Flash = forcePhase3Flash
-                )
-            } catch (_: Exception) {
-                notifier.update(
-                    title = currentTitle,
-                    artist = currentArtist,
-                    prevLyric = prev1,
-                    currentLine = currLine,
-                    nextLyric1 = next1,
-                    cover = currentCover,
-                    albumArtHash = albumArtHash,
-                    palette = currentPalette,
-                    isPlaying = isPlaying,
-                    posMs = rawPosMs,
-                    durationMs = currentDurationMs,
-                    audioCodecBadge = currentCodecBadge,
-                    audioSpecBadge = currentSpecBadge,
-                    hasSyncedLyrics = hasSyncedLyrics,
-                    forcePhase3Flash = forcePhase3Flash
-                )
-            }
-        } else {
-            notifier.update(
-                title = currentTitle,
-                artist = currentArtist,
-                prevLyric = prev1,
-                currentLine = currLine,
-                nextLyric1 = next1,
-                cover = currentCover,
-                albumArtHash = albumArtHash,
-                palette = currentPalette,
-                isPlaying = isPlaying,
-                posMs = rawPosMs,
-                durationMs = currentDurationMs,
-                audioCodecBadge = currentCodecBadge,
-                audioSpecBadge = currentSpecBadge,
-                hasSyncedLyrics = hasSyncedLyrics,
-                forcePhase3Flash = forcePhase3Flash
-            )
-        }
+        notifier.update(
+            title = currentTitle,
+            artist = currentArtist,
+            prevLyric = prev1,
+            currentLine = currLine,
+            nextLyric1 = next1,
+            cover = currentCover,
+            albumArtHash = albumArtHash,
+            palette = currentPalette,
+            isPlaying = isPlaying,
+            posMs = rawPosMs,
+            durationMs = currentDurationMs,
+            audioCodecBadge = currentCodecBadge,
+            audioSpecBadge = currentSpecBadge,
+            hasSyncedLyrics = hasSyncedLyrics,
+            forcePhase3Flash = forcePhase3Flash
+        )
+        hasPostedPill = true
     }
 
     open override fun onDestroy() {

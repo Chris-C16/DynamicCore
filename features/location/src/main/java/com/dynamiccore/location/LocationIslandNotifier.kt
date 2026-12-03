@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
+import com.dynamiccore.core.DynamicCoreControlStore
 import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.HyperIslandNotificationRouter
 import com.dynamiccore.core.IslandContent
@@ -24,6 +25,10 @@ class LocationIslandNotifier(context: Context) {
     private val appContext = context.applicationContext
     private val notificationManager =
         appContext.getSystemService(NotificationManager::class.java)
+    private val focusIcon: android.graphics.drawable.Icon
+        get() = cachedFocusIcon ?: synchronized(FOCUS_ICON_LOCK) {
+            cachedFocusIcon ?: buildFocusIcon().also { cachedFocusIcon = it }
+        }
 
     fun publishInitialSnapshot() {
         publishSnapshot(
@@ -37,6 +42,10 @@ class LocationIslandNotifier(context: Context) {
     }
 
     fun publishSnapshot(snapshot: LocationSnapshot, places: List<TrackedPlace>) {
+        if (!DynamicCoreControlStore.isModuleEnabled(appContext, "location")) {
+            clearAll()
+            return
+        }
         val content = IslandContent.Location(
             title = if (snapshot.members.isEmpty()) "Cerchia · In attesa" else "${snapshot.members.size} persone",
             subtitle = "${places.size} luoghi monitorati",
@@ -58,6 +67,7 @@ class LocationIslandNotifier(context: Context) {
         places: List<TrackedPlace>,
         transition: GeofenceTransition
     ) {
+        if (!DynamicCoreControlStore.isModuleEnabled(appContext, "location")) return
         val arrived = transition.type == GeofenceTransitionType.ARRIVED
         val notification = buildNotification(
             title = "${transition.member.name} ${if (arrived) "arrivato" else "partito"}",
@@ -65,7 +75,8 @@ class LocationIslandNotifier(context: Context) {
             members = snapshot.members,
             places = places,
             ongoing = true,
-            ticker = compactArrivalTicker(transition.place.name, arrived)
+            ticker = compactArrivalTicker(transition.place.name, arrived),
+            updatedAtMs = snapshot.updatedAtMs
         )
         HyperIslandNotificationRouter.shared.submitAlert(
             eventKey = "location:${transition.member.id}:${transition.place.id}:${transition.type}:${snapshot.updatedAtMs}",
@@ -79,6 +90,12 @@ class LocationIslandNotifier(context: Context) {
             priority = HyperIslandCoordinator.ALERT_PRIORITY_LOCATION,
             durationMs = LOCATION_ALERT_DURATION_MS
         )
+    }
+
+    fun clearAll() {
+        HyperIslandNotificationRouter.shared.cancelActiveAlertFor("location", userAction = false)
+        HyperIslandNotificationRouter.shared.removeBase("location")
+        HyperIslandCoordinator.shared.clearModuleContent("location")
     }
 
     fun publishTestAlert() {
@@ -114,7 +131,8 @@ class LocationIslandNotifier(context: Context) {
             summary = summary,
             members = snapshot.members,
             places = places,
-            ongoing = true
+            ongoing = true,
+            updatedAtMs = snapshot.updatedAtMs
         )
     }
 
@@ -124,10 +142,11 @@ class LocationIslandNotifier(context: Context) {
         members: List<CircleMember>,
         places: List<TrackedPlace>,
         ongoing: Boolean,
-        ticker: String = "$title · $summary"
+        ticker: String = "$title · $summary",
+        updatedAtMs: Long = System.currentTimeMillis()
     ): Notification {
         ensureChannel()
-        val expanded = buildExpandedRemoteViews(title, summary, members, places)
+        val expanded = buildExpandedRemoteViews(title, summary, members, places, updatedAtMs)
         expanded.setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
         expanded.setOnClickPendingIntent(
             R.id.btn_switch_island_mode,
@@ -135,7 +154,7 @@ class LocationIslandNotifier(context: Context) {
         )
         val (focusParam, customFocusParam) = buildIslandPayload(ticker)
         val focusPictures = Bundle().apply {
-            putParcelable(PIC_LOCATION, buildFocusIcon())
+            putParcelable(PIC_LOCATION, focusIcon)
         }
         val focusExtras = Bundle().apply {
             putString(EXTRA_FOCUS_PARAM, focusParam)
@@ -173,15 +192,17 @@ class LocationIslandNotifier(context: Context) {
         title: String,
         summary: String,
         members: List<CircleMember>,
-        places: List<TrackedPlace>
+        places: List<TrackedPlace>,
+        updatedAtMs: Long
     ): RemoteViews {
         val views = RemoteViews(appContext.packageName, R.layout.island_location_expanded)
         views.setTextViewText(R.id.tv_location_title, title)
         views.setTextViewText(R.id.tv_location_summary, summary)
         views.setTextViewText(
             R.id.tv_location_badge,
-            if (members.isNotEmpty()) "Luoghi · ${members.size} in cerchia" else "Luoghi · ${places.size} salvati"
+            "${members.size} attivi"
         )
+        views.setTextViewText(R.id.tv_location_updated, formatUpdatedAt(updatedAtMs))
         views.setTextViewText(
             R.id.tv_location_empty,
             if (places.isEmpty()) {
@@ -320,6 +341,15 @@ class LocationIslandNotifier(context: Context) {
         return android.graphics.drawable.Icon.createWithBitmap(bitmap)
     }
 
+    private fun formatUpdatedAt(updatedAtMs: Long): String {
+        val ageMs = (System.currentTimeMillis() - updatedAtMs).coerceAtLeast(0L)
+        return if (ageMs < 30_000L) {
+            "Aggiornato pochi istanti fa"
+        } else {
+            "Aggiornato alle ${DateFormat.getTimeInstance().format(Date(updatedAtMs))}"
+        }
+    }
+
     private fun notificationText(
         transition: GeofenceTransition,
         arrived: Boolean
@@ -363,5 +393,9 @@ class LocationIslandNotifier(context: Context) {
         private const val LOCATION_ALERT_DURATION_MS = 6_000L
         private const val OPEN_REQUEST_CODE = 7610
         private const val REFRESH_REQUEST_CODE = 7611
+        private val FOCUS_ICON_LOCK = Any()
+
+        @Volatile
+        private var cachedFocusIcon: android.graphics.drawable.Icon? = null
     }
 }

@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import android.util.Log
+import com.dynamiccore.core.DynamicCoreControlStore
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
@@ -41,8 +42,16 @@ class LocationPollWorker(
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         return try {
+            if (!DynamicCoreControlStore.isModuleEnabled(applicationContext, "location")) {
+                LocationWorkScheduler.cancelFallback(applicationContext)
+                return Result.success()
+            }
             if (LocationPollingService.isRunning) return Result.success()
             val repository = Life360Repository.create(applicationContext)
+            if (!repository.hasBearerToken() || repository.selectedCircleId().isNullOrBlank()) {
+                return Result.success()
+            }
+            DynamicCoreControlStore.recordWakeup(applicationContext, "location")
             val snapshot = repository.refresh()
             val places = repository.places()
             val notifier = LocationIslandNotifier(applicationContext)

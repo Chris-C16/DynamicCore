@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.util.LruCache
 import com.livematch.island.model.EventSide
 import kotlin.math.abs
 
@@ -17,6 +18,18 @@ object CrestBitmapProcessor {
     const val ISLAND_ICON_SIZE_PX = 96
     const val FOCUS_PICS_SIZE_PX = 64
     const val DARK_CREST_LUMINANCE_THRESHOLD = 0.24f
+
+    private data class ResizeKey(val source: Bitmap, val targetSize: Int)
+
+    private data class SmallIslandKey(
+        val home: Bitmap,
+        val away: Bitmap,
+        val goalSide: EventSide?,
+        val highlightHex: String
+    )
+
+    private val resizedBitmapCache = LruCache<ResizeKey, Bitmap>(32)
+    private val smallIslandBitmapCache = LruCache<SmallIslandKey, Bitmap>(24)
 
     fun computeAverageOpaqueLuminance(source: Bitmap): Float {
         val w = source.width
@@ -113,11 +126,11 @@ object CrestBitmapProcessor {
     }
 
     fun scaleForIslandIcon(source: Bitmap): Bitmap {
-        return resizeBitmapPreserveContent(source, ISLAND_ICON_SIZE_PX)
+        return resizeBitmapCached(source, ISLAND_ICON_SIZE_PX)
     }
 
     fun scaleForFocusPicsIcon(source: Bitmap): Bitmap {
-        return resizeBitmapPreserveContent(source, FOCUS_PICS_SIZE_PX)
+        return resizeBitmapCached(source, FOCUS_PICS_SIZE_PX)
     }
 
     fun buildDualSmallIslandBitmap(
@@ -126,6 +139,11 @@ object CrestBitmapProcessor {
         goalSide: EventSide? = null,
         highlightHex: String = "#22C55E"
     ): Bitmap {
+        val key = SmallIslandKey(homeBitmap, awayBitmap, goalSide, highlightHex)
+        smallIslandBitmapCache.get(key)
+            ?.takeIf { !it.isRecycled }
+            ?.let { return it }
+
         val size = ISLAND_ICON_SIZE_PX
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -174,7 +192,24 @@ object CrestBitmapProcessor {
         }
         canvas.drawCircle(w * 0.5f, h * 0.5f, 2.2f, dotPaint)
 
+        smallIslandBitmapCache.put(key, out)
         return out
+    }
+
+    private fun resizeBitmapCached(source: Bitmap, targetSizePx: Int): Bitmap {
+        if (source.width == targetSizePx &&
+            source.height == targetSizePx &&
+            source.config == Bitmap.Config.ARGB_8888
+        ) {
+            return source
+        }
+        val key = ResizeKey(source, targetSizePx)
+        resizedBitmapCache.get(key)
+            ?.takeIf { !it.isRecycled }
+            ?.let { return it }
+        return resizeBitmapPreserveContent(source, targetSizePx).also {
+            resizedBitmapCache.put(key, it)
+        }
     }
 
     fun extractDominantVibrantColorHex(bitmap: Bitmap, fallbackHex: String = "#38BDF8"): String {

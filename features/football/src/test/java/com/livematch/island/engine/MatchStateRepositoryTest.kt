@@ -4,6 +4,7 @@ import com.livematch.island.crests.EspnLiveMatchCandidate
 import com.livematch.island.crests.EspnLiveScorer
 import com.livematch.island.island.MatchIslandPayloadBuilder
 import com.livematch.island.model.EventSide
+import com.livematch.island.model.MatchEvent
 import com.livematch.island.model.MatchEventType
 import com.livematch.island.model.MatchPeriod
 import com.livematch.island.model.RawNotificationLogEntry
@@ -227,6 +228,41 @@ class MatchStateRepositoryTest {
         assertEquals("Giornata 14", restored.first().matchdayOrRound)
         assertEquals(6, restored.first().homeRank)
         assertEquals(5, restored.first().awayRank)
+    }
+
+    @Test
+    fun `restores timeline without nearby generic goal duplicates or excess generic goals`() {
+        val t0 = 6_500_000L
+        val parsed = DirettaNotificationParser.parseNotification(
+            title = "Real Madrid 1 - 1 Barcelona",
+            text = "42' Gol A. Rüdiger"
+        ).first()
+        val source = MatchStateRepository.ingestParsedUpdate(parsed, nowMs = t0).match
+        val matchWithGenericGoals = source.copy(
+            homeScore = 1,
+            awayScore = 1,
+            timeline = listOf(
+                MatchEvent("home-generic-near", MatchEventType.GOAL, EventSide.HOME, "40'", "Gol!", t0),
+                MatchEvent("home-real-1", MatchEventType.GOAL, EventSide.HOME, "42'", "A. Rüdiger", t0 + 1),
+                MatchEvent("home-real-2", MatchEventType.PENALTY_SCORED, EventSide.HOME, "64'", "B. Benzema", t0 + 2),
+                MatchEvent("away-generic-old", MatchEventType.GOAL, EventSide.AWAY, "10'", "Gol Barcelona", t0 + 3),
+                MatchEvent("away-generic-new", MatchEventType.GOAL, EventSide.AWAY, "18'", "", t0 + 4)
+            )
+        )
+        val json = MatchStateRepository.serializeToJson(listOf(matchWithGenericGoals), source.id)
+
+        val (restored, _) = MatchStateRepository.deserializeFromJson(json)
+        val homeGoals = restored.single().timeline.filter {
+            it.side == EventSide.HOME &&
+                (it.type == MatchEventType.GOAL || it.type == MatchEventType.PENALTY_SCORED)
+        }
+        val awayGoals = restored.single().timeline.filter {
+            it.side == EventSide.AWAY &&
+                (it.type == MatchEventType.GOAL || it.type == MatchEventType.PENALTY_SCORED)
+        }
+
+        assertEquals(listOf("A. Rüdiger", "B. Benzema"), homeGoals.map { it.description })
+        assertEquals(listOf(""), awayGoals.map { it.description })
     }
 
     @Test

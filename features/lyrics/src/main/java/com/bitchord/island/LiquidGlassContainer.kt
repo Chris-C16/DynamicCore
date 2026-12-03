@@ -23,6 +23,7 @@ fun LiquidGlassContainer(
     cornerRadius: Dp = 24.dp,
     preset: LiquidGlassPreset = LiquidGlassPreset.FloatingGlass,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     pressedScale: Float = 0.97f,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit
@@ -30,10 +31,11 @@ fun LiquidGlassContainer(
     LiquidGlassSurface(
         modifier = modifier,
         shape = shape,
-        tintColor = Color(0xFF111722).copy(alpha = 0.10f),
-        accentTintColor = tintColor.copy(alpha = 0.10f),
+        tintColor = Color(0xFF111722).copy(alpha = 0.14f), // prima era 0.10f
+        accentTintColor = null,                            // prima era tintColor
         preset = preset,
         onClick = onClick,
+        onLongClick = onLongClick,
         pressedScale = pressedScale,
         contentAlignment = contentAlignment,
         content = content

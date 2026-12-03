@@ -267,13 +267,6 @@ fun BindFrameRateLock(targetFps: TargetFps) {
         }
     }
 
-    SideEffect {
-        if (activity != null && Build.VERSION.SDK_INT >= 35) {
-            applyFrameRateRecursive(composeView, targetFps.fps.toFloat())
-            activity.window?.peekDecorView()?.let { applyFrameRateRecursive(it, targetFps.fps.toFloat()) }
-        }
-    }
-
     DisposableEffect(activity, composeView, targetFps) {
         if (activity == null) return@DisposableEffect onDispose {}
 
@@ -286,47 +279,49 @@ fun BindFrameRateLock(targetFps: TargetFps) {
         runCatching { owner?.lifecycle?.addObserver(lifecycleObserver) }
 
         val minDrawIntervalNs = when (targetFps) {
-            TargetFps.FPS_30 -> 27_500_000L
-            TargetFps.FPS_60 -> 13_500_000L
+            TargetFps.FPS_30 -> 28_000_000L
+            TargetFps.FPS_60 -> 14_500_000L
             TargetFps.FPS_120 -> 0L
         }
 
-        val preDrawListener = object : ViewTreeObserver.OnPreDrawListener {
-            private var lastDrawNs = 0L
-            private var skippedConsecutive = 0
+        val preDrawListener = if (minDrawIntervalNs > 0L) {
+            object : ViewTreeObserver.OnPreDrawListener {
+                private var lastDrawNs = 0L
+                private var skippedConsecutive = 0
 
-            override fun onPreDraw(): Boolean {
-                if (Build.VERSION.SDK_INT >= 35) {
-                    val rate = targetFps.fps.toFloat()
-                    applyFrameRateRecursive(composeView, rate)
-                    activity.window?.peekDecorView()?.let { applyFrameRateRecursive(it, rate) }
-                }
-
-                val nowNs = System.nanoTime()
-                if (minDrawIntervalNs > 0L && lastDrawNs > 0L) {
-                    val elapsedNs = nowNs - lastDrawNs
-                    if (elapsedNs < minDrawIntervalNs && skippedConsecutive < 5) {
-                        skippedConsecutive++
-                        return false
+                override fun onPreDraw(): Boolean {
+                    val nowNs = System.nanoTime()
+                    if (lastDrawNs > 0L) {
+                        val elapsedNs = nowNs - lastDrawNs
+                        if (elapsedNs < minDrawIntervalNs && skippedConsecutive < 5) {
+                            skippedConsecutive++
+                            return false
+                        }
                     }
+                    skippedConsecutive = 0
+                    lastDrawNs = nowNs
+                    AppFrameRateTracker.recordFrame(nowNs)
+                    return true
                 }
-                skippedConsecutive = 0
-                lastDrawNs = nowNs
-                AppFrameRateTracker.recordFrame(nowNs)
-                return true
             }
+        } else {
+            null
         }
 
-        runCatching {
-            val vto = composeView.viewTreeObserver
-            if (vto.isAlive) vto.addOnPreDrawListener(preDrawListener)
+        if (preDrawListener != null) {
+            runCatching {
+                val vto = composeView.viewTreeObserver
+                if (vto.isAlive) vto.addOnPreDrawListener(preDrawListener)
+            }
         }
 
         onDispose {
             runCatching { owner?.lifecycle?.removeObserver(lifecycleObserver) }
-            runCatching {
-                if (composeView.viewTreeObserver.isAlive) {
-                    composeView.viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+            if (preDrawListener != null) {
+                runCatching {
+                    if (composeView.viewTreeObserver.isAlive) {
+                        composeView.viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+                    }
                 }
             }
         }

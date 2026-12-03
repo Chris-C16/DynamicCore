@@ -1,6 +1,7 @@
 package com.dynamiccore.location
 
 import android.content.Context
+import com.dynamiccore.core.DynamicCoreControlStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -9,7 +10,8 @@ import java.util.UUID
 
 class Life360Repository(
     private val dataSource: LocationDataSource,
-    private val store: LocationSettingsStore
+    private val store: LocationSettingsStore,
+    private val appContext: Context? = null
 ) {
     private val refreshMutex = Mutex()
 
@@ -46,7 +48,9 @@ class Life360Repository(
         }
         require(place.radiusMeters > 0) { "Il raggio deve essere maggiore di zero" }
         val current = store.places().filterNot { it.id == place.id }
-        store.savePlaces(current + place)
+        val updated = current + place
+        store.savePlaces(updated)
+        updateHomeGeofenceSignal(updated, store.insideStates())
     }
 
     suspend fun addPlace(
@@ -68,8 +72,10 @@ class Life360Repository(
 
     suspend fun deletePlace(id: String) {
         val remaining = store.places().filterNot { it.id == id }
+        val updatedInside = store.insideStates().filterKeys { !it.endsWith("|$id") }
         store.savePlaces(remaining)
-        store.saveInsideStates(store.insideStates().filterKeys { !it.endsWith("|$id") })
+        store.saveInsideStates(updatedInside)
+        updateHomeGeofenceSignal(remaining, updatedInside)
     }
 
     suspend fun pollIntervalMinutes() = store.pollIntervalMinutes()
@@ -93,6 +99,7 @@ class Life360Repository(
                 previousInside = store.insideStates()
             )
             store.saveInsideStates(evaluation.insideByMemberAndPlace)
+            updateHomeGeofenceSignal(places, evaluation.insideByMemberAndPlace)
             val snapshot = LocationSnapshot(
                 members = tracked,
                 transitions = evaluation.transitions,
@@ -100,6 +107,32 @@ class Life360Repository(
             )
             store.saveSnapshot(snapshot)
             snapshot
+        }
+    }
+
+    private fun updateHomeGeofenceSignal(
+        places: List<TrackedPlace>,
+        insideStates: Map<String, Boolean>
+    ) {
+        val ctx = appContext ?: return
+        val homePlaces = places.filter {
+            val lower = it.name.trim().lowercase()
+            lower == "casa" || lower == "home"
+        }
+        if (homePlaces.isEmpty()) {
+            DynamicCoreControlStore.setOutsideHomeGeofence(ctx, null)
+            return
+        }
+        val homeStates = homePlaces.flatMap { home ->
+            insideStates.entries
+                .filter { it.key.endsWith("|${home.id}") }
+                .map { it.value }
+        }
+        if (homeStates.isEmpty()) {
+            DynamicCoreControlStore.setOutsideHomeGeofence(ctx, null)
+        } else {
+            val anyoneAtHome = homeStates.any { it }
+            DynamicCoreControlStore.setOutsideHomeGeofence(ctx, !anyoneAtHome)
         }
     }
 
@@ -113,10 +146,12 @@ class Life360Repository(
 
         fun create(context: Context): Life360Repository {
             instance?.let { return it }
+            val appCtx = context.applicationContext
             return synchronized(this) {
                 instance ?: Life360Repository(
                     Life360ApiDataSource(),
-                    LocationSettingsStore(context.applicationContext)
+                    LocationSettingsStore(appCtx),
+                    appCtx
                 ).also { instance = it }
             }
         }

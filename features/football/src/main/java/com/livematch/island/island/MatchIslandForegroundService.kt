@@ -1,6 +1,7 @@
 package com.livematch.island.island
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -16,6 +17,9 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.dynamiccore.core.DynamicCoreControlStore
+import com.dynamiccore.core.HyperIslandCoordinator
+import com.dynamiccore.core.HyperIslandNotificationRouter
 import com.livematch.island.AppPreferences
 import com.livematch.island.crests.LeagueLogoRepository
 import com.livematch.island.crests.LiveScoreboardClient
@@ -39,7 +43,8 @@ import java.util.concurrent.CancellationException
 class MatchIslandForegroundService : Service() {
 
     companion object {
-        private const val FOREGROUND_NOTIFICATION_ID = 7911
+        private const val LEGACY_FOREGROUND_NOTIFICATION_ID = 7911
+        private const val FOREGROUND_NOTIFICATION_ID = HyperIslandCoordinator.NOTIFICATION_ID
         const val ACTION_SYNC = "com.livematch.island.service.ACTION_SYNC"
         const val ACTION_REFRESH_SCOREBOARD = "com.livematch.island.service.ACTION_REFRESH_SCOREBOARD"
         const val ACTION_STOP = "com.livematch.island.service.ACTION_STOP"
@@ -49,6 +54,19 @@ class MatchIslandForegroundService : Service() {
         const val EXTRA_FORCE_NOTIFY = "extra_force_notify"
         private const val CLEANUP_ALARM_REQUEST_CODE = 4201
 
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        fun cancelNotificationIfIdle(context: Context) {
+            val nm = context.applicationContext.getSystemService(NotificationManager::class.java)
+            nm?.cancel(LEGACY_FOREGROUND_NOTIFICATION_ID)
+            if (isRunning && MatchStateRepository.getSnapshotMatches().isNotEmpty()) return
+            if (HyperIslandCoordinator.shared.state.value.modules.isEmpty()) {
+                nm?.cancel(FOREGROUND_NOTIFICATION_ID)
+            }
+        }
+
         fun syncNow(
             context: Context,
             forceFloat: Boolean = false,
@@ -56,14 +74,22 @@ class MatchIslandForegroundService : Service() {
             forceNotify: Boolean = false
         ) {
             val appCtx = context.applicationContext
+            if (!DynamicCoreControlStore.isModuleEnabled(appCtx, "football")) {
+                stop(appCtx)
+                return
+            }
             val now = System.currentTimeMillis()
             MatchStateRepository.cleanupExpiredMatches(now)
             val matches = MatchStateRepository.getSnapshotMatches()
             if (matches.isEmpty()) {
-                val stopIntent = Intent(appCtx, MatchIslandForegroundService::class.java).apply {
-                    action = ACTION_STOP
+                appCtx.getSystemService(NotificationManager::class.java)?.cancel(LEGACY_FOREGROUND_NOTIFICATION_ID)
+                MatchIslandNotifier(appCtx).cancelIslandNotification()
+                if (isRunning) {
+                    val stopIntent = Intent(appCtx, MatchIslandForegroundService::class.java).apply {
+                        action = ACTION_STOP
+                    }
+                    runCatching { appCtx.startService(stopIntent) }
                 }
-                runCatching { appCtx.startService(stopIntent) }
                 return
             }
 
@@ -81,11 +107,25 @@ class MatchIslandForegroundService : Service() {
         }
 
         fun refreshScoreboardNow(context: Context) {
+            val appCtx = context.applicationContext
+            if (!DynamicCoreControlStore.isModuleEnabled(appCtx, "football")) return
             if (MatchStateRepository.getSnapshotMatches().isEmpty()) return
-            val intent = Intent(context.applicationContext, MatchIslandForegroundService::class.java).apply {
+            val intent = Intent(appCtx, MatchIslandForegroundService::class.java).apply {
                 action = ACTION_REFRESH_SCOREBOARD
             }
-            ContextCompat.startForegroundService(context.applicationContext, intent)
+            ContextCompat.startForegroundService(appCtx, intent)
+        }
+
+        fun stop(context: Context) {
+            val appCtx = context.applicationContext
+            appCtx.getSystemService(NotificationManager::class.java)?.cancel(LEGACY_FOREGROUND_NOTIFICATION_ID)
+            MatchIslandNotifier(appCtx).cancelIslandNotification()
+            if (isRunning) {
+                val stopIntent = Intent(appCtx, MatchIslandForegroundService::class.java).apply {
+                    action = ACTION_STOP
+                }
+                runCatching { appCtx.startService(stopIntent) }
+            }
         }
     }
 
@@ -221,13 +261,24 @@ class MatchIslandForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP || !DynamicCoreControlStore.isModuleEnabled(this, "football")) {
+            stopIslandAndSelf()
+            return START_NOT_STICKY
+        }
+
+        MatchStateRepository.cleanupExpiredMatches(System.currentTimeMillis())
+        val hasMatches = MatchStateRepository.getSnapshotMatches().isNotEmpty()
+        if (!hasMatches) {
+            if (intent != null && !isForegroundActive) {
+                ensureForegroundStarted()
+            }
+            stopIslandAndSelf()
+            return START_NOT_STICKY
+        }
+
         ensureForegroundStarted()
 
         when (intent?.action) {
-            ACTION_STOP -> {
-                stopIslandAndSelf()
-                return START_NOT_STICKY
-            }
             ACTION_CLEANUP -> {
                 runCleanupCheck()
                 return if (MatchStateRepository.getSnapshotMatches().isEmpty()) START_NOT_STICKY else START_STICKY
@@ -248,12 +299,13 @@ class MatchIslandForegroundService : Service() {
                 )
             }
         }
-        return START_STICKY
+        return if (MatchStateRepository.getSnapshotMatches().isEmpty()) START_NOT_STICKY else START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        isRunning = false
         handler.removeCallbacksAndMessages(null)
         cancelCleanupAlarm()
         if (isScreenReceiverRegistered) {
@@ -271,7 +323,9 @@ class MatchIslandForegroundService : Service() {
         if (isForegroundActive) return
         val active = MatchStateRepository.getActiveMatch()
         val count = MatchStateRepository.getSnapshotMatches().size
-        val initialNotif = notifier.buildForegroundServiceNotification()
+        val initialNotif = HyperIslandNotificationRouter.shared.currentRenderedNotification()
+            ?: notifier.buildInstantForegroundNotification(active, count)
+        getSystemService(NotificationManager::class.java)?.cancel(LEGACY_FOREGROUND_NOTIFICATION_ID)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 FOREGROUND_NOTIFICATION_ID,
@@ -282,6 +336,7 @@ class MatchIslandForegroundService : Service() {
             startForeground(FOREGROUND_NOTIFICATION_ID, initialNotif)
         }
         isForegroundActive = true
+        isRunning = true
     }
 
     private fun registerScreenReceiver() {
@@ -344,6 +399,7 @@ class MatchIslandForegroundService : Service() {
             return
         }
 
+        DynamicCoreControlStore.recordWakeup(applicationContext, "football", now)
         syncJob?.cancel()
         syncJob = serviceScope.launch {
             val instantHome = TeamCrestRepository.getBestAvailableCrestInstant(applicationContext, active.homeTeam)
@@ -537,13 +593,15 @@ class MatchIslandForegroundService : Service() {
     }
 
     private fun stopIslandAndSelf() {
+        isRunning = false
         handler.removeCallbacksAndMessages(null)
         cancelCleanupAlarm()
-        notifier.cancelIslandNotification()
         if (isForegroundActive) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForegroundActive = false
         }
+        getSystemService(NotificationManager::class.java)?.cancel(LEGACY_FOREGROUND_NOTIFICATION_ID)
+        notifier.cancelIslandNotification()
         stopSelf()
     }
 }

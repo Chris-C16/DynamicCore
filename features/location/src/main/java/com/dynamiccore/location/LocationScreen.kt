@@ -1,15 +1,32 @@
 package com.dynamiccore.location
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,26 +35,62 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import com.dynamiccore.core.DynamicGlassCard
-import com.dynamiccore.core.ui.glass.LiquidGlassButton
+import com.dynamiccore.core.ui.glass.LiquidGlassLayerHost
 import com.dynamiccore.core.ui.glass.LiquidGlassPalette
+import com.dynamiccore.core.ui.glass.LiquidGlassPreset
+import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+
+private val LocationCardShape = RoundedCornerShape(24.dp)
+private val LocationFieldShape = RoundedCornerShape(14.dp)
+private val LocationCardTintColor = LiquidGlassPalette.Surface.copy(alpha = 0.08f)
+private val LocationOverlayPillTint = Color(0xFF0D111A).copy(alpha = 0.14f)
+private val LocationFieldBorder = BorderStroke(
+    0.65.dp,
+    Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = 0.08f),
+            Color.White.copy(alpha = 0.22f)
+        )
+    )
+)
 
 @Composable
-fun LocationScreen(modifier: Modifier = Modifier) {
+fun LocationScreen(
+    modifier: Modifier = Modifier,
+    onOpenSettings: () -> Unit = {},
+    onDisableModule: (() -> Unit)? = null
+) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val repository = remember { Life360Repository.create(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var tokenDraft by remember { mutableStateOf("") }
@@ -49,6 +102,9 @@ fun LocationScreen(modifier: Modifier = Modifier) {
     var snapshot by remember { mutableStateOf<LocationSnapshot?>(null) }
     var interval by remember { mutableStateOf(LocationSettingsStore.DEFAULT_POLL_INTERVAL_MINUTES.toString()) }
     var tokenConfigured by remember { mutableStateOf(false) }
+    var configLoaded by remember { mutableStateOf(false) }
+    var showSetupFields by remember { mutableStateOf(false) }
+    var showManualPlaceForm by remember { mutableStateOf(false) }
     var placeName by remember { mutableStateOf("") }
     var latitude by remember { mutableStateOf("") }
     var longitude by remember { mutableStateOf("") }
@@ -77,300 +133,848 @@ fun LocationScreen(modifier: Modifier = Modifier) {
             interval = repository.pollIntervalMinutes().toString()
             tokenConfigured = repository.hasBearerToken()
             snapshot = repository.latestSnapshot()
+            configLoaded = true
         }
     }
 
-    LazyColumn(
-        modifier = modifier.padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "Luoghi",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = LiquidGlassPalette.PrimaryText
-                )
-                Text(
-                    "Life360 · Geofencing locale",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = LiquidGlassPalette.SecondaryText
-                )
-                Text(
-                    "Usa solo dati accessibili con il tuo token autorizzato. La disponibilità degli endpoint dipende da Life360; la modalità Test funziona senza token.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LiquidGlassPalette.SecondaryText.copy(alpha = 0.72f)
-                )
-            }
-        }
-        item {
-            LocationSectionHeading("CONFIGURAZIONE")
-        }
-        item {
-            DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Autenticazione", style = MaterialTheme.typography.titleMedium)
-                    Text(if (tokenConfigured) "Bearer Token salvato e cifrato" else "Token non configurato")
-                    OutlinedTextField(
-                        value = tokenDraft,
-                        onValueChange = { tokenDraft = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Bearer Token Life360") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation()
-                    )
-                    LiquidGlassButton(onClick = {
-                        execute {
-                            repository.saveBearerToken(tokenDraft)
-                            tokenDraft = ""
-                            tokenConfigured = true
-                            message = "Token cifrato e salvato sul dispositivo."
-                        }
-                    }) { Text("Salva token in modo sicuro") }
-                    LiquidGlassButton(onClick = {
-                        execute { circles = repository.fetchCircles() }
-                    }) { Text("Carica cerchie") }
-                    circles.forEach { circle ->
-                        LiquidGlassButton(
-                            onClick = {
-                                execute {
-                                    repository.selectCircle(circle.id)
-                                    selectedCircle = circle.id
-                                    members = repository.fetchMembersForSelectedCircle()
-                                    val previouslySelected = repository.selectedMemberIds()
-                                    selectedMemberIds = if (previouslySelected.isEmpty()) {
-                                        members.map { it.id }.toSet()
-                                    } else {
-                                        previouslySelected.intersect(members.map { it.id }.toSet())
-                                    }
-                                    repository.selectMembers(selectedMemberIds)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                if (selectedCircle == circle.id) "✓ ${circle.name}" else circle.name
-                            )
-                        }
+    val isRunning = LocationPollingService.isRunning
+    val statusText = if (isRunning) "Geofencing attivo · Cerchia Life360" else "Monitoraggio in pausa"
+    val statusColor = if (isRunning) Color(0xFF34C759) else Color.White.copy(alpha = 0.45f)
+
+    LiquidGlassLayerHost(
+        modifier = modifier.fillMaxSize(),
+        backgroundContent = {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = 116.dp,
+                    bottom = 112.dp,
+                    start = 18.dp,
+                    end = 18.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                item(key = "loc_header") {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "Luoghi",
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.9).sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Life360 · Geofencing locale in tempo reale",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Normal,
+                            letterSpacing = (-0.2).sp,
+                            color = Color.White.copy(alpha = 0.62f)
+                        )
                     }
                 }
-            }
-        }
-        if (selectedCircle != null) {
-            item {
-                LocationSectionHeading("MEMBRI DELLA CERCHIA")
-            }
-            item {
-                DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Persone da monitorare", style = MaterialTheme.typography.titleMedium)
-                        LiquidGlassButton(onClick = {
-                            execute { members = repository.fetchMembersForSelectedCircle() }
-                        }) { Text("Aggiorna elenco persone") }
-                        members.forEach { member ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Switch(
-                                    checked = member.id in selectedMemberIds,
-                                    onCheckedChange = { checked ->
-                                        val updated = if (checked) {
-                                            selectedMemberIds + member.id
-                                        } else {
-                                            selectedMemberIds - member.id
-                                        }
-                                        selectedMemberIds = updated
-                                        execute { repository.selectMembers(updated) }
-                                    }
-                                )
-                                Text(
-                                    member.name,
-                                    modifier = Modifier.weight(1f).padding(start = 8.dp),
-                                    color = LiquidGlassPalette.SecondaryText
-                                )
+
+                if (message != null || error != null) {
+                    item(key = "loc_feedback") {
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = LocationCardShape,
+                            tintColor = LocationCardTintColor,
+                            preset = LiquidGlassPreset.CardGlass,
+                            contentAlignment = Alignment.TopStart
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                message?.let {
+                                    Text(text = it, fontSize = 13.5.sp, color = Color(0xFF86EFAC), fontWeight = FontWeight.Medium)
+                                }
+                                error?.let {
+                                    Text(text = it, fontSize = 13.5.sp, color = Color(0xFFFF453A), fontWeight = FontWeight.Medium)
+                                }
                             }
                         }
                     }
                 }
-            }
-        }
-        item {
-            LocationSectionHeading("LUOGHI SALVATI")
-        }
-        item {
-            DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        if (editingPlaceId == null) "Aggiungi luogo" else "Modifica luogo",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    OutlinedTextField(placeName, { placeName = it }, Modifier.fillMaxWidth(), label = { Text("Nome") })
-                    OutlinedTextField(latitude, { latitude = it }, Modifier.fillMaxWidth(), label = { Text("Latitudine") })
-                    OutlinedTextField(longitude, { longitude = it }, Modifier.fillMaxWidth(), label = { Text("Longitudine") })
-                    OutlinedTextField(radius, { radius = it }, Modifier.fillMaxWidth(), label = { Text("Raggio (metri)") })
-                    LiquidGlassButton(onClick = {
-                        execute {
-                            val parsedLatitude = latitude.toDoubleOrNull()
-                                ?: throw IllegalArgumentException("Latitudine non valida")
-                            val parsedLongitude = longitude.toDoubleOrNull()
-                                ?: throw IllegalArgumentException("Longitudine non valida")
-                            val parsedRadius = radius.toDoubleOrNull()
-                                ?: throw IllegalArgumentException("Raggio non valido")
-                            val place = TrackedPlace(
-                                id = editingPlaceId ?: UUID.randomUUID().toString(),
-                                name = placeName.trim(),
-                                latitude = parsedLatitude,
-                                longitude = parsedLongitude,
-                                radiusMeters = parsedRadius
-                            )
-                            repository.savePlace(place)
-                            places = repository.places()
-                            placeName = ""
-                            latitude = ""
-                            longitude = ""
-                            radius = "150"
-                            editingPlaceId = null
-                            message = "Luogo salvato."
-                        }
-                    }) { Text(if (editingPlaceId == null) "Aggiungi luogo" else "Salva modifiche") }
-                    places.forEach { place ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                "${place.name} · ${place.radiusMeters.roundToInt()} m",
-                                modifier = Modifier.weight(1f)
-                            )
-                            LiquidGlassButton(onClick = {
-                                placeName = place.name
-                                latitude = place.latitude.toString()
-                                longitude = place.longitude.toString()
-                                radius = place.radiusMeters.toString()
-                                editingPlaceId = place.id
-                            }) { Text("Modifica") }
-                            LiquidGlassButton(onClick = {
-                                execute {
-                                    repository.deletePlace(place.id)
-                                    places = repository.places()
-                                }
-                            }) { Text("Elimina") }
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            LocationSectionHeading("AGGIORNAMENTO E SERVIZIO")
-        }
-        item {
-            DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Aggiornamento", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = interval,
-                        onValueChange = { interval = it.filter(Char::isDigit).take(2) },
-                        label = { Text("Intervallo (2–60 minuti)") }
-                    )
-                    LiquidGlassButton(onClick = {
-                        execute {
-                            repository.setPollIntervalMinutes(
-                                interval.toIntOrNull()
-                                    ?: throw IllegalArgumentException("Intervallo non valido")
-                            )
-                            message = "Intervallo salvato."
-                        }
-                    }) { Text("Salva intervallo") }
-                    LiquidGlassButton(onClick = {
-                        execute {
-                            val refreshed = repository.refresh()
-                            snapshot = refreshed
-                            val notifier = LocationIslandNotifier(context)
-                            val currentPlaces = repository.places()
-                            places = currentPlaces
-                            notifier.publishSnapshot(refreshed, currentPlaces)
-                            refreshed.transitions.forEach { notifier.publishTransition(refreshed, currentPlaces, it) }
-                        }
-                    }) {
-                        Text("Aggiorna ora")
-                    }
-                    LiquidGlassButton(onClick = {
-                        execute {
-                            LocationPollingService.start(context)
-                            message = "Monitoraggio avviato; il servizio resta visibile nelle notifiche."
-                        }
-                    }) { Text("Avvia monitoraggio in background") }
-                    LiquidGlassButton(onClick = {
-                        LocationPollingService.stop(context)
-                        message = "Monitoraggio arrestato."
-                    }) { Text("Arresta monitoraggio") }
-                    LiquidGlassButton(onClick = { LocationIslandNotifier(context).publishTestAlert() }) {
-                        Text("Test HyperIsland: simula arrivo")
-                    }
-                }
-            }
-        }
-        message?.let { text -> item { Text(text, color = MaterialTheme.colorScheme.primary) } }
-        error?.let { text -> item { Text(text, color = MaterialTheme.colorScheme.error) } }
-        snapshot?.let { current ->
-            item {
-                LocationSectionHeading("STATO ATTUALE")
-            }
-            item {
-                Text(
-                    "Ultimo aggiornamento: ${DateFormat.getDateTimeInstance().format(Date(current.updatedAtMs))}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = LiquidGlassPalette.SecondaryText
-                )
-            }
-            items(current.members, key = { it.id }) { member ->
-                MemberCard(member, places)
-            }
-            if (current.transitions.isNotEmpty()) {
-                item { Text("Transizioni: ${current.transitions.size}") }
-            }
-        }
-    }
-}
 
-@Composable
-private fun LocationSectionHeading(label: String) {
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall.copy(
-            letterSpacing = 1.2.sp,
-            fontWeight = FontWeight.SemiBold
-        ),
-        color = Color.White.copy(alpha = 0.52f),
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                if (configLoaded && !tokenConfigured && !showSetupFields) {
+                    item(key = "loc_welcome_onboarding") {
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = LocationCardShape,
+                            tintColor = LocationCardTintColor,
+                            preset = LiquidGlassPreset.CardGlass,
+                            contentAlignment = Alignment.TopStart
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(Color(0xFF5E5CE6), Color(0xFF38BDF8))
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("⌖", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Connetti Life360",
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = "Configurazione guidata opzionale",
+                                            fontSize = 12.5.sp,
+                                            color = Color(0xFF93C5FD)
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = "Collega la tua cerchia Life360 per mostrare arrivi e partenze sulla HyperIsland e attivare la modalità discreta fuori casa.",
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 19.sp,
+                                    color = Color.White.copy(alpha = 0.74f)
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    LocationActionButton(
+                                        modifier = Modifier.weight(1f),
+                                        accentColor = Color(0xFF38BDF8),
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            showSetupFields = true
+                                        }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Configura Life360",
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+
+                                    LocationActionButton(
+                                        modifier = Modifier.weight(1f),
+                                        accentColor = Color(0xFFFF453A),
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onDisableModule?.invoke()
+                                        }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Disattiva modulo",
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFFFCA5A5)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (tokenConfigured || showSetupFields) {
+                // Autenticazione Life360
+                item(key = "loc_auth") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "AUTORIZZAZIONE LIFE360",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.6.sp,
+                            color = Color.White.copy(alpha = 0.56f),
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = LocationCardShape,
+                            tintColor = LocationCardTintColor,
+                            preset = LiquidGlassPreset.CardGlass,
+                            contentAlignment = Alignment.TopStart
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(text = "Bearer Token", fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    Text(
+                                        text = if (tokenConfigured) "Salvato ✓" else "Non configurato",
+                                        fontSize = 13.5.sp,
+                                        color = if (tokenConfigured) Color(0xFF86EFAC) else Color(0xFFFCD34D)
+                                    )
+                                }
+
+                                IOSStyledTextField(
+                                    value = tokenDraft,
+                                    onValueChange = { tokenDraft = it },
+                                    placeholder = "Incolla Bearer Token Life360...",
+                                    isPassword = true
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    LocationActionButton(
+                                        modifier = Modifier.weight(1f),
+                                        accentColor = Color(0xFF38BDF8),
+                                        onClick = {
+                                            if (tokenDraft.isNotBlank()) {
+                                                execute {
+                                                    repository.saveBearerToken(tokenDraft)
+                                                    tokenDraft = ""
+                                                    tokenConfigured = true
+                                                    message = "Token cifrato e salvato sul dispositivo."
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(text = "Salva token", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                        }
+                                    }
+
+                                    LocationActionButton(
+                                        modifier = Modifier.weight(1f),
+                                        accentColor = Color(0xFF64748B),
+                                        onClick = {
+                                            execute { circles = repository.fetchCircles() }
+                                        }
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(text = "Carica cerchie", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                        }
+                                    }
+                                }
+
+                                if (circles.isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(text = "CERCHIE DISPONIBILI", fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp, color = Color.White.copy(alpha = 0.48f))
+                                    circles.forEachIndexed { idx, circle ->
+                                        if (idx > 0) LocationInsetDivider(startPadding = 0.dp)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    execute {
+                                                        repository.selectCircle(circle.id)
+                                                        selectedCircle = circle.id
+                                                        members = repository.fetchMembersForSelectedCircle()
+                                                        val previouslySelected = repository.selectedMemberIds()
+                                                        selectedMemberIds = if (previouslySelected.isEmpty()) {
+                                                            members.map { it.id }.toSet()
+                                                        } else {
+                                                            previouslySelected.intersect(members.map { it.id }.toSet())
+                                                        }
+                                                        repository.selectMembers(selectedMemberIds)
+                                                    }
+                                                }
+                                                .padding(vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(text = circle.name, fontSize = 14.5.sp, color = Color.White)
+                                            if (selectedCircle == circle.id) {
+                                                Text(text = "Selezionata ✓", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF60A5FA))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Membri della cerchia
+                if (selectedCircle != null) {
+                    item(key = "loc_members") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(text = "MEMBRI DELLA CERCHIA", fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp, color = Color.White.copy(alpha = 0.56f))
+                                LocationActionButton(
+                                    accentColor = Color(0xFF60A5FA),
+                                    onClick = { execute { members = repository.fetchMembersForSelectedCircle() } }
+                                ) {
+                                    Text(
+                                        text = "Aggiorna",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF60A5FA),
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            LiquidGlassSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(24.dp),
+                                tintColor = LocationCardTintColor,
+                                preset = LiquidGlassPreset.CardGlass,
+                                contentAlignment = Alignment.TopStart
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    if (members.isEmpty()) {
+                                        Box(modifier = Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
+                                            Text(text = "Nessun membro caricato. Tocca Aggiorna.", fontSize = 13.5.sp, color = Color.White.copy(alpha = 0.52f))
+                                        }
+                                    } else {
+                                        members.forEachIndexed { idx, member ->
+                                            if (idx > 0) LocationInsetDivider()
+                                            val isSelected = member.id in selectedMemberIds
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        val updated = if (isSelected) selectedMemberIds - member.id else selectedMemberIds + member.id
+                                                        selectedMemberIds = updated
+                                                        execute { repository.selectMembers(updated) }
+                                                    }
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(text = member.name, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Color.White, modifier = Modifier.weight(1f))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(24.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (isSelected) Color(0xFF34C759).copy(alpha = 0.18f)
+                                                            else Color.White.copy(alpha = 0.05f)
+                                                        )
+                                                        .border(
+                                                            BorderStroke(
+                                                                0.75.dp,
+                                                                Brush.verticalGradient(
+                                                                    listOf(
+                                                                        Color.White.copy(alpha = 0.34f),
+                                                                        Color.White.copy(alpha = 0.08f)
+                                                                    )
+                                                                )
+                                                            ),
+                                                            CircleShape
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (isSelected) {
+                                                        Text(
+                                                            text = "✓",
+                                                            fontSize = 13.sp,
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Luoghi & Geofence
+                item(key = "loc_places") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "LUOGHI & GEOFENCE",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.6.sp,
+                            color = Color.White.copy(alpha = 0.56f),
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = LocationCardShape,
+                            tintColor = LocationCardTintColor,
+                            preset = LiquidGlassPreset.CardGlass,
+                            contentAlignment = Alignment.TopStart
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (editingPlaceId != null) "Modifica luogo" else "Geofence salvati (${places.size})",
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                    LocationActionButton(
+                                        accentColor = Color(0xFF38BDF8),
+                                        onClick = {
+                                            if (showManualPlaceForm && editingPlaceId != null) {
+                                                editingPlaceId = null
+                                            }
+                                            showManualPlaceForm = !showManualPlaceForm
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (showManualPlaceForm) "Chiudi" else "+ Nuovo luogo",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+
+                                if (showManualPlaceForm || editingPlaceId != null) {
+                                    IOSStyledTextField(placeName, { placeName = it }, "Nome (es. Casa, Lavoro)")
+                                    IOSStyledTextField(latitude, { latitude = it }, "Latitudine (es. 41.9028)")
+                                    IOSStyledTextField(longitude, { longitude = it }, "Longitudine (es. 12.4964)")
+                                    IOSStyledTextField(radius, { radius = it }, "Raggio in metri (es. 150)")
+
+                                    LocationActionButton(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        accentColor = Color(0xFF38BDF8),
+                                        onClick = {
+                                            execute {
+                                                val parsedLatitude = latitude.toDoubleOrNull() ?: throw IllegalArgumentException("Latitudine non valida")
+                                                val parsedLongitude = longitude.toDoubleOrNull() ?: throw IllegalArgumentException("Longitudine non valida")
+                                                val parsedRadius = radius.toDoubleOrNull() ?: throw IllegalArgumentException("Raggio non valido")
+                                                val place = TrackedPlace(
+                                                    id = editingPlaceId ?: UUID.randomUUID().toString(),
+                                                    name = placeName.trim(),
+                                                    latitude = parsedLatitude,
+                                                    longitude = parsedLongitude,
+                                                    radiusMeters = parsedRadius
+                                                )
+                                                repository.savePlace(place)
+                                                places = repository.places()
+                                                placeName = ""
+                                                latitude = ""
+                                                longitude = ""
+                                                radius = "150"
+                                                editingPlaceId = null
+                                                showManualPlaceForm = false
+                                                message = "Luogo salvato correttamente."
+                                            }
+                                        }
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                                            Text(text = if (editingPlaceId == null) "Aggiungi luogo" else "Salva modifiche", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                        }
+                                    }
+                                } else if (places.isEmpty()) {
+                                    Text(
+                                        text = "Nessun luogo impostato. Tocca \"+ Nuovo luogo\" per configurare un geofence (es. Casa).",
+                                        fontSize = 12.5.sp,
+                                        color = Color.White.copy(alpha = 0.56f)
+                                    )
+                                }
+
+                                if (places.isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(text = "LUOGHI REGISTRATI", fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp, color = Color.White.copy(alpha = 0.48f))
+                                    places.forEachIndexed { idx, place ->
+                                        if (idx > 0) LocationInsetDivider(startPadding = 0.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(text = place.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                                                Text(text = "Raggio: ${place.radiusMeters.roundToInt()} m", fontSize = 12.sp, color = Color.White.copy(alpha = 0.52f))
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                LocationActionButton(
+                                                    accentColor = Color(0xFF60A5FA),
+                                                    onClick = {
+                                                        placeName = place.name
+                                                        latitude = place.latitude.toString()
+                                                        longitude = place.longitude.toString()
+                                                        radius = place.radiusMeters.toString()
+                                                        editingPlaceId = place.id
+                                                        showManualPlaceForm = true
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = "Modifica",
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = Color(0xFF60A5FA),
+                                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                                LocationActionButton(
+                                                    accentColor = Color(0xFFFF453A),
+                                                    onClick = {
+                                                        execute {
+                                                            repository.deletePlace(place.id)
+                                                            places = repository.places()
+                                                        }
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        text = "Elimina",
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = Color(0xFFFF453A),
+                                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Controlli Background
+                item(key = "loc_background") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "AGGIORNAMENTO & BACKGROUND",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.6.sp,
+                            color = Color.White.copy(alpha = 0.56f),
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = LocationCardShape,
+                            tintColor = LocationCardTintColor,
+                            preset = LiquidGlassPreset.CardGlass,
+                            contentAlignment = Alignment.TopStart
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(text = "Intervallo polling (2–60 min)", fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = Color.White)
+
+                                IOSStyledTextField(
+                                    value = interval,
+                                    onValueChange = { interval = it.filter(Char::isDigit).take(2) },
+                                    placeholder = "Minuti"
+                                )
+
+                                LocationActionButton(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    accentColor = Color(0xFF64748B),
+                                    onClick = {
+                                        execute {
+                                            repository.setPollIntervalMinutes(interval.toIntOrNull() ?: throw IllegalArgumentException("Intervallo non valido"))
+                                            message = "Intervallo salvato."
+                                        }
+                                    }
+                                ) {
+                                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                        Text(text = "Salva intervallo", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    }
+                                }
+
+                                Spacer(Modifier.height(4.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    LocationActionButton(
+                                        modifier = Modifier.weight(1f),
+                                        accentColor = Color(0xFF38BDF8),
+                                        onClick = {
+                                            if (!tokenConfigured) {
+                                                error = "Inserisci prima il Bearer Token Life360."
+                                                message = null
+                                            } else if (selectedCircle == null) {
+                                                error = "Seleziona prima una cerchia Life360."
+                                                message = null
+                                            } else {
+                                                LocationPollingService.start(context)
+                                                error = null
+                                                message = "Monitoraggio avviato in background."
+                                            }
+                                        }
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                            Text(text = "Avvia servizio", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                        }
+                                    }
+
+                                    LocationActionButton(
+                                        modifier = Modifier.weight(1f),
+                                        accentColor = Color(0xFFFF453A),
+                                        onClick = {
+                                            LocationPollingService.stop(context)
+                                            message = "Monitoraggio arrestato."
+                                        }
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                            Text(text = "Arresta", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                snapshot?.let { current ->
+                    item(key = "loc_status_header") {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(text = "STATO ATTUALE", fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp, color = Color.White.copy(alpha = 0.56f), modifier = Modifier.padding(start = 16.dp))
+                        }
+                    }
+                    items(current.members, key = { it.id }) { member ->
+                        MemberGlassCard(member = member, places = places)
+                    }
+                }
+                }
+            }
+        },
+        overlayContent = {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                LiquidGlassSurface(
+                    modifier = Modifier.height(36.dp),
+                    shape = CircleShape,
+                    tintColor = LocationOverlayPillTint,
+                    preset = LiquidGlassPreset.FloatingGlass
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor))
+                        Text(
+                            text = statusText,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.92f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                LiquidGlassSurface(
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    tintColor = LocationOverlayPillTint,
+                    preset = LiquidGlassPreset.FloatingGlass,
+                    pressedScale = 0.90f,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenSettings()
+                    }
+                ) {
+                    LocationGearGlyph()
+                }
+            }
+        }
     )
 }
 
 @Composable
-private fun MemberCard(member: CircleMember, places: List<TrackedPlace>) {
+private fun LocationInsetDivider(startPadding: Dp = 0.dp) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = startPadding)
+            .height(0.5.dp)
+            .background(Color.White.copy(alpha = 0.12f))
+    )
+}
+
+@Composable
+private fun IOSStyledTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    isPassword: Boolean = false
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(LocationFieldShape)
+            .background(Color(0xFF04070D).copy(alpha = 0.42f))
+            .border(LocationFieldBorder, LocationFieldShape)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                text = placeholder,
+                fontSize = 13.5.sp,
+                color = Color.White.copy(alpha = 0.38f),
+                modifier = Modifier.align(Alignment.CenterStart)
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            cursorBrush = SolidColor(Color(0xFF60A5FA)),
+            visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+            textStyle = TextStyle(
+                color = Color.White,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Normal
+            ),
+            modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart)
+        )
+    }
+}
+
+@Composable
+private fun LocationActionButton(
+    modifier: Modifier = Modifier,
+    accentColor: Color,
+    onClick: () -> Unit,
+    content: @Composable BoxScope.() -> Unit
+) {
+    LiquidGlassSurface(
+        modifier = modifier,
+        shape = CircleShape,
+        tintColor = accentColor.copy(alpha = 0.14f),
+        accentTintColor = accentColor,
+        preset = LiquidGlassPreset.FloatingGlass,
+        onClick = onClick,
+        content = content
+    )
+}
+
+@Composable
+private fun MemberGlassCard(member: CircleMember, places: List<TrackedPlace>) {
     val lat = member.latitude
     val lon = member.longitude
-    val placeStatus = if (lat == null || lon == null) {
-        "Posizione non disponibile"
-    } else {
-        val nearest = places.map { place ->
-            place to Haversine.distanceMeters(lat, lon, place.latitude, place.longitude)
-        }.minByOrNull { it.second }
-        when {
-            nearest == null -> "Posizione ${"%.5f".format(lat)}, ${"%.5f".format(lon)}"
-            nearest.second <= nearest.first.radiusMeters -> "A ${nearest.first.name}"
-            else -> "${nearest.second.roundToInt()} m da ${nearest.first.name}"
+    val placeStatus = remember(lat, lon, places) {
+        if (lat == null || lon == null) {
+            "Posizione non disponibile"
+        } else {
+            val nearest = places.map { place ->
+                place to Haversine.distanceMeters(lat, lon, place.latitude, place.longitude)
+            }.minByOrNull { it.second }
+            when {
+                nearest == null -> "Posizione"
+                nearest.second <= nearest.first.radiusMeters -> "A ${nearest.first.name}"
+                else -> "${nearest.second.roundToInt()} m da ${nearest.first.name}"
+            }
         }
     }
-    val lastSeen = member.lastUpdatedMs?.let {
-        DateFormat.getDateTimeInstance().format(Date(it))
-    } ?: "Orario non disponibile"
-    DynamicGlassCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(member.name, style = MaterialTheme.typography.titleMedium)
-            Text(placeStatus, color = LiquidGlassPalette.SecondaryText)
-            Text("Batteria: ${member.batteryPercent?.let { "$it%" } ?: "n/d"}", color = LiquidGlassPalette.SecondaryText)
-            Text("Ricarica: ${member.charging?.let { if (it) "sì" else "no" } ?: "n/d"}", color = LiquidGlassPalette.SecondaryText)
-            Text("Movimento: ${member.moving?.let { if (it) "in movimento" else "fermo" } ?: "n/d"}", color = LiquidGlassPalette.SecondaryText)
-            Text("Ultimo aggiornamento: $lastSeen", color = LiquidGlassPalette.MutedText)
+
+    LiquidGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = LocationCardShape,
+        tintColor = LocationCardTintColor,
+        preset = LiquidGlassPreset.CardGlass,
+        contentAlignment = Alignment.TopStart
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(text = member.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(text = placeStatus, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF60A5FA))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(text = "Batteria: ${member.batteryPercent?.let { "$it%" } ?: "n/d"}", fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.65f))
+                Text(text = "Movimento: ${member.moving?.let { if (it) "in movimento" else "fermo" } ?: "n/d"}", fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.65f))
+            }
         }
     }
 }
 
+@Composable
+private fun LocationGearGlyph() {
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .drawWithCache {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val outerR = size.minDimension * 0.44f
+                val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                val spokes = Array(8) { i ->
+                    val angle = i * (PI / 4.0)
+                    Offset(cx + (outerR * 0.70f * cos(angle)).toFloat(), cy + (outerR * 0.70f * sin(angle)).toFloat()) to
+                        Offset(cx + (outerR * cos(angle)).toFloat(), cy + (outerR * sin(angle)).toFloat())
+                }
+                onDrawBehind {
+                    spokes.forEach { (start, end) ->
+                        drawLine(Color.White, start, end, stroke.width, StrokeCap.Round)
+                    }
+                    drawCircle(Color.White, radius = outerR * 0.66f, style = stroke)
+                }
+            }
+    )
+}
