@@ -407,29 +407,33 @@ fun Modifier.iosGlassSurfaceBorder(
     elevated: Boolean = false,
     pressed: Boolean = false,
     tintColor: Color = Color.Transparent
-): Modifier = this
-    .clip(shape)
-    .then(if (tintColor != Color.Transparent) Modifier.background(tintColor, shape) else Modifier)
-    .background(
-        Brush.verticalGradient(
-            0.0f to Color.White.copy(alpha = when {
-                pressed -> 0.20f
-                elevated -> 0.16f
-                else -> 0.09f
-            }),
-            0.45f to Color.White.copy(alpha = 0.03f),
-            1.0f to Color.White.copy(alpha = 0.07f)
+): Modifier {
+    val token = if (elevated) {
+        com.dynamiccore.core.ui.glass.LiquidGlassTokens.ClearGlass
+    } else {
+        com.dynamiccore.core.ui.glass.LiquidGlassTokens.RegularGlass
+    }
+    val resolvedTint = if (tintColor != Color.Transparent) tintColor else token.tintColor
+    val specularAlpha = if (pressed) {
+        (token.specularAlpha * 1.6f).coerceAtMost(0.92f)
+    } else {
+        token.specularAlpha
+    }
+    return this
+        .clip(shape)
+        .background(resolvedTint, shape)
+        .background(
+            com.dynamiccore.core.ui.glass.LiquidGlassTokens.surfaceSheenBrush(
+                specularAlpha = specularAlpha,
+                tintAlphaScale = if (pressed) 0.24f else 0.14f
+            )
         )
-    )
-    .border(
-        width = if (pressed) 1.3.dp else 1.0.dp,
-        brush = Brush.linearGradient(
-            0.0f to Color.White.copy(alpha = if (pressed) 0.90f else if (elevated) 0.68f else 0.45f),
-            0.5f to Color.White.copy(alpha = 0.12f),
-            1.0f to Color.White.copy(alpha = 0.28f)
-        ),
-        shape = shape
-    )
+        .border(
+            width = token.borderWidth,
+            brush = com.dynamiccore.core.ui.glass.LiquidGlassTokens.specularBorderBrush(specularAlpha),
+            shape = shape
+        )
+}
 
 fun Modifier.iosGlassFallbackSurface(
     active: Boolean,
@@ -438,10 +442,16 @@ fun Modifier.iosGlassFallbackSurface(
 ): Modifier = if (!active) {
     this
 } else {
+    val token = com.dynamiccore.core.ui.glass.LiquidGlassTokens.RegularGlass
     this
         .clip(shape)
-        .background(Color.White.copy(alpha = tintAlpha.coerceIn(0.08f, 0.22f)), shape)
-        .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
+        .background(token.tintColor, shape)
+        .background(com.dynamiccore.core.ui.glass.LiquidGlassTokens.surfaceSheenBrush(token))
+        .border(
+            token.borderWidth,
+            com.dynamiccore.core.ui.glass.LiquidGlassTokens.specularBorderBrush(token),
+            shape
+        )
 }
 
 @Composable
@@ -461,15 +471,7 @@ fun LiquidFootballBackdrop(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF060913),
-                        Color(0xFF070B16),
-                        Color(0xFF04060B)
-                    )
-                )
-            )
+            .background(com.dynamiccore.core.ui.glass.LiquidGlassTokens.AmbientBackgroundColor)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width

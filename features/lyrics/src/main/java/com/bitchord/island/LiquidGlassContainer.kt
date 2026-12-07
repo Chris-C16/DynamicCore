@@ -12,14 +12,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
+import com.dynamiccore.core.ui.glass.toToken
 
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun LiquidGlassContainer(
     modifier: Modifier = Modifier,
     cover: Bitmap?,
-    tintColor: Color,
-    shape: Shape = RoundedCornerShape(24.dp),
+    tintColor: Color = Color.Unspecified,
+    shape: Shape = LiquidGlassTokens.ClearGlass.defaultShape,
     cornerRadius: Dp = 24.dp,
     preset: LiquidGlassPreset = LiquidGlassPreset.FloatingGlass,
     onClick: (() -> Unit)? = null,
@@ -30,10 +32,9 @@ fun LiquidGlassContainer(
 ) {
     LiquidGlassSurface(
         modifier = modifier,
+        token = preset.toToken(),
         shape = shape,
-        tintColor = Color(0xFF111722).copy(alpha = 0.14f), // prima era 0.10f
-        accentTintColor = null,                            // prima era tintColor
-        preset = preset,
+        accentTintColor = null,
         onClick = onClick,
         onLongClick = onLongClick,
         pressedScale = pressedScale,

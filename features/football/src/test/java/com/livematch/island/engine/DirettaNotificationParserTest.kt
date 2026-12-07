@@ -904,4 +904,90 @@ class DirettaNotificationParserTest {
         assertTrue(report.updates.isEmpty())
         assertEquals(DirettaNotificationParser.IGNORE_REASON_ALREADY_FINISHED, report.ignoreReason)
     }
+
+    @Test
+    fun `parses Lazio - Atalanta 72' red card without ghost 0-0 match and preserves real score`() {
+        MatchStateRepository.resetForTests()
+        val lazioMatch = existingMatch(
+            home = "Lazio",
+            away = "Atalanta",
+            homeScore = 1,
+            awayScore = 1,
+            period = MatchPeriod.SECOND_HALF
+        )
+        val updates = DirettaNotificationParser.parseNotification(
+            title = "Lazio - Atalanta",
+            text = "72' Cartellino Rosso - Lazio",
+            existingMatches = listOf(lazioMatch)
+        )
+        assertEquals(1, updates.size)
+        val u = updates.first()
+        assertEquals("Lazio", u.homeTeam)
+        assertEquals("Atalanta", u.awayTeam)
+        assertEquals(MatchEventType.RED_CARD, u.eventType)
+        assertEquals(72, u.minute)
+        assertEquals(EventSide.HOME, u.eventSide)
+        assertEquals(1, u.homeScore)
+        assertEquals(1, u.awayScore)
+
+        MatchStateRepository.ingestParsedUpdate(u)
+        assertEquals(1, MatchStateRepository.getSnapshotMatches().size)
+        // Re-sending the same red card does not duplicate timeline events
+        val dupUpdates = DirettaNotificationParser.parseNotification(
+            title = "Lazio - Atalanta",
+            text = "72' Cartellino Rosso - Lazio",
+            existingMatches = MatchStateRepository.getSnapshotMatches()
+        )
+        dupUpdates.forEach { MatchStateRepository.ingestParsedUpdate(it) }
+        val redCards = MatchStateRepository.getSnapshotMatches().first().timeline.filter {
+            it.type == MatchEventType.RED_CARD && it.minuteDisplay == "72'" && it.side == EventSide.HOME
+        }
+        assertEquals(1, redCards.size)
+    }
+
+    @Test
+    fun `stacked InboxStyle Finale closes Lazio - Atalanta 2-2 without re-emitting historical red cards or ghost matches`() {
+        val tracked = existingMatch(
+            home = "Lazio",
+            away = "Atalanta",
+            homeScore = 2,
+            awayScore = 2,
+            period = MatchPeriod.SECOND_HALF
+        )
+        val report = DirettaNotificationParser.parseNotificationWithReport(
+            title = "Lazio - Atalanta 2 - 2",
+            textLines = listOf(
+                "Finale. 2 - 2",
+                "90' Cartellino Rosso - Atalanta",
+                "72' Cartellino Rosso - Lazio",
+                "⚽ Gol! [2] - 2"
+            ),
+            existingMatches = listOf(tracked)
+        )
+        assertTrue(report.updates.isNotEmpty())
+        assertTrue(report.updates.all { it.homeTeam == "Lazio" && it.awayTeam == "Atalanta" })
+        val primary = report.updates.first()
+        assertEquals(MatchEventType.FULLTIME, primary.eventType)
+        assertEquals(MatchPeriod.FULL_TIME, primary.period)
+        assertEquals(2, primary.homeScore)
+        assertEquals(2, primary.awayScore)
+        assertTrue(report.updates.none { it.eventType == MatchEventType.RED_CARD })
+    }
+
+    @Test
+    fun `parses Ath Bilbao - Real Madrid 30' red card on away side without creating invalid team name`() {
+        val updates = DirettaNotificationParser.parseNotification(
+            title = "Ath. Bilbao - Real Madrid",
+            text = "30' Cartellino Rosso - Real Madrid"
+        )
+        assertEquals(1, updates.size)
+        val u = updates.first()
+        assertEquals("Ath. Bilbao", u.homeTeam)
+        assertEquals("Real Madrid", u.awayTeam)
+        assertEquals(MatchEventType.RED_CARD, u.eventType)
+        assertEquals(30, u.minute)
+        assertEquals(EventSide.AWAY, u.eventSide)
+        assertFalse(NotificationSplitter.isValidTeamName("30' Cartellino Rosso"))
+        assertFalse(NotificationSplitter.isValidTeamName("72' Cartellino Rosso"))
+    }
 }

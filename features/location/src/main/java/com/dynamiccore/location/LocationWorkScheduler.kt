@@ -17,10 +17,11 @@ object LocationWorkScheduler {
     private const val WORK_NAME = "dynamiccore_life360_fallback"
 
     fun scheduleFallback(context: Context) {
-        val request = PeriodicWorkRequestBuilder<LocationPollWorker>(15, TimeUnit.MINUTES)
+        val request = PeriodicWorkRequestBuilder<LocationPollWorker>(30, TimeUnit.MINUTES)
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true)
                     .build()
             )
             .build()
@@ -44,6 +45,10 @@ class LocationPollWorker(
         return try {
             if (!DynamicCoreControlStore.isModuleEnabled(applicationContext, "location")) {
                 LocationWorkScheduler.cancelFallback(applicationContext)
+                return Result.success()
+            }
+            val pm = applicationContext.getSystemService(android.os.PowerManager::class.java)
+            if (pm != null && (!pm.isInteractive || pm.isPowerSaveMode)) {
                 return Result.success()
             }
             if (LocationPollingService.isRunning) return Result.success()

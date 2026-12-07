@@ -61,6 +61,11 @@ sealed interface ClassifiedLine {
  */
 object LineClassifier {
 
+    private val dedicatedRedCardRegex = Regex(
+        """^\s*(?:🟥\s*)?(\d+(?:\+\d+)?)['’′]\s*(?:Cartellino\s+Rosso|Espulsione|Red\s+Card)\s*[-–—:]\s*(.+?)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val lineupRegex = Regex(
         """\b(?:le\s+formazioni\s+sono\s+disponibili|formazioni|formazione(?:\s+(?:iniziale|ufficiale))?|sono\s+disponibili|in\s+panchina|non\s+convocat[oi]|probabili|starting\s+xi|line[\s-]?ups?|on\s+the\s+bench)\b""",
         RegexOption.IGNORE_CASE
@@ -130,6 +135,47 @@ object LineClassifier {
     ): ClassifiedLine {
         val line = rawLine.trim()
         if (line.isBlank()) return ClassifiedLine.EditorialLine(rawLine)
+
+        // 0. Dedicated Red Card event line interception BEFORE any team-split regex
+        val redCardMatch = dedicatedRedCardRegex.matchEntire(line)
+        if (redCardMatch != null) {
+            val minuteParts = redCardMatch.groupValues[1].split('+')
+            val rcMinute = minuteParts.getOrNull(0)?.toIntOrNull()?.takeIf { it in 1..130 }
+            val rcAdded = minuteParts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..30 } ?: 0
+            val capturedTarget = redCardMatch.groupValues[2].trim()
+            val resolvedSide = resolveRedCardSide(capturedTarget, homeTeam, awayTeam)
+            val detail = extractCleanDetail(
+                eventType = MatchEventType.RED_CARD,
+                side = resolvedSide,
+                homeTeam = homeTeam,
+                awayTeam = awayTeam,
+                rawSource = capturedTarget,
+                hasOwnGoal = false,
+                hasPenaltyTag = false
+            )
+            val rcPeriodHint = when {
+                rcMinute != null && rcMinute > 100 && rcAdded == 0 -> MatchPeriod.EXTRA_TIME
+                rcMinute != null && rcMinute >= 46 && rcAdded == 0 -> MatchPeriod.SECOND_HALF
+                rcMinute != null && rcMinute in 1..45 -> MatchPeriod.FIRST_HALF
+                else -> null
+            }
+            return ClassifiedLine.EventLine(
+                rawText = line,
+                eventType = MatchEventType.RED_CARD,
+                periodHint = rcPeriodHint,
+                minute = rcMinute,
+                addedMinute = rcAdded,
+                homeScore = null,
+                awayScore = null,
+                hasExplicitScore = false,
+                bracketSide = EventSide.NEUTRAL,
+                teamMentionSide = resolvedSide,
+                detail = detail,
+                hasGoalKeyword = false,
+                isOwnGoal = false,
+                isPenaltyTag = false
+            )
+        }
 
         val normalized = NotificationTextExtractor.normalizeForKeywordFilter(line)
 
@@ -520,6 +566,33 @@ object LineClassifier {
         val detailLower = detailToScan.lowercase(Locale.ROOT)
         val homeMatched = homeTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(detailLower) }
         val awayMatched = awayTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(detailLower) }
+        return when {
+            homeMatched && !awayMatched -> EventSide.HOME
+            awayMatched && !homeMatched -> EventSide.AWAY
+            else -> EventSide.NEUTRAL
+        }
+    }
+
+    private fun resolveRedCardSide(
+        capturedTarget: String,
+        homeTeam: String,
+        awayTeam: String
+    ): EventSide {
+        if (capturedTarget.isBlank() || homeTeam.isBlank() || awayTeam.isBlank()) return EventSide.NEUTRAL
+        val targetSlug = TeamAliasRegistry.canonicalMatchSlug(capturedTarget)
+        val homeSlug = TeamAliasRegistry.canonicalMatchSlug(homeTeam)
+        val awaySlug = TeamAliasRegistry.canonicalMatchSlug(awayTeam)
+        if (targetSlug.isNotBlank()) {
+            val slugHome = targetSlug == homeSlug
+            val slugAway = targetSlug == awaySlug
+            if (slugHome && !slugAway) return EventSide.HOME
+            if (slugAway && !slugHome) return EventSide.AWAY
+        }
+        val targetLower = capturedTarget.lowercase(Locale.ROOT)
+        val homeTokens = teamSearchTokens(homeTeam)
+        val awayTokens = teamSearchTokens(awayTeam)
+        val homeMatched = homeTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(targetLower) }
+        val awayMatched = awayTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(targetLower) }
         return when {
             homeMatched && !awayMatched -> EventSide.HOME
             awayMatched && !homeMatched -> EventSide.AWAY

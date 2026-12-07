@@ -56,10 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dynamiccore.core.ui.glass.LiquidGlassLayerHost
-import com.dynamiccore.core.ui.glass.LiquidGlassPalette
-import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -69,25 +67,16 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val LocationCardShape = RoundedCornerShape(24.dp)
-private val LocationFieldShape = RoundedCornerShape(14.dp)
-private val LocationCardTintColor = LiquidGlassPalette.Surface.copy(alpha = 0.08f)
-private val LocationOverlayPillTint = Color(0xFF0D111A).copy(alpha = 0.14f)
-private val LocationFieldBorder = BorderStroke(
-    0.65.dp,
-    Brush.verticalGradient(
-        listOf(
-            Color.White.copy(alpha = 0.08f),
-            Color.White.copy(alpha = 0.22f)
-        )
-    )
-)
+private val LocationCardShape = LiquidGlassTokens.RegularGlass.defaultShape
+private val LocationFieldShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.RegularGlass.cornerRadius, 14.dp)
 
 @Composable
 fun LocationScreen(
     modifier: Modifier = Modifier,
     onOpenSettings: () -> Unit = {},
-    onDisableModule: (() -> Unit)? = null
+    onDisableModule: (() -> Unit)? = null,
+    showTopBar: Boolean = true,
+    topContentPadding: Dp = 116.dp
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -141,19 +130,17 @@ fun LocationScreen(
     val statusText = if (isRunning) "Geofencing attivo · Cerchia Life360" else "Monitoraggio in pausa"
     val statusColor = if (isRunning) Color(0xFF34C759) else Color.White.copy(alpha = 0.45f)
 
-    LiquidGlassLayerHost(
-        modifier = modifier.fillMaxSize(),
-        backgroundContent = {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    top = 116.dp,
-                    bottom = 112.dp,
-                    start = 18.dp,
-                    end = 18.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = topContentPadding,
+                bottom = 112.dp,
+                start = 18.dp,
+                end = 18.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
                 item(key = "loc_header") {
                     Column(
                         modifier = Modifier.padding(horizontal = 4.dp),
@@ -180,9 +167,8 @@ fun LocationScreen(
                     item(key = "loc_feedback") {
                         LiquidGlassSurface(
                             modifier = Modifier.fillMaxWidth(),
+                            token = LiquidGlassTokens.RegularGlass,
                             shape = LocationCardShape,
-                            tintColor = LocationCardTintColor,
-                            preset = LiquidGlassPreset.CardGlass,
                             contentAlignment = Alignment.TopStart
                         ) {
                             Column(
@@ -206,9 +192,8 @@ fun LocationScreen(
                     item(key = "loc_welcome_onboarding") {
                         LiquidGlassSurface(
                             modifier = Modifier.fillMaxWidth(),
+                            token = LiquidGlassTokens.RegularGlass,
                             shape = LocationCardShape,
-                            tintColor = LocationCardTintColor,
-                            preset = LiquidGlassPreset.CardGlass,
                             contentAlignment = Alignment.TopStart
                         ) {
                             Column(
@@ -224,7 +209,7 @@ fun LocationScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
-                                            .clip(RoundedCornerShape(13.dp))
+                                            .clip(LocationFieldShape)
                                             .background(
                                                 Brush.linearGradient(
                                                     listOf(Color(0xFF5E5CE6), Color(0xFF38BDF8))
@@ -325,9 +310,8 @@ fun LocationScreen(
 
                         LiquidGlassSurface(
                             modifier = Modifier.fillMaxWidth(),
+                            token = LiquidGlassTokens.RegularGlass,
                             shape = LocationCardShape,
-                            tintColor = LocationCardTintColor,
-                            preset = LiquidGlassPreset.CardGlass,
                             contentAlignment = Alignment.TopStart
                         ) {
                             Column(
@@ -463,9 +447,8 @@ fun LocationScreen(
 
                             LiquidGlassSurface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(24.dp),
-                                tintColor = LocationCardTintColor,
-                                preset = LiquidGlassPreset.CardGlass,
+                                token = LiquidGlassTokens.RegularGlass,
+                                shape = LocationCardShape,
                                 contentAlignment = Alignment.TopStart
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -500,15 +483,8 @@ fun LocationScreen(
                                                             else Color.White.copy(alpha = 0.05f)
                                                         )
                                                         .border(
-                                                            BorderStroke(
-                                                                0.75.dp,
-                                                                Brush.verticalGradient(
-                                                                    listOf(
-                                                                        Color.White.copy(alpha = 0.34f),
-                                                                        Color.White.copy(alpha = 0.08f)
-                                                                    )
-                                                                )
-                                                            ),
+                                                            LiquidGlassTokens.ClearGlass.borderWidth * 0.75f,
+                                                            LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass.specularAlpha * 0.8f),
                                                             CircleShape
                                                         ),
                                                     contentAlignment = Alignment.Center
@@ -545,9 +521,8 @@ fun LocationScreen(
 
                         LiquidGlassSurface(
                             modifier = Modifier.fillMaxWidth(),
+                            token = LiquidGlassTokens.RegularGlass,
                             shape = LocationCardShape,
-                            tintColor = LocationCardTintColor,
-                            preset = LiquidGlassPreset.CardGlass,
                             contentAlignment = Alignment.TopStart
                         ) {
                             Column(
@@ -703,9 +678,8 @@ fun LocationScreen(
 
                         LiquidGlassSurface(
                             modifier = Modifier.fillMaxWidth(),
+                            token = LiquidGlassTokens.RegularGlass,
                             shape = LocationCardShape,
-                            tintColor = LocationCardTintColor,
-                            preset = LiquidGlassPreset.CardGlass,
                             contentAlignment = Alignment.TopStart
                         ) {
                             Column(
@@ -792,9 +766,9 @@ fun LocationScreen(
                     }
                 }
                 }
-            }
-        },
-        overlayContent = {
+        }
+
+        if (showTopBar) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -806,9 +780,8 @@ fun LocationScreen(
             ) {
                 LiquidGlassSurface(
                     modifier = Modifier.height(36.dp),
-                    shape = CircleShape,
-                    tintColor = LocationOverlayPillTint,
-                    preset = LiquidGlassPreset.FloatingGlass
+                    token = LiquidGlassTokens.ClearGlass,
+                    shape = CircleShape
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp),
@@ -829,9 +802,8 @@ fun LocationScreen(
 
                 LiquidGlassSurface(
                     modifier = Modifier.size(40.dp),
+                    token = LiquidGlassTokens.ClearGlass,
                     shape = CircleShape,
-                    tintColor = LocationOverlayPillTint,
-                    preset = LiquidGlassPreset.FloatingGlass,
                     pressedScale = 0.90f,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -842,7 +814,7 @@ fun LocationScreen(
                 }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -867,8 +839,12 @@ private fun IOSStyledTextField(
         modifier = Modifier
             .fillMaxWidth()
             .clip(LocationFieldShape)
-            .background(Color(0xFF04070D).copy(alpha = 0.42f))
-            .border(LocationFieldBorder, LocationFieldShape)
+            .background(LiquidGlassTokens.InnerFieldTintColor)
+            .border(
+                LiquidGlassTokens.RegularGlass.borderWidth * 0.7f,
+                LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.75f),
+                LocationFieldShape
+            )
             .heightIn(min = 52.dp)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
@@ -905,10 +881,10 @@ private fun LocationActionButton(
 ) {
     LiquidGlassSurface(
         modifier = modifier,
+        token = LiquidGlassTokens.ClearGlass,
         shape = CircleShape,
         tintColor = accentColor.copy(alpha = 0.14f),
         accentTintColor = accentColor,
-        preset = LiquidGlassPreset.FloatingGlass,
         onClick = onClick,
         content = content
     )
@@ -935,9 +911,8 @@ private fun MemberGlassCard(member: CircleMember, places: List<TrackedPlace>) {
 
     LiquidGlassSurface(
         modifier = Modifier.fillMaxWidth(),
+        token = LiquidGlassTokens.RegularGlass,
         shape = LocationCardShape,
-        tintColor = LocationCardTintColor,
-        preset = LiquidGlassPreset.CardGlass,
         contentAlignment = Alignment.TopStart
     ) {
         Column(

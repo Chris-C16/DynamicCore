@@ -83,6 +83,15 @@ object MatchIngestionEngine {
 
         val homeTeam = titleTeams.homeTeam
         val awayTeam = titleTeams.awayTeam
+        if (!NotificationSplitter.isValidTeamName(homeTeam) || !NotificationSplitter.isValidTeamName(awayTeam)) {
+            val outcomes = packet.lines.mapIndexed { idx, line ->
+                "L${idx + 1} [Scartata (Nome squadra non valido)]: $line"
+            }
+            return PacketIngestionDecision.Ignored(
+                ignoreReason = DirettaNotificationParser.IGNORE_REASON_PREMATCH_OR_RATING,
+                lineOutcomes = outcomes
+            )
+        }
         val prevMatch = findMatchingExisting(homeTeam, awayTeam, existingMatches)
 
         val metaText = listOf(packet.title, packet.subText).filter { it.isNotBlank() }.joinToString(" • ")
@@ -183,10 +192,12 @@ object MatchIngestionEngine {
                     isTimelineOnly = false
                 )
             )
-            // Keep historical goals/cards from below Finale. strictly as timeline-only enrichment (never trigger GOAL)
+            // Keep historical goals from below Finale. strictly as timeline-only enrichment (never re-emit cards or trigger alerts)
             for (item in validLiveOrPhaseItems) {
                 if (item === fullTimePhase) continue
-                if (item is ClassifiedLine.EventLine && item.eventType != MatchEventType.SCORE_UPDATE) {
+                if (item is ClassifiedLine.EventLine &&
+                    (item.eventType == MatchEventType.GOAL || item.eventType == MatchEventType.PENALTY_SCORED)
+                ) {
                     updates.add(
                         buildHistoricalTimelineUpdate(
                             eventLine = item,

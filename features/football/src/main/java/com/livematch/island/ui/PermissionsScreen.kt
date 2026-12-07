@@ -108,8 +108,9 @@ fun PermissionsScreen(
         ) {
             LiquidGlassSurface(
                 modifier = Modifier.size(72.dp),
-                shape = RoundedCornerShape(24.dp),
-                tintColor = LiquidGlassPalette.Accent.copy(alpha = 0.1f)
+                token = com.dynamiccore.core.ui.glass.LiquidGlassTokens.RegularGlass,
+                shape = com.dynamiccore.core.ui.glass.LiquidGlassTokens.RegularGlass.defaultShape,
+                accentTintColor = LiquidGlassPalette.Accent
             ) {
                 LiveMatchGlassEmblem(modifier = Modifier.size(48.dp))
             }
@@ -230,7 +231,8 @@ private fun PermissionStepCard(
 ) {
     LiquidGlassSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        token = com.dynamiccore.core.ui.glass.LiquidGlassTokens.RegularGlass,
+        shape = com.dynamiccore.core.ui.glass.LiquidGlassTokens.RegularGlass.defaultShape,
         onClick = onClick,
         pressedScale = 0.98f
     ) {

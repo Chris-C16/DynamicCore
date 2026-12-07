@@ -22,8 +22,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dynamiccore.core.R
 import com.dynamiccore.core.ui.glass.LiquidGlassPalette
-import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 
 @Composable
 fun DynamicCoreHeader(
@@ -68,8 +68,8 @@ fun DynamicCoreHeader(
 
             LiquidGlassSurface(
                 modifier = Modifier.size(44.dp),
+                token = LiquidGlassTokens.ClearGlass,
                 shape = CircleShape,
-                preset = LiquidGlassPreset.FloatingGlass,
                 onClick = onOpenSettings,
                 role = androidx.compose.ui.semantics.Role.Button
             ) {

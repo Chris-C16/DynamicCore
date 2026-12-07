@@ -199,6 +199,16 @@ object EventMerger {
             val exMin = parseMinuteSort(ex.minuteDisplay)
             val exSig = parseNameSignature(ex.description)
 
+            // Same explicit minute + same explicit side for cards -> deduplicate by (eventType, minute, side)
+            if ((inc.type == MatchEventType.RED_CARD ||
+                    inc.type == MatchEventType.YELLOW_CARD ||
+                    inc.type == MatchEventType.DOUBLE_YELLOW) &&
+                incMin != null && exMin != null && incMin == exMin &&
+                ex.side != EventSide.NEUTRAL && ex.side == inc.side
+            ) {
+                return@indexOfFirst true
+            }
+
             // Same explicit minute when at least one is nameless/generic -> merge cleanly
             if (incMin != null && exMin != null && incMin == exMin && (incSig.isGeneric || exSig.isGeneric)) {
                 return@indexOfFirst true

@@ -87,6 +87,11 @@ object WaterReminderScheduler {
     private fun enqueue(context: Context, delayMs: Long, policy: ExistingWorkPolicy) {
         val request = OneTimeWorkRequestBuilder<WaterReminderWorker>()
             .setInitialDelay(delayMs.coerceAtLeast(1_000L), TimeUnit.MILLISECONDS)
+            .setConstraints(
+                androidx.work.Constraints.Builder()
+                    .setRequiresBatteryNotLow(true)
+                    .build()
+            )
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(UNIQUE_WORK_NAME, policy, request)
     }

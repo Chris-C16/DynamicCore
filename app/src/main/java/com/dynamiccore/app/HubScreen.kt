@@ -9,17 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,10 +53,9 @@ import com.bitchord.island.LyricsPlaybackStore
 import com.dynamiccore.core.DynamicCoreControlStore
 import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.HyperIslandNotificationRouter
-import com.dynamiccore.core.ui.glass.LiquidGlassLayerHost
 import com.dynamiccore.core.ui.glass.LiquidGlassPalette
-import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 import com.dynamiccore.core.ui.glass.liquidPressEffect
 import com.dynamiccore.location.Life360Repository
 import com.dynamiccore.location.LocationPollingService
@@ -76,10 +70,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val HubCardShape = RoundedCornerShape(24.dp)
-private val HubBadgeShape = RoundedCornerShape(11.dp)
-private val HubCardTintColor = LiquidGlassPalette.Surface.copy(alpha = 0.08f)
-private val HubOverlayPillTint = Color(0xFF0D111A).copy(alpha = 0.14f)
+private val HubCardShape = LiquidGlassTokens.RegularGlass.defaultShape
+private val HubBadgeShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.RegularGlass.cornerRadius, 14.dp)
 private val HubAlertBrush = Brush.linearGradient(listOf(Color(0xFFFF9F0A), Color(0xFFF97316)))
 private val HubMusicBrush = Brush.linearGradient(listOf(Color(0xFFFF375F), Color(0xFFEC4899)))
 private val HubFootballBrush = Brush.linearGradient(listOf(Color(0xFF30D158), Color(0xFF059669)))
@@ -126,34 +118,22 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
     }
 
     val isAlertActive by remember { derivedStateOf { state.activeAlert != null } }
-    val statusText by remember {
-        derivedStateOf {
-            if (state.activeAlert != null) {
-                "Avviso prioritario · ${moduleLabel(state.selectedModuleId)}"
-            } else {
-                "HyperIsland attiva · ${moduleLabel(state.selectedModuleId)}"
-            }
-        }
-    }
     val statusColor by remember {
         derivedStateOf {
             if (state.activeAlert != null) LiquidGlassPalette.Accent else Color(0xFF34C759)
         }
     }
 
-    LiquidGlassLayerHost(
+    LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        backgroundContent = {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    top = 116.dp,
-                    bottom = 112.dp,
-                    start = 18.dp,
-                    end = 18.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
+        contentPadding = PaddingValues(
+            top = 116.dp,
+            bottom = 112.dp,
+            start = 18.dp,
+            end = 18.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
                 item(key = "hub_header") {
                     Column(
                         modifier = Modifier.padding(horizontal = 4.dp),
@@ -292,9 +272,8 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
                                     if (state.modules.size > 1) {
                                         LiquidGlassSurface(
                                             modifier = Modifier.size(44.dp),
+                                            token = LiquidGlassTokens.ClearGlass,
                                             shape = CircleShape,
-                                            tintColor = Color.White.copy(alpha = 0.10f),
-                                            preset = LiquidGlassPreset.FloatingGlass,
                                             pressedScale = 0.90f,
                                             onClick = {
                                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -439,62 +418,6 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
                     }
                 }
             }
-        },
-        overlayContent = {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                LiquidGlassSurface(
-                    modifier = Modifier.height(36.dp),
-                    shape = CircleShape,
-                    tintColor = HubOverlayPillTint,
-                    preset = LiquidGlassPreset.FloatingGlass
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(statusColor)
-                        )
-                        Text(
-                            text = statusText,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.15).sp,
-                            color = Color.White.copy(alpha = 0.92f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                LiquidGlassSurface(
-                    modifier = Modifier.size(40.dp),
-                    shape = CircleShape,
-                    tintColor = HubOverlayPillTint,
-                    preset = LiquidGlassPreset.FloatingGlass,
-                    pressedScale = 0.90f,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onOpenSettings()
-                    }
-                ) {
-                    HubGearGlyph()
-                }
-            }
-        }
-    )
 }
 
 @Composable
@@ -504,9 +427,8 @@ private fun HubGlassGroup(
 ) {
     LiquidGlassSurface(
         modifier = modifier.fillMaxWidth(),
+        token = LiquidGlassTokens.RegularGlass,
         shape = HubCardShape,
-        tintColor = HubCardTintColor,
-        preset = LiquidGlassPreset.CardGlass,
         contentAlignment = Alignment.TopStart
     ) {
         Column(
@@ -582,10 +504,9 @@ private fun IOSModuleRow(
                 )
                 if (trailingBadge != null) {
                     LiquidGlassSurface(
+                        token = LiquidGlassTokens.ClearGlass,
                         shape = CircleShape,
-                        tintColor = Color.White.copy(alpha = 0.08f),
-                        accentTintColor = trailingColor,
-                        preset = LiquidGlassPreset.FloatingGlass
+                        accentTintColor = trailingColor
                     ) {
                         Text(
                             text = trailingBadge,
@@ -630,34 +551,6 @@ private fun HubChevron() {
         fontWeight = FontWeight.Medium,
         color = Color.White.copy(alpha = 0.36f),
         modifier = Modifier.offset(y = (-1).dp)
-    )
-}
-
-@Composable
-private fun HubGearGlyph() {
-    Box(
-        modifier = Modifier
-            .size(18.dp)
-            .drawWithCache {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val outerR = size.minDimension * 0.44f
-                val innerR = size.minDimension * 0.18f
-                val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
-                val innerStroke = Stroke(width = 1.62.dp.toPx(), cap = StrokeCap.Round)
-                val spokes = Array(8) { i ->
-                    val angle = i * (PI / 4.0)
-                    Offset(cx + (outerR * 0.70f * cos(angle)).toFloat(), cy + (outerR * 0.70f * sin(angle)).toFloat()) to
-                        Offset(cx + (outerR * cos(angle)).toFloat(), cy + (outerR * sin(angle)).toFloat())
-                }
-                onDrawBehind {
-                    spokes.forEach { (start, end) ->
-                        drawLine(Color.White, start, end, strokeWidth = stroke.width, cap = StrokeCap.Round)
-                    }
-                    drawCircle(Color.White, radius = outerR * 0.66f, style = stroke)
-                    drawCircle(Color.White, radius = innerR, style = innerStroke)
-                }
-            }
     )
 }
 

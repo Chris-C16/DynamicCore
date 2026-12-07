@@ -105,6 +105,31 @@ object MatchStateRepository {
         isDemo: Boolean = false
     ): IngestResult {
         synchronized(lock) {
+            if (!NotificationSplitter.isValidTeamName(parsed.homeTeam) ||
+                !NotificationSplitter.isValidTeamName(parsed.awayTeam)
+            ) {
+                val rejected = LiveMatch(
+                    id = "",
+                    homeTeam = parsed.homeTeam,
+                    awayTeam = parsed.awayTeam,
+                    homeCode = "",
+                    awayCode = "",
+                    homeScore = 0,
+                    awayScore = 0,
+                    period = MatchPeriod.FIRST_HALF,
+                    anchorMinute = 0,
+                    anchorAddedMinute = 0,
+                    anchorTimestampMs = nowMs,
+                    hasExplicitMinute = false
+                )
+                return IngestResult(
+                    match = rejected,
+                    changed = false,
+                    isCriticalEvent = false,
+                    goalHighlightTriggered = false,
+                    isEnrichmentOnly = false
+                )
+            }
             if (!isDemo) {
                 val hadDemos = matchesMap.entries.removeAll { it.value.isDemo }
                 if (hadDemos && _activeMatchId.value !in matchesMap) {

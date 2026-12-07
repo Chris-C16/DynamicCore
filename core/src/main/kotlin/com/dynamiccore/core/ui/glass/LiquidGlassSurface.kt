@@ -1,16 +1,15 @@
 package com.dynamiccore.core.ui.glass
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -22,23 +21,32 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -48,6 +56,9 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @Composable
 fun LiquidGlassLayerHost(
@@ -62,23 +73,42 @@ fun LiquidGlassLayerHost(
     } else {
         localBackdrop
     }
+    val localScrollTick = remember { mutableIntStateOf(0) }
+    val scrollObserver = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (consumed.x != 0f || consumed.y != 0f) {
+                    localScrollTick.intValue++
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(scrollObserver)
                 .layerBackdrop(localBackdrop),
             content = backgroundContent
         )
-        CompositionLocalProvider(LocalLiquidGlassBackdrop provides combinedBackdrop) {
+        CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides combinedBackdrop,
+            LocalLiquidGlassContentTick provides localScrollTick
+        ) {
             overlayContent()
         }
     }
 }
 
 object LiquidGlassPalette {
-    val Background = Color(0xFF050811)
-    val Surface = Color(0xFF121824)
+    val Background = LiquidGlassTokens.AmbientBackgroundColor
+    val Surface = LiquidGlassTokens.RegularGlass.tintColor
     val PrimaryText = Color(0xFFF7F8FA)
     val SecondaryText = Color(0xFFB8C2D0)
     val MutedText = Color(0xFF8793A4)
@@ -87,47 +117,35 @@ object LiquidGlassPalette {
 }
 
 private val LocalLiquidGlassBackdrop = compositionLocalOf<Backdrop?> { null }
+private val LocalLiquidGlassAmbientBackdrop = compositionLocalOf<Backdrop?> { null }
+private val LocalLiquidGlassContentTick = compositionLocalOf<MutableIntState?> { null }
 private val LocalCompactGlassWindow = compositionLocalOf { false }
 private val LocalLiquidGlassDepth = compositionLocalOf { 0 }
 private val LocalLiquidGlassParentPreset = compositionLocalOf<LiquidGlassPreset?> { null }
-
-private val IdleGlassBorderStroke = BorderStroke(
-    width = 1.dp,
-    Brush.linearGradient(
-        listOf(
-            Color.White.copy(alpha = 0.38f),
-            Color.White.copy(alpha = 0.10f),
-            Color.White.copy(alpha = 0.22f)
-        )
-    )
-)
-
-private val NestedGlassBorderStroke = BorderStroke(
-    width = 1.dp,
-    Brush.linearGradient(
-        listOf(
-            Color.White.copy(alpha = 0.44f),
-            Color.White.copy(alpha = 0.14f),
-            Color.White.copy(alpha = 0.28f)
-        )
-    )
-)
-
-private val IdleSurfaceTopBrush = Brush.verticalGradient(
-    0f to Color.White.copy(alpha = 0.14f),
-    0.42f to Color.White.copy(alpha = 0.02f),
-    1f to Color.Transparent
-)
-
-private val FloatingHighlight = Highlight.Default.copy(alpha = 0.58f)
-private val CardHighlight = Highlight.Default.copy(alpha = 0.72f)
-private val FloatingShadow = Shadow(alpha = 0.18f)
-private val CardShadow = Shadow(alpha = 0.16f)
+private val LocalLiquidGlassParentToken = compositionLocalOf<LiquidGlassToken?> { null }
 
 enum class LiquidGlassPreset {
     FloatingGlass,
     CardGlass,
     SheetGlass
+}
+
+fun LiquidGlassPreset.toToken(): LiquidGlassToken = when (this) {
+    LiquidGlassPreset.FloatingGlass -> LiquidGlassTokens.ClearGlass
+    LiquidGlassPreset.CardGlass -> LiquidGlassTokens.RegularGlass
+    LiquidGlassPreset.SheetGlass -> LiquidGlassTokens.FrostedSheetGlass
+}
+
+fun LiquidGlassMaterial.toPreset(): LiquidGlassPreset = when (this) {
+    LiquidGlassMaterial.ClearGlass -> LiquidGlassPreset.FloatingGlass
+    LiquidGlassMaterial.RegularGlass -> LiquidGlassPreset.CardGlass
+    LiquidGlassMaterial.FrostedSheetGlass -> LiquidGlassPreset.SheetGlass
+}
+
+fun LiquidGlassMaterial.toToken(): LiquidGlassToken = when (this) {
+    LiquidGlassMaterial.ClearGlass -> LiquidGlassTokens.ClearGlass
+    LiquidGlassMaterial.RegularGlass -> LiquidGlassTokens.RegularGlass
+    LiquidGlassMaterial.FrostedSheetGlass -> LiquidGlassTokens.FrostedSheetGlass
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -142,15 +160,29 @@ fun Modifier.liquidPressEffect(
     role: Role? = null
 ): Modifier {
     val source = interactionSource ?: remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.48f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "liquidPressScale"
-    )
+    val scaleAnim = remember { Animatable(1f) }
+    LaunchedEffect(source, pressedScale) {
+        val activePresses = mutableListOf<PressInteraction.Press>()
+        var animJob: Job? = null
+        source.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> activePresses.add(interaction)
+                is PressInteraction.Release -> activePresses.remove(interaction.press)
+                is PressInteraction.Cancel -> activePresses.remove(interaction.press)
+            }
+            val target = if (activePresses.isNotEmpty()) pressedScale else 1f
+            animJob?.cancel()
+            animJob = launch {
+                scaleAnim.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(
+                        dampingRatio = 0.48f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
+        }
+    }
     val hapticFeedback = LocalHapticFeedback.current
     val clickModifier = when {
         onClick == null && onLongClick == null -> Modifier
@@ -182,8 +214,9 @@ fun Modifier.liquidPressEffect(
     }
 
     return graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+        val s = scaleAnim.value
+        scaleX = s
+        scaleY = s
     }.then(clickModifier)
 }
 
@@ -197,6 +230,21 @@ fun LiquidGlassBackdropLayout(
     val ambientBackdrop = rememberLayerBackdrop()
     val contentBackdrop = rememberLayerBackdrop()
     val combinedOverlayBackdrop = rememberCombinedBackdrop(ambientBackdrop, contentBackdrop)
+    val contentScrollTick = remember { mutableIntStateOf(0) }
+    val contentScrollObserver = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (consumed.x != 0f || consumed.y != 0f) {
+                    contentScrollTick.intValue++
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     Box(modifier) {
         Box(
@@ -206,16 +254,24 @@ fun LiquidGlassBackdropLayout(
         ) {
             ambientContent()
         }
-        CompositionLocalProvider(LocalLiquidGlassBackdrop provides ambientBackdrop) {
+        CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides ambientBackdrop,
+            LocalLiquidGlassAmbientBackdrop provides ambientBackdrop
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .nestedScroll(contentScrollObserver)
                     .layerBackdrop(contentBackdrop)
             ) {
                 content()
             }
         }
-        CompositionLocalProvider(LocalLiquidGlassBackdrop provides combinedOverlayBackdrop) {
+        CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides combinedOverlayBackdrop,
+            LocalLiquidGlassAmbientBackdrop provides ambientBackdrop,
+            LocalLiquidGlassContentTick provides contentScrollTick
+        ) {
             overlay(combinedOverlayBackdrop)
         }
     }
@@ -230,12 +286,21 @@ fun ProvideLiquidGlassCompactWindow(
 }
 
 @Composable
+fun ProvideLiquidGlassBackdrop(
+    backdrop: Backdrop?,
+    content: @Composable () -> Unit
+) {
+    CompositionLocalProvider(LocalLiquidGlassBackdrop provides backdrop, content = content)
+}
+
+@Composable
 fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
-    tintColor: Color = LiquidGlassPalette.Surface.copy(alpha = 0.08f),
-    accentTintColor: Color? = null,
+    token: LiquidGlassToken? = null,
     preset: LiquidGlassPreset = LiquidGlassPreset.CardGlass,
+    shape: Shape = (token ?: preset.toToken()).defaultShape,
+    tintColor: Color = Color.Unspecified,
+    accentTintColor: Color? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
@@ -243,30 +308,61 @@ fun LiquidGlassSurface(
     pressedScale: Float = 0.97f,
     contentAlignment: Alignment = Alignment.Center,
     backdropEffectsEnabled: Boolean = true,
+    backdropOverride: Backdrop? = null,
+    exportedBackdrop: LayerBackdrop? = null,
+    contentTick: State<Int>? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val backdrop = LocalLiquidGlassBackdrop.current
+    val activeToken = token ?: preset.toToken()
+    val effectivePreset = activeToken.material.toPreset()
+    val ambientBackdrop = LocalLiquidGlassAmbientBackdrop.current
+    val overlayBackdrop = LocalLiquidGlassBackdrop.current
+    val backdrop = backdropOverride ?: overlayBackdrop ?: ambientBackdrop
+
     val depth = LocalLiquidGlassDepth.current
     val parentPreset = LocalLiquidGlassParentPreset.current
+    @Suppress("UNUSED_VARIABLE")
+    val parentToken = LocalLiquidGlassParentToken.current
     val useBackdropGlass = backdropEffectsEnabled &&
         backdrop != null &&
-        (depth == 0 || (depth == 1 && preset == LiquidGlassPreset.FloatingGlass && parentPreset != LiquidGlassPreset.CardGlass))
+        (depth == 0 ||
+            (depth == 1 && effectivePreset == LiquidGlassPreset.FloatingGlass) ||
+            (depth == 2 && effectivePreset == LiquidGlassPreset.FloatingGlass && parentPreset == LiquidGlassPreset.CardGlass))
 
-    val pressProgress: Float
-    val clickModifier: Modifier
-    if (onClick != null || onLongClick != null) {
-        val interactionSource = remember { MutableInteractionSource() }
-        val pressed by interactionSource.collectIsPressedAsState()
-        val animatedPress by animateFloatAsState(
-            targetValue = if (pressed) 1f else 0f,
-            animationSpec = spring(
-                dampingRatio = 0.48f,
-                stiffness = Spring.StiffnessMediumLow
-            ),
-            label = "liquidPressProgress"
-        )
-        pressProgress = animatedPress
-        clickModifier = Modifier.liquidPressEffect(
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressAnim = remember { Animatable(0f) }
+    LaunchedEffect(interactionSource) {
+        val activePresses = mutableListOf<PressInteraction.Press>()
+        var animJob: Job? = null
+        interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> activePresses.add(interaction)
+                is PressInteraction.Release -> activePresses.remove(interaction.press)
+                is PressInteraction.Cancel -> activePresses.remove(interaction.press)
+            }
+            val target = if (activePresses.isNotEmpty()) 1f else 0f
+            animJob?.cancel()
+            animJob = launch {
+                pressAnim.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMediumLow)
+                )
+            }
+        }
+    }
+    val pressState = pressAnim.asState()
+
+    // Scroll freeze prevention: incremented only when root position changes >= 0.5 px and read ONLY in draw.
+    val layoutTick = remember { mutableIntStateOf(0) }
+    val lastRootPos = remember {
+        object {
+            var x = Float.NaN
+            var y = Float.NaN
+        }
+    }
+
+    val clickModifier = if (onClick != null || onLongClick != null) {
+        Modifier.liquidPressEffect(
             onClick = onClick,
             onLongClick = onLongClick,
             pressedScale = pressedScale,
@@ -274,125 +370,94 @@ fun LiquidGlassSurface(
             enabled = enabled,
             role = role
         )
-    } else {
-        pressProgress = 0f
-        clickModifier = Modifier
-    }
+    } else Modifier
 
-    val baseBlurDp = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 4.dp
-        LiquidGlassPreset.CardGlass -> 3.dp
-        LiquidGlassPreset.SheetGlass -> 22.dp
-    }
-    val baseRefractionHeightDp = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 14.dp
-        LiquidGlassPreset.CardGlass -> 20.dp
-        LiquidGlassPreset.SheetGlass -> 16.dp
-    }
-    val baseRefractionAmountDp = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 22.dp
-        LiquidGlassPreset.CardGlass -> 28.dp
-        LiquidGlassPreset.SheetGlass -> 24.dp
-    }
-    val baseHighlightAlpha = when (preset) {
-        LiquidGlassPreset.FloatingGlass -> 0.16f
-        LiquidGlassPreset.CardGlass -> 0.12f
-        LiquidGlassPreset.SheetGlass -> 0.08f
-    }
+    val scrollTrackModifier = if (useBackdropGlass) {
+        Modifier.onGloballyPositioned { coords ->
+            val pos = coords.positionInRoot()
+            if (lastRootPos.x.isNaN()) {
+                lastRootPos.x = pos.x
+                lastRootPos.y = pos.y
+            } else if (abs(pos.x - lastRootPos.x) >= 0.5f || abs(pos.y - lastRootPos.y) >= 0.5f) {
+                lastRootPos.x = pos.x
+                lastRootPos.y = pos.y
+                layoutTick.intValue++
+            }
+        }
+    } else Modifier
 
-    val pressedTintColor = remember(tintColor, pressProgress) {
-        if (pressProgress == 0f) {
-            tintColor
-        } else {
-            tintColor.copy(
-                alpha = tintColor.alpha +
-                    (0.40f - tintColor.alpha).coerceAtLeast(0f) * pressProgress
-            )
-        }
-    }
-    val accentOverlayColor = remember(accentTintColor, pressProgress) {
-        accentTintColor?.copy(alpha = 0.11f + pressProgress * 0.06f)
-    }
-    val surfaceTopBrush = if (pressProgress == 0f) {
-        IdleSurfaceTopBrush
-    } else {
-        remember(pressProgress) {
-            Brush.verticalGradient(
-                0f to Color.White.copy(alpha = 0.14f + pressProgress * 0.08f),
-                0.42f to Color.White.copy(alpha = 0.02f + pressProgress * 0.02f),
-                1f to Color.Transparent
-            )
-        }
-    }
-    val border = if (pressProgress == 0f) {
-        if (!useBackdropGlass && depth >= 1) NestedGlassBorderStroke else IdleGlassBorderStroke
-    } else {
-        remember(pressProgress, useBackdropGlass, depth) {
-            val topAlpha = if (!useBackdropGlass && depth >= 1) 0.44f else 0.38f
-            BorderStroke(
-                width = 1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = topAlpha + pressProgress * 0.10f),
-                        Color.White.copy(alpha = 0.10f + pressProgress * 0.04f),
-                        Color.White.copy(alpha = 0.22f + pressProgress * 0.06f)
-                    )
-                )
-            )
-        }
-    }
-    val useChromaticAberration = preset != LiquidGlassPreset.CardGlass
-    val backdropHighlight = if (pressProgress == 0f) {
-        if (preset == LiquidGlassPreset.FloatingGlass) FloatingHighlight else CardHighlight
-    } else {
-        remember(preset, pressProgress) {
-            val baseAlpha = if (preset == LiquidGlassPreset.FloatingGlass) 0.58f else 0.72f
-            Highlight.Default.copy(
-                alpha = (baseAlpha + pressProgress * 0.22f).coerceAtMost(0.94f)
-            )
-        }
-    }
-    val backdropShadow = if (preset == LiquidGlassPreset.FloatingGlass) FloatingShadow else CardShadow
+    val resolvedTintColor = if (tintColor != Color.Unspecified) tintColor else activeToken.tintColor
+    val blurDp = activeToken.blur
+    val refractionHeightDp = activeToken.refractionHeight
+    val refractionAmountDp = activeToken.refractionAmount
+    val chromatic = activeToken.useChromaticAberration
+    val depthEffect = activeToken.useDepthEffect
+    val highlightAlpha = activeToken.highlightAlpha
+    val shadowAlpha = activeToken.shadowAlpha
 
     val shapeProvider = remember(shape) { { shape } }
-    val highlightProvider = remember(backdropHighlight) { { backdropHighlight } }
-    val shadowProvider = remember(backdropShadow) { { backdropShadow } }
-    val effectsProvider = remember(
-        baseBlurDp,
-        baseRefractionHeightDp,
-        baseRefractionAmountDp,
-        pressProgress,
-        useChromaticAberration
-    ) {
+
+    val resolvedContentTick = contentTick ?: LocalLiquidGlassContentTick.current
+    val effectsProvider = remember(blurDp, refractionHeightDp, refractionAmountDp, chromatic, depthEffect, resolvedContentTick) {
         val block: com.kyant.backdrop.BackdropEffectScope.() -> Unit = {
+            @Suppress("UNUSED_VARIABLE")
+            val tick = layoutTick.intValue
+            @Suppress("UNUSED_VARIABLE")
+            val scrollTick = resolvedContentTick?.value ?: 0
+            val p = pressState.value
             vibrancy()
-            blur((baseBlurDp.toPx() * (1f - pressProgress * 0.2f)).coerceAtLeast(1f))
+            blur((blurDp.toPx() * (1f - p * 0.20f)).coerceAtLeast(0.5f))
             lens(
-                refractionHeight = baseRefractionHeightDp.toPx() * (1f + pressProgress * 0.35f),
-                refractionAmount = baseRefractionAmountDp.toPx() * (1f + pressProgress * 0.45f),
-                chromaticAberration = useChromaticAberration
+                refractionHeight = refractionHeightDp.toPx() * (1f + p * 0.25f),
+                refractionAmount = refractionAmountDp.toPx() * (1f + p * 0.35f),
+                depthEffect = depthEffect,
+                chromaticAberration = chromatic
             )
         }
         block
     }
-    val surfaceDrawProvider = remember(pressedTintColor, accentOverlayColor, surfaceTopBrush) {
+
+    val highlightProvider = remember(highlightAlpha) {
+        { Highlight.Default.copy(alpha = (highlightAlpha + pressState.value * 0.16f).coerceAtMost(0.95f)) }
+    }
+    val shadowProvider = remember(shadowAlpha) { { Shadow(alpha = shadowAlpha) } }
+
+    val surfaceDrawProvider = remember(resolvedTintColor, accentTintColor, activeToken, resolvedContentTick) {
+        val subtleSheen = LiquidGlassTokens.surfaceSheenBrush(activeToken)
+        val pressedTargetAlpha = activeToken.pressedTintAlpha.coerceAtLeast(resolvedTintColor.alpha)
         val block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
-            drawRect(pressedTintColor)
-            if (accentOverlayColor != null) {
-                drawRect(accentOverlayColor)
-            }
-            drawRect(surfaceTopBrush)
+            @Suppress("UNUSED_VARIABLE")
+            val tick = layoutTick.intValue
+            @Suppress("UNUSED_VARIABLE")
+            val scrollTick = resolvedContentTick?.value ?: 0
+            val p = pressState.value
+            drawRect(
+                resolvedTintColor.copy(
+                    alpha = resolvedTintColor.alpha + (pressedTargetAlpha - resolvedTintColor.alpha) * p
+                )
+            )
+            accentTintColor?.let { drawRect(it.copy(alpha = 0.11f + p * 0.06f)) }
+            drawRect(subtleSheen)
         }
         block
+    }
+
+    val borderStroke = remember(activeToken) {
+        BorderStroke(
+            activeToken.borderWidth,
+            LiquidGlassTokens.specularBorderBrush(activeToken)
+        )
     }
 
     Box(
         modifier = modifier
+            .then(scrollTrackModifier)
             .then(clickModifier)
             .then(
                 if (useBackdropGlass) {
                     Modifier.drawBackdrop(
                         backdrop = requireNotNull(backdrop),
+                        exportedBackdrop = exportedBackdrop,
                         shape = shapeProvider,
                         effects = effectsProvider,
                         highlight = highlightProvider,
@@ -402,48 +467,28 @@ fun LiquidGlassSurface(
                 } else {
                     Modifier
                         .then(
-                            if (depth == 0) {
-                                Modifier.shadow(
-                                    elevation = if (preset == LiquidGlassPreset.FloatingGlass) 6.dp else 4.dp,
-                                    shape = shape,
-                                    clip = false
-                                )
-                            } else {
-                                Modifier
-                            }
+                            if (depth == 0) Modifier.shadow(
+                                elevation = if (effectivePreset == LiquidGlassPreset.FloatingGlass) 6.dp else 4.dp,
+                                shape = shape,
+                                clip = false
+                            ) else Modifier
                         )
                         .clip(shape)
-                        .background(pressedTintColor)
-                        .then(
-                            accentOverlayColor?.let {
-                                Modifier.background(it)
-                            } ?: Modifier
-                        )
                         .drawWithCache {
-                            val verticalHighlight = Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = 0.18f + pressProgress * 0.06f),
-                                0.45f to Color.White.copy(alpha = 0.04f),
-                                1f to Color.White.copy(alpha = 0.09f)
-                            )
-                            val edgeHighlight = Brush.linearGradient(
-                                0f to Color.White.copy(alpha = baseHighlightAlpha + pressProgress * 0.06f),
-                                0.42f to Color.Transparent,
-                                1f to Color.White.copy(alpha = 0.06f)
-                            )
                             onDrawBehind {
-                                drawRect(verticalHighlight)
-                                drawRect(edgeHighlight)
+                                surfaceDrawProvider()
                             }
                         }
                 }
             )
-            .border(border, shape),
+            .border(borderStroke, shape),
         contentAlignment = contentAlignment
     ) {
         CompositionLocalProvider(
             LocalContentColor provides Color.White,
             LocalLiquidGlassDepth provides (depth + 1),
-            LocalLiquidGlassParentPreset provides preset
+            LocalLiquidGlassParentPreset provides effectivePreset,
+            LocalLiquidGlassParentToken provides activeToken
         ) {
             content()
         }
@@ -452,6 +497,16 @@ fun LiquidGlassSurface(
 
 @Composable
 fun currentLiquidGlassBackdrop(): Backdrop? = LocalLiquidGlassBackdrop.current
+
+@Composable
+fun currentLiquidGlassAmbientBackdrop(): Backdrop? = LocalLiquidGlassAmbientBackdrop.current
+
+@Composable
+fun currentLiquidGlassContentTick(): Int = LocalLiquidGlassContentTick.current?.intValue ?: 0
+
+@Composable
+fun liquidGlassContentTickState(): androidx.compose.runtime.State<Int>? =
+    LocalLiquidGlassContentTick.current
 
 @Composable
 fun LiquidGlassButton(
@@ -463,10 +518,10 @@ fun LiquidGlassButton(
 ) {
     LiquidGlassSurface(
         modifier = modifier,
+        token = LiquidGlassTokens.ClearGlass,
         shape = RoundedCornerShape(50),
-        tintColor = LiquidGlassPalette.Surface.copy(alpha = if (outlined) 0.08f else 0.13f),
-        accentTintColor = if (outlined) null else Color.White.copy(alpha = 0.06f),
-        preset = LiquidGlassPreset.FloatingGlass,
+        tintColor = if (outlined) LiquidGlassTokens.InnerFieldTintColor else LiquidGlassTokens.ClearGlass.tintColor,
+        accentTintColor = if (outlined) null else Color.White.copy(alpha = 0.04f),
         onClick = onClick,
         enabled = enabled,
         role = Role.Button,

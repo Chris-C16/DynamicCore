@@ -53,6 +53,16 @@ object NotificationSplitter {
     private val closedBracketAnnotationRegex = Regex("""\[[^\]]*]""")
     private val unclosedTrailingBracketRegex = Regex("""\[[^\]]*$""")
 
+    private val redCardEventLineRegex = Regex(
+        """^\s*(?:🟥\s*)?(\d+(?:\+\d+)?)['’′]\s*(?:Cartellino\s+Rosso|Espulsione|Red\s+Card)\s*[-–—:]\s*(.+?)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val leadingMinuteTeamGuardRegex = Regex("""^\s*\d+(?:\+\d+)?\s*['’′]""")
+    private val invalidTeamEventKeywordRegex = Regex(
+        """\b(?:cartellino|rosso|giallo|red\s+card|yellow\s+card|gol|goal|rigore|penalty|var|finale|intervallo|formazioni|espulsione)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val genericStopWords = setOf(
         "diretta", "flashscore", "livesport", "risultato", "calcio", "partita",
         "gol annullato", "cartellino rosso", "espulsione", "fine partita"
@@ -252,12 +262,14 @@ object NotificationSplitter {
     }
 
     internal fun parseLineTeamsAndScore(rawLine: String): ParsedTitleTeams? {
+        if (redCardEventLineRegex.matches(rawLine.trim())) return null
         val strippedLineup = lineupSuffixStripRegex.replace(rawLine.trim(), "").trim()
         return parseTitleTeamsAndScore(strippedLineup) ?: parseTitleTeamsAndScore(rawLine)
     }
 
     internal fun parseTitleTeamsAndScore(segment: String): ParsedTitleTeams? {
         if (segment.isBlank()) return null
+        if (redCardEventLineRegex.matches(segment.trim())) return null
 
         var cleaned = segment.trim()
         repeat(3) {
@@ -277,7 +289,7 @@ object NotificationSplitter {
                 val s1 = mA.groupValues[5].toIntOrNull()
                 val s2 = mA.groupValues[8].toIntOrNull()
                 val trailing = mA.groupValues[10].trim()
-                if (hRaw.length >= 2 && aRaw.length >= 2 && s1 != null && s2 != null &&
+                if (isValidTeamName(hRaw) && isValidTeamName(aRaw) && s1 != null && s2 != null &&
                     s1 <= 25 && s2 <= 25 && !looksLikeGenericPhrase(hRaw, aRaw)
                 ) {
                     val leftBracket = mA.groupValues[4] == "[" && mA.groupValues[6] == "]"
@@ -310,7 +322,7 @@ object NotificationSplitter {
             val aRaw = cleanTeamName(m1.groupValues[4])
             val s1 = s1Raw.trim('[', ']').toIntOrNull()
             val s2 = s2Raw.trim('[', ']').toIntOrNull()
-            if (hRaw.length >= 2 && aRaw.length >= 2 && s1 != null && s2 != null && s1 <= 25 && s2 <= 25 &&
+            if (isValidTeamName(hRaw) && isValidTeamName(aRaw) && s1 != null && s2 != null && s1 <= 25 && s2 <= 25 &&
                 !looksLikeGenericPhrase(hRaw, aRaw)
             ) {
                 val bSide = when {
@@ -332,7 +344,7 @@ object NotificationSplitter {
             val s1 = s1Raw.trim('[', ']').toIntOrNull()
             val s2 = s2Raw.trim('[', ']').toIntOrNull()
             val validScore = s1 != null && s2 != null && s1 <= 25 && s2 <= 25
-            if (hRaw.length >= 2 && aRaw.length >= 2 && !looksLikeGenericPhrase(hRaw, aRaw)) {
+            if (isValidTeamName(hRaw) && isValidTeamName(aRaw) && !looksLikeGenericPhrase(hRaw, aRaw)) {
                 val bSide = when {
                     s1Raw.startsWith("[") -> EventSide.HOME
                     s2Raw.startsWith("[") -> EventSide.AWAY
@@ -380,6 +392,14 @@ object NotificationSplitter {
         t = t.replace("★", "").replace("⭐", "")
         t = t.trim(':', '-', '–', '—', '•', ',', '.', '!', '(', ')', '[', ']')
         return t.trim()
+    }
+
+    fun isValidTeamName(name: String): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.length < 2) return false
+        if (leadingMinuteTeamGuardRegex.containsMatchIn(trimmed)) return false
+        if (invalidTeamEventKeywordRegex.containsMatchIn(trimmed)) return false
+        return true
     }
 
     internal fun looksLikeGenericPhrase(home: String, away: String): Boolean {

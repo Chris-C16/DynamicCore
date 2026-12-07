@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,8 +36,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,6 +55,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -66,6 +72,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -77,11 +84,15 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.bitchord.island.AppPreferences as LyricsPreferences
 import com.bitchord.island.BitChordListenerService
 import com.bitchord.island.LiquidGlassLyricsPlayerScreen
@@ -93,13 +104,22 @@ import com.dynamiccore.core.HyperIslandNotificationRouter
 import com.dynamiccore.core.IslandContent
 import com.dynamiccore.core.ui.BindFrameRateLock
 import com.dynamiccore.core.ui.glass.LiquidGlassBackdropLayout
+import com.dynamiccore.core.ui.glass.LiquidGlassEdge
 import com.dynamiccore.core.ui.glass.LiquidGlassPalette
+import com.dynamiccore.core.ui.glass.LiquidGlassPreset
+import com.dynamiccore.core.ui.glass.LiquidGlassScrollEdgeFade
+import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 import com.dynamiccore.core.ui.glass.ProvideLiquidGlassCompactWindow
+import com.dynamiccore.core.ui.glass.liquidGlassContentTickState
+import com.dynamiccore.location.LocationPollingService
 import com.dynamiccore.onboarding.PermissionsSetupScreen
 import com.dynamiccore.onboarding.readSetupReadiness
 import com.dynamiccore.location.LocationScreen
+import com.dynamiccore.water.WaterPreferences
 import com.dynamiccore.water.WaterScreen
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -109,10 +129,20 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
+import com.livematch.island.engine.MatchClock
 import com.livematch.island.engine.MatchStateRepository
 import com.livematch.island.model.LiveMatch
+import com.livematch.island.model.MatchPeriod
 import com.livematch.island.ui.HomeScreen
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private enum class HomeTab(val id: String, val label: String, val glyph: String) {
     HUB("hub", "Hub", "⌂"),
@@ -353,7 +383,8 @@ private fun DynamicCoreHome() {
                                     onOpenSettings = {
                                         settingsSection = "Partita"
                                         showSettings = true
-                                    }
+                                    },
+                                    showTopBar = false
                                 )
                                 HomeTab.LOCATION -> LocationScreen(
                                     onOpenSettings = {
@@ -363,13 +394,15 @@ private fun DynamicCoreHome() {
                                     onDisableModule = {
                                         ModuleLifecycleManager.setModuleEnabled(context, "location", false)
                                         selectTab(HomeTab.HUB)
-                                    }
+                                    },
+                                    showTopBar = false
                                 )
                                 HomeTab.WATER -> WaterScreen(
                                     onOpenSettings = {
                                         settingsSection = "Acqua"
                                         showSettings = true
-                                    }
+                                    },
+                                    showTopBar = false
                                 )
                             }
                         }
@@ -377,6 +410,40 @@ private fun DynamicCoreHome() {
                     overlay = { contentBackdrop ->
                         Box(Modifier.fillMaxSize()) {
                             if (!showSettings) {
+                                if (selectedTab != HomeTab.MUSIC) {
+                                    LiquidGlassScrollEdgeFade(
+                                        backdrop = contentBackdrop,
+                                        edge = LiquidGlassEdge.Top,
+                                        height = 104.dp,
+                                        blurRadius = 12.dp,
+                                        tintColor = LiquidGlassTokens.AmbientBackgroundColor,
+                                        maxTintAlpha = 0.46f,
+                                        modifier = Modifier.align(Alignment.TopCenter)
+                                    )
+                                    DynamicCoreTopBar(
+                                        tab = selectedTab,
+                                        onOpenSettings = {
+                                            settingsSection = when (selectedTab) {
+                                                HomeTab.HUB -> "Generale"
+                                                HomeTab.MUSIC -> "Musica"
+                                                HomeTab.FOOTBALL -> "Partita"
+                                                HomeTab.LOCATION -> "Luoghi"
+                                                HomeTab.WATER -> "Acqua"
+                                            }
+                                            showSettings = true
+                                        },
+                                        modifier = Modifier.align(Alignment.TopCenter)
+                                    )
+                                }
+                                LiquidGlassScrollEdgeFade(
+                                    backdrop = contentBackdrop,
+                                    edge = LiquidGlassEdge.Bottom,
+                                    height = if (compactWindow) 68.dp else 76.dp,
+                                    blurRadius = 8.dp,
+                                    tintColor = LiquidGlassTokens.AmbientBackgroundColor,
+                                    maxTintAlpha = 0.20f,
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
                                 FloatingLiquidTabBar(
                                     tabs = visibleTabs,
                                     selected = selectedTab,
@@ -402,13 +469,13 @@ private fun DynamicCoreHome() {
 
 @Composable
 private fun LiquidGlassAmbientBackground(tab: HomeTab) {
-    val baseTarget = Color(0xFF05070C)
+    val baseTarget = LiquidGlassTokens.AmbientBackgroundColor
     val (primaryTarget, secondaryTarget, accentTarget) = when (tab) {
-        HomeTab.MUSIC -> Triple(Color(0xFFEC4899), Color(0xFF7C3AED), Color(0xFF6366F1))
-        HomeTab.FOOTBALL -> Triple(Color(0xFF10B981), Color(0xFF0F766E), Color(0xFFFDE68A))
-        HomeTab.LOCATION -> Triple(Color(0xFF1D4ED8), Color(0xFF38BDF8), Color(0xFF3B82F6))
-        HomeTab.WATER -> Triple(Color(0xFF0284C7), Color(0xFF38BDF8), Color(0xFF7DD3FC))
-        HomeTab.HUB -> Triple(Color(0xFF1D4ED8), Color(0xFF06B6D4), Color(0xFF9333EA))
+        HomeTab.MUSIC -> Triple(Color(0xFFF43F5E), Color(0xFF8B5CF6), Color(0xFF6366F1))
+        HomeTab.FOOTBALL -> Triple(Color(0xFF10B981), Color(0xFF14B8A6), Color(0xFFFDE68A))
+        HomeTab.LOCATION -> Triple(Color(0xFF2563EB), Color(0xFF38BDF8), Color(0xFF60A5FA))
+        HomeTab.WATER -> Triple(Color(0xFF0EA5E9), Color(0xFF38BDF8), Color(0xFFBAE6FD))
+        HomeTab.HUB -> Triple(Color(0xFF2563EB), Color(0xFF22D3EE), Color(0xFFA855F7))
     }
 
     val baseColor = animateColorAsState(baseTarget, tween(240), label = "ambientBase")
@@ -423,12 +490,12 @@ private fun LiquidGlassAmbientBackground(tab: HomeTab) {
                 val ribbons = List(3) { liquidRibbonPath(size.width, size.height, it) }
                 val stadiumArches = List(3) { stadiumArchPath(size.width, size.height, it) }
                 val vignette = Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.62f),
-                    0.14f to Color.Black.copy(alpha = 0.24f),
-                    0.30f to Color.Transparent,
-                    0.74f to Color.Transparent,
-                    0.88f to Color.Black.copy(alpha = 0.24f),
-                    1f to Color.Black.copy(alpha = 0.66f),
+                    0f to Color.Black.copy(alpha = 0.34f),
+                    0.12f to Color.Black.copy(alpha = 0.12f),
+                    0.24f to Color.Transparent,
+                    0.82f to Color.Transparent,
+                    0.93f to Color.Black.copy(alpha = 0.10f),
+                    1f to Color.Black.copy(alpha = 0.28f),
                     startY = 0f,
                     endY = size.height
                 )
@@ -438,6 +505,44 @@ private fun LiquidGlassAmbientBackground(tab: HomeTab) {
                     val secondary = secondaryColor.value
                     val accent = accentColor.value
                     drawRect(baseColor.value)
+
+                    // Distribuzione uniforme dei bagliori su tutto lo schermo (inclusa metà inferiore)
+                    drawRect(
+                        Brush.radialGradient(
+                            0f to primary.copy(alpha = 0.20f),
+                            0.55f to secondary.copy(alpha = 0.08f),
+                            1f to Color.Transparent,
+                            center = Offset(size.width * 0.22f, size.height * 0.24f),
+                            radius = size.maxDimension * 0.56f
+                        )
+                    )
+                    drawRect(
+                        Brush.radialGradient(
+                            0f to secondary.copy(alpha = 0.22f),
+                            0.58f to primary.copy(alpha = 0.08f),
+                            1f to Color.Transparent,
+                            center = Offset(size.width * 0.82f, size.height * 0.58f),
+                            radius = size.maxDimension * 0.58f
+                        )
+                    )
+                    drawRect(
+                        Brush.radialGradient(
+                            0f to accent.copy(alpha = 0.22f),
+                            0.52f to secondary.copy(alpha = 0.11f),
+                            1f to Color.Transparent,
+                            center = Offset(size.width * 0.28f, size.height * 0.84f),
+                            radius = size.maxDimension * 0.60f
+                        )
+                    )
+                    drawRect(
+                        Brush.radialGradient(
+                            0f to primary.copy(alpha = 0.16f),
+                            0.60f to accent.copy(alpha = 0.06f),
+                            1f to Color.Transparent,
+                            center = Offset(size.width * 0.74f, size.height * 0.90f),
+                            radius = size.maxDimension * 0.48f
+                        )
+                    )
 
                     when (tab) {
                         HomeTab.HUB, HomeTab.MUSIC -> {
@@ -519,21 +624,189 @@ private fun DrawScope.drawGlassStroke(
     drawPath(
         path = path,
         brush = Brush.linearGradient(
-            listOf(primary.copy(alpha = 0.18f), secondary.copy(alpha = 0.24f), accent.copy(alpha = 0.16f)),
+            listOf(primary.copy(alpha = 0.26f), secondary.copy(alpha = 0.34f), accent.copy(alpha = 0.24f)),
             start = gradientStart,
             end = gradientEnd
         ),
-        style = Stroke(width = 38.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        style = Stroke(width = 46.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
     drawPath(
         path = path,
-        color = secondary.copy(alpha = 0.34f),
-        style = Stroke(width = 12.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        color = secondary.copy(alpha = 0.50f),
+        style = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
     drawPath(
         path = path,
-        color = filament.copy(alpha = 0.88f),
-        style = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        color = accent.copy(alpha = 0.42f),
+        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+    drawPath(
+        path = path,
+        color = filament.copy(alpha = 0.96f),
+        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+}
+
+@Composable
+private fun DynamicCoreTopBar(
+    tab: HomeTab,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val coordinatorState by HyperIslandCoordinator.shared.state.collectAsState()
+    val matches by MatchStateRepository.matches.collectAsState()
+    val activeMatchId by MatchStateRepository.activeMatchId.collectAsState()
+    val activeMatch = remember(matches, activeMatchId) {
+        matches.firstOrNull { it.id == activeMatchId } ?: matches.firstOrNull()
+    }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    var footballNowMs by remember(activeMatch?.id) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(isResumed, tab, activeMatch?.id, activeMatch?.updatedAtMs, activeMatch?.period) {
+        if (!isResumed || tab != HomeTab.FOOTBALL || activeMatch == null || activeMatch.period == MatchPeriod.FULL_TIME) {
+            footballNowMs = System.currentTimeMillis()
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            footballNowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    val waterSnapshot by WaterPreferences.snapshots.collectAsState()
+    val currentWater = waterSnapshot ?: remember(context) { WaterPreferences(context).snapshot() }
+
+    val (statusText, statusColor) = when (tab) {
+        HomeTab.HUB -> {
+            val label = when (coordinatorState.selectedModuleId) {
+                "lyrics" -> "Musica"
+                "football" -> "Partita"
+                "location" -> "Luoghi"
+                "water" -> "Acqua"
+                else -> coordinatorState.selectedModuleId
+            }
+            val text = if (coordinatorState.activeAlert != null) {
+                "Avviso prioritario · $label"
+            } else {
+                "HyperIsland attiva · $label"
+            }
+            val color = if (coordinatorState.activeAlert != null) {
+                LiquidGlassPalette.Accent
+            } else {
+                Color(0xFF34C759)
+            }
+            text to color
+        }
+        HomeTab.FOOTBALL -> {
+            val text = if (activeMatch == null) {
+                "In attesa di una partita live"
+            } else {
+                "${activeMatch.competitionName} · ${MatchClock.computeDisplay(activeMatch, footballNowMs).label}"
+            }
+            val color = if (activeMatch == null) Color.White.copy(alpha = 0.45f) else Color(0xFF34C759)
+            text to color
+        }
+        HomeTab.LOCATION -> {
+            val running = LocationPollingService.isRunning
+            val text = if (running) "Geofencing attivo · Cerchia Life360" else "Monitoraggio in pausa"
+            val color = if (running) Color(0xFF34C759) else Color.White.copy(alpha = 0.45f)
+            text to color
+        }
+        HomeTab.WATER -> {
+            val text = if (currentWater.remindersEnabled) {
+                "Obiettivo ${currentWater.goalMl} ml"
+            } else {
+                "Promemoria in pausa"
+            }
+            val color = if (currentWater.remindersEnabled) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.40f)
+            text to color
+        }
+        HomeTab.MUSIC -> "" to Color.Transparent
+    }
+
+    val overlayPillTint = LiquidGlassTokens.ClearGlass.tintColor
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        LiquidGlassSurface(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .padding(end = 10.dp)
+                .height(36.dp),
+            token = LiquidGlassTokens.ClearGlass,
+            shape = CircleShape,
+            tintColor = overlayPillTint
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(statusColor)
+                )
+                Text(
+                    text = statusText,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.15).sp,
+                    color = Color.White.copy(alpha = 0.92f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        LiquidGlassSurface(
+            modifier = Modifier.size(40.dp),
+            token = LiquidGlassTokens.ClearGlass,
+            shape = CircleShape,
+            tintColor = overlayPillTint,
+            pressedScale = 0.90f,
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onOpenSettings()
+            }
+        ) {
+            TopBarGearGlyph()
+        }
+    }
+}
+
+@Composable
+private fun TopBarGearGlyph() {
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .drawWithCache {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val outerR = size.minDimension * 0.44f
+                val innerR = size.minDimension * 0.18f
+                val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                val innerStroke = Stroke(width = 1.62.dp.toPx(), cap = StrokeCap.Round)
+                val spokes = Array(8) { i ->
+                    val angle = i * (PI / 4.0)
+                    Offset(cx + (outerR * 0.70f * cos(angle)).toFloat(), cy + (outerR * 0.70f * sin(angle)).toFloat()) to
+                        Offset(cx + (outerR * cos(angle)).toFloat(), cy + (outerR * sin(angle)).toFloat())
+                }
+                onDrawBehind {
+                    spokes.forEach { (start, end) ->
+                        drawLine(Color.White, start, end, strokeWidth = stroke.width, cap = StrokeCap.Round)
+                    }
+                    drawCircle(Color.White, radius = outerR * 0.66f, style = stroke)
+                    drawCircle(Color.White, radius = innerR, style = innerStroke)
+                }
+            }
     )
 }
 
@@ -547,8 +820,26 @@ private fun FloatingLiquidTabBar(
     modifier: Modifier = Modifier
 ) {
     val barBackdrop = rememberLayerBackdrop()
-    val lensBackdrop = rememberCombinedBackdrop(backdrop, barBackdrop)
     val barShape = remember { Capsule() }
+    val barScope = rememberCoroutineScope()
+    val contentTickState = liquidGlassContentTickState()
+    val surfaceSheen = remember { LiquidGlassTokens.surfaceSheenBrush(LiquidGlassTokens.ClearGlass) }
+    val rimBrush = remember {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.14f),
+            0.16f to Color.Transparent,
+            0.86f to Color.Transparent,
+            1f to Color.White.copy(alpha = 0.04f)
+        )
+    }
+    val topSpecularBorder = remember {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.56f),
+            0.45f to Color.White.copy(alpha = 0.16f),
+            1f to Color.White.copy(alpha = 0.24f)
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -556,38 +847,34 @@ private fun FloatingLiquidTabBar(
             .navigationBarsPadding()
             .padding(start = 18.dp, end = 18.dp, bottom = 8.dp)
             .height(if (compactWindow) 52.dp else 64.dp)
-            .clip(barShape)
             .drawBackdrop(
                 backdrop = backdrop,
                 exportedBackdrop = barBackdrop,
                 shape = { barShape },
                 effects = {
+                    @Suppress("UNUSED_VARIABLE")
+                    val scrollTick = contentTickState?.value ?: 0
                     vibrancy()
-                    blur(5.dp.toPx())
-                    lens(14.dp.toPx(), 24.dp.toPx(), chromaticAberration = true)
-                },
-                highlight = { Highlight.Default.copy(alpha = 0.38f) },
-                shadow = { Shadow(alpha = 0.14f) },
-                onDrawSurface = {
-                    drawRect(Color(0xFF111722).copy(alpha = 0.10f))
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = 0.10f),
-                            0.42f to Color.Transparent,
-                            1f to Color.White.copy(alpha = 0.012f)
-                        )
+                    blur(LiquidGlassTokens.ClearGlass.blur.toPx())
+                    lens(
+                        refractionHeight = LiquidGlassTokens.ClearGlass.refractionHeight.toPx(),
+                        refractionAmount = LiquidGlassTokens.ClearGlass.refractionAmount.toPx(),
+                        depthEffect = LiquidGlassTokens.ClearGlass.useDepthEffect,
+                        chromaticAberration = LiquidGlassTokens.ClearGlass.useChromaticAberration
                     )
+                },
+                highlight = { Highlight.Default.copy(alpha = LiquidGlassTokens.ClearGlass.highlightAlpha) },
+                shadow = { Shadow(alpha = LiquidGlassTokens.ClearGlass.shadowAlpha) },
+                onDrawSurface = {
+                    @Suppress("UNUSED_VARIABLE")
+                    val scrollTick = contentTickState?.value ?: 0
+                    drawRect(LiquidGlassTokens.ClearGlass.tintColor)
+                    drawRect(rimBrush)
                 }
             )
             .border(
-                1.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.32f),
-                        Color.White.copy(alpha = 0.08f),
-                        Color.White.copy(alpha = 0.16f)
-                    )
-                ),
+                0.85.dp,
+                topSpecularBorder,
                 barShape
             ),
         contentAlignment = Alignment.CenterStart
@@ -600,55 +887,54 @@ private fun FloatingLiquidTabBar(
             val slotWidthPx = with(density) { slotWidth.toPx() }
             val containerWidthPx = with(density) { maxWidth.toPx() }
             val maxLensOffsetPx = (containerWidthPx - slotWidthPx).coerceAtLeast(0f)
+            val maxVelPx = with(density) { 2600.dp.toPx() }.coerceAtLeast(1f)
+
             val currentTabs by rememberUpdatedState(safeTabs)
             val currentSelectionIndex by rememberUpdatedState(selectedIndex)
             val currentOnSelect by rememberUpdatedState(onSelect)
             val hapticFeedback = LocalHapticFeedback.current
 
-            var dragging by remember { mutableStateOf(false) }
-            var pressing by remember { mutableStateOf(false) }
-            var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+            val isDraggingState = remember { mutableStateOf(false) }
+            val isPressingState = remember { mutableStateOf(false) }
+            var showActiveLens by remember { mutableStateOf(false) }
+            val dragVelocityState = remember { mutableFloatStateOf(0f) }
             val lastHapticIndex = remember { mutableIntStateOf(selectedIndex) }
 
             val targetOffsetPx = slotWidthPx * selectedIndex
-            val animatedOffsetPx by animateFloatAsState(
-                targetValue = if (dragging) dragOffsetPx else targetOffsetPx,
-                animationSpec = spring(
-                    dampingRatio = 0.52f,
-                    stiffness = Spring.StiffnessMediumLow
-                ),
-                label = "tabBubbleOffset"
-            )
+            val bubbleOffsetAnim = remember { Animatable(targetOffsetPx) }
+            val morphAnim = remember { Animatable(0f) }
+            val morphJobRef = remember { arrayOfNulls<Job>(1) }
+            val labelsBackdrop = rememberLayerBackdrop()
+            val activeLensBackdrop = rememberCombinedBackdrop(barBackdrop, labelsBackdrop)
 
-            // Distanza residua dal target -> crea l'allungamento elastico ("liquid stretch") in volo
-            val travelRatio = (abs(animatedOffsetPx - targetOffsetPx) / slotWidthPx.coerceAtLeast(1f))
-                .coerceIn(0f, 1f)
-            val activeMorph = dragging || pressing
+            LaunchedEffect(selectedIndex, slotWidthPx) {
+                if (!isDraggingState.value) {
+                    bubbleOffsetAnim.animateTo(
+                        targetValue = slotWidthPx * selectedIndex,
+                        animationSpec = spring(
+                            dampingRatio = 0.55f,
+                            stiffness = 360f
+                        )
+                    )
+                }
+            }
 
-            val lensScaleX by animateFloatAsState(
-                targetValue = when {
-                    dragging -> 1.18f
-                    pressing -> 1.12f
-                    else -> 1f + travelRatio * 0.22f
-                },
-                animationSpec = spring(
-                    dampingRatio = 0.45f,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "tabLensScaleX"
-            )
-            val lensScaleY by animateFloatAsState(
-                targetValue = when {
-                    dragging -> 1.10f
-                    pressing -> 1.08f
-                    else -> 1f - travelRatio * 0.08f
-                },
-                animationSpec = spring(
-                    dampingRatio = 0.45f,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "tabLensScaleY"
-            )
+            fun updateMorph(active: Boolean) {
+                if (active) showActiveLens = true
+                morphJobRef[0]?.cancel()
+                morphJobRef[0] = barScope.launch {
+                    morphAnim.animateTo(
+                        targetValue = if (active) 1f else 0f,
+                        animationSpec = spring(
+                            dampingRatio = 0.55f,
+                            stiffness = 360f
+                        )
+                    )
+                    if (!isPressingState.value && !isDraggingState.value) {
+                        showActiveLens = false
+                    }
+                }
+            }
 
             Box(
                 modifier = Modifier
@@ -656,9 +942,11 @@ private fun FloatingLiquidTabBar(
                     .pointerInput(slotWidthPx, containerWidthPx) {
                         detectTapGestures(
                             onPress = {
-                                pressing = true
+                                isPressingState.value = true
+                                updateMorph(true)
                                 tryAwaitRelease()
-                                pressing = false
+                                isPressingState.value = false
+                                if (!isDraggingState.value) updateMorph(false)
                             },
                             onTap = { offset ->
                                 val activeTabs = currentTabs
@@ -683,30 +971,82 @@ private fun FloatingLiquidTabBar(
                             }
                         }
 
+                        var currentDragOffset = 0f
+                        var lastEventNanos = 0L
+                        var smoothedVelPxPerSec = 0f
+
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
-                                dragging = true
-                                dragOffsetPx = (offset.x - slotWidthPx / 2f)
+                                isDraggingState.value = true
+                                updateMorph(true)
+                                currentDragOffset = (offset.x - slotWidthPx / 2f)
                                     .coerceIn(0f, maxLensOffsetPx)
+                                lastEventNanos = System.nanoTime()
+                                smoothedVelPxPerSec = 0f
+                                dragVelocityState.floatValue = 0f
                                 lastHapticIndex.intValue = currentSelectionIndex
+                                barScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    bubbleOffsetAnim.snapTo(currentDragOffset)
+                                }
                                 updateTabAt(offset.x)
                             },
                             onHorizontalDrag = { change, dragAmount ->
                                 change.consume()
-                                dragOffsetPx = (dragOffsetPx + dragAmount)
+                                val nowNs = System.nanoTime()
+                                val dtSec = ((nowNs - lastEventNanos) / 1_000_000_000f).coerceAtLeast(0.0005f)
+                                lastEventNanos = nowNs
+                                val instantVel = dragAmount / dtSec
+                                smoothedVelPxPerSec = smoothedVelPxPerSec * 0.55f + instantVel * 0.45f
+                                dragVelocityState.floatValue = smoothedVelPxPerSec
+
+                                currentDragOffset = (currentDragOffset + dragAmount)
                                     .coerceIn(0f, maxLensOffsetPx)
-                                updateTabAt(dragOffsetPx + slotWidthPx / 2f)
+                                barScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    bubbleOffsetAnim.snapTo(currentDragOffset)
+                                }
+                                updateTabAt(currentDragOffset + slotWidthPx / 2f)
                             },
-                            onDragEnd = { dragging = false },
-                            onDragCancel = { dragging = false }
+                            onDragEnd = {
+                                val releaseVel = smoothedVelPxPerSec.coerceIn(-maxVelPx, maxVelPx)
+                                isDraggingState.value = false
+                                isPressingState.value = false
+                                dragVelocityState.floatValue = 0f
+                                updateMorph(false)
+                                barScope.launch {
+                                    bubbleOffsetAnim.animateTo(
+                                        targetValue = slotWidthPx * currentSelectionIndex,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.55f,
+                                            stiffness = 360f
+                                        ),
+                                        initialVelocity = releaseVel
+                                    )
+                                }
+                            },
+                            onDragCancel = {
+                                isDraggingState.value = false
+                                isPressingState.value = false
+                                dragVelocityState.floatValue = 0f
+                                updateMorph(false)
+                                barScope.launch {
+                                    bubbleOffsetAnim.animateTo(
+                                        targetValue = slotWidthPx * currentSelectionIndex,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.55f,
+                                            stiffness = 360f
+                                        )
+                                    )
+                                }
+                            }
                         )
                     }
             ) {
+                // A riposo: vero Liquid Glass rifrangente SOTTO icone/etichette (zero bottone grigio)
                 Box(
                     modifier = Modifier
                         .offset {
                             IntOffset(
-                                x = animatedOffsetPx.roundToInt(),
+                                x = bubbleOffsetAnim.value.roundToInt(),
                                 y = 0
                             )
                         }
@@ -714,40 +1054,60 @@ private fun FloatingLiquidTabBar(
                         .padding(3.dp)
                         .fillMaxHeight()
                         .drawBackdrop(
-                            backdrop = lensBackdrop,
+                            backdrop = backdrop,
                             shape = { barShape },
                             effects = {
+                                @Suppress("UNUSED_VARIABLE")
+                                val scrollTick = contentTickState?.value ?: 0
+                                @Suppress("UNUSED_VARIABLE")
+                                val offsetPos = bubbleOffsetAnim.value
                                 vibrancy()
+                                blur(1.dp.toPx())
                                 lens(
-                                    refractionHeight = (if (activeMorph) 22.dp else 16.dp).toPx(),
-                                    refractionAmount = (if (activeMorph) 38.dp else 28.dp).toPx(),
+                                    refractionHeight = 10.dp.toPx(),
+                                    refractionAmount = 18.dp.toPx(),
+                                    depthEffect = true,
                                     chromaticAberration = true
                                 )
                             },
                             highlight = {
-                                Highlight.Default.copy(alpha = if (activeMorph) 1f else 0.92f)
+                                Highlight.Default.copy(
+                                    alpha = 0.72f * (1f - morphAnim.value).coerceIn(0f, 1f)
+                                )
                             },
-                            shadow = { Shadow(alpha = 0.24f) },
+                            shadow = {
+                                Shadow(
+                                    alpha = 0.16f * (1f - morphAnim.value).coerceIn(0f, 1f)
+                                )
+                            },
                             layerBlock = {
-                                scaleX = lensScaleX
-                                scaleY = lensScaleY
+                                alpha = (1f - morphAnim.value).coerceIn(0f, 1f)
                             },
                             onDrawSurface = {
-                                drawRect(
-                                    Brush.verticalGradient(
-                                        0f to Color.White.copy(alpha = if (activeMorph) 0.34f else 0.22f),
-                                        0.45f to Color.White.copy(alpha = 0.04f),
-                                        1f to Color.White.copy(alpha = 0.12f)
-                                    )
-                                )
+                                @Suppress("UNUSED_VARIABLE")
+                                val scrollTick = contentTickState?.value ?: 0
+                                drawRect(Color.White.copy(alpha = 0.03f))
+                                drawRect(surfaceSheen)
                             }
                         )
-                    )
-                Row(Modifier.fillMaxSize()) {
+                        .border(
+                            0.8.dp,
+                            LiquidGlassTokens.specularBorderBrush(
+                                0.58f * (1f - morphAnim.value).coerceIn(0f, 1f)
+                            ),
+                            barShape
+                        )
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .layerBackdrop(labelsBackdrop)
+                ) {
                     safeTabs.forEach { tab ->
                         val active = tab == selected
                         val itemScale by animateFloatAsState(
-                            targetValue = if (active) 1.08f else 0.96f,
+                            targetValue = if (active) 1.04f else 0.97f,
                             animationSpec = spring(
                                 dampingRatio = 0.5f,
                                 stiffness = Spring.StiffnessMedium
@@ -777,16 +1137,71 @@ private fun FloatingLiquidTabBar(
                         ) {
                             Text(
                                 tab.glyph,
-                                color = if (active) Color.White else Color.White.copy(alpha = 0.68f),
+                                color = if (active) Color.White else Color.White.copy(alpha = 0.70f),
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
                                 tab.label,
-                                color = if (active) Color.White else Color.White.copy(alpha = 0.48f),
+                                color = if (active) Color.White else Color.White.copy(alpha = 0.52f),
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
                     }
+                }
+
+                // Durante press / drag: lente pura SOPRA icone e testi che li ingrandisce e rifrange in tempo reale
+                if (showActiveLens) {
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    x = bubbleOffsetAnim.value.roundToInt(),
+                                    y = 0
+                                )
+                            }
+                            .width(slotWidth)
+                            .padding(3.dp)
+                            .fillMaxHeight()
+                            .drawBackdrop(
+                                backdrop = activeLensBackdrop,
+                                shape = { barShape },
+                                effects = {
+                                    vibrancy()
+                                    lens(
+                                        refractionHeight = 12.dp.toPx(),
+                                        refractionAmount = 22.dp.toPx(),
+                                        depthEffect = true,
+                                        chromaticAberration = true
+                                    )
+                                },
+                                highlight = {
+                                    Highlight.Default.copy(alpha = 0.78f * morphAnim.value)
+                                },
+                                shadow = {
+                                    Shadow(alpha = 0.22f * morphAnim.value)
+                                },
+                                layerBlock = {
+                                    val m = morphAnim.value
+                                    val activeVel = if (isDraggingState.value) {
+                                        dragVelocityState.floatValue
+                                    } else {
+                                        bubbleOffsetAnim.velocity
+                                    }
+                                    val stretch = (abs(activeVel) / maxVelPx * 0.14f).coerceIn(0f, 0.10f)
+                                    val pressInflate = m * 0.06f
+                                    scaleX = 1f + pressInflate + stretch
+                                    scaleY = (1f + pressInflate) / (1f + stretch * 0.85f)
+                                },
+                                onDrawSurface = {
+                                    drawRect(Color.White.copy(alpha = 0.02f * morphAnim.value))
+                                }
+                            )
+                            .border(
+                                0.8.dp,
+                                LiquidGlassTokens.specularBorderBrush(0.52f * morphAnim.value),
+                                barShape
+                            )
+                    )
                 }
             }
         }

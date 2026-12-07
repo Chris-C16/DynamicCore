@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 import com.dynamiccore.core.ui.glass.liquidPressEffect
 import androidx.compose.ui.unit.sp
 import com.dynamiccore.core.DynamicGlassCard
@@ -120,12 +122,18 @@ private fun FilterModePill(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.055f))
+            .clip(CircleShape)
+            .background(
+                if (selected) LiquidGlassTokens.ClearGlass.tintColor.copy(alpha = 0.14f)
+                else LiquidGlassTokens.InnerFieldTintColor
+            )
             .border(
-                0.7.dp,
-                if (selected) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.14f),
-                RoundedCornerShape(50)
+                LiquidGlassTokens.ClearGlass.borderWidth * 0.7f,
+                LiquidGlassTokens.specularBorderBrush(
+                    if (selected) LiquidGlassTokens.ClearGlass.specularAlpha
+                    else LiquidGlassTokens.ClearGlass.specularAlpha * 0.45f
+                ),
+                CircleShape
             )
             .liquidPressEffect(onClick = onClick, pressedScale = 0.96f)
             .padding(vertical = 10.dp)
@@ -239,13 +247,19 @@ fun LiveSimulatorPanelCard(
                 val selected = idx == simCompIdx
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                                    .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.055f))
-                                    .border(
-                                        0.7.dp,
-                                        if (selected) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.14f),
-                                        RoundedCornerShape(50)
-                                    )
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) LiquidGlassTokens.ClearGlass.tintColor.copy(alpha = 0.14f)
+                            else LiquidGlassTokens.InnerFieldTintColor
+                        )
+                        .border(
+                            LiquidGlassTokens.ClearGlass.borderWidth * 0.7f,
+                            LiquidGlassTokens.specularBorderBrush(
+                                if (selected) LiquidGlassTokens.ClearGlass.specularAlpha
+                                else LiquidGlassTokens.ClearGlass.specularAlpha * 0.45f
+                            ),
+                            CircleShape
+                        )
                                     .liquidPressEffect(
                                         pressedScale = 0.96f,
                                         onClick = {
@@ -373,11 +387,16 @@ private fun SelectorCyclePill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val pillShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.RegularGlass.cornerRadius, 12.dp)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(14.dp))
+            .clip(pillShape)
+            .background(LiquidGlassTokens.InnerFieldTintColor)
+            .border(
+                LiquidGlassTokens.RegularGlass.borderWidth * 0.75f,
+                LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.8f),
+                pillShape
+            )
             .liquidPressEffect(onClick = onClick, pressedScale = 0.90f)
             .padding(horizontal = 11.dp, vertical = 8.dp)
     ) {

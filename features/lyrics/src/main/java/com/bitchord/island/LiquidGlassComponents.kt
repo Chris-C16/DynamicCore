@@ -22,6 +22,10 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.EaseInOutCubic
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -92,24 +96,21 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -119,6 +120,14 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassLayerHost
+import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassToken
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
+import com.dynamiccore.core.ui.glass.currentLiquidGlassAmbientBackdrop
+import com.dynamiccore.core.ui.glass.currentLiquidGlassBackdrop
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,6 +142,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.math.sin
 
 // ------------------------------------------------------------
@@ -526,9 +536,11 @@ fun rememberFrameRateTelemetry(targetFps: TargetFps): Pair<Int, Int> {
         }
     }
 
-    LaunchedEffect(composeView, targetFps) {
+    val isResumed = rememberIsLifecycleResumed()
+    LaunchedEffect(composeView, targetFps, isResumed) {
+        if (!isResumed) return@LaunchedEffect
         var lastReportMs = SystemClock.uptimeMillis()
-        while (isActive) {
+        while (isActive && isResumed) {
             withFrameNanos {
                 // Mantiene attivo il flusso di controllo preDraw senza ricomposizioni Compose
                 try {
@@ -597,61 +609,29 @@ fun Modifier.iosGlassButton(
     elevated: Boolean = false,
     pressed: Boolean = false,
     tintColor: Color = Color.Transparent
-): Modifier = this
-    .clip(shape)
-    .then(
-        if (tintColor != Color.Transparent) {
-            Modifier.background(tintColor, shape)
-        } else {
-            Modifier
-        }
-    )
-    .background(
-        Brush.verticalGradient(
-            0.0f to Color.White.copy(
-                alpha = when {
-                    pressed -> 0.24f
-                    elevated -> 0.22f
-                    else -> 0.11f
-                }
-            ),
-            0.40f to Color.White.copy(
-                alpha = when {
-                    pressed -> 0.06f
-                    elevated -> 0.07f
-                    else -> 0.03f
-                }
-            ),
-            1.0f to Color.White.copy(
-                alpha = when {
-                    pressed -> 0.14f
-                    elevated -> 0.11f
-                    else -> 0.05f
-                }
+): Modifier {
+    val token = if (elevated) LiquidGlassTokens.ClearGlass else LiquidGlassTokens.RegularGlass
+    val resolvedTint = if (tintColor != Color.Transparent) tintColor else token.tintColor
+    val specularAlpha = if (pressed) {
+        (token.specularAlpha * 1.65f).coerceAtMost(0.94f)
+    } else {
+        token.specularAlpha
+    }
+    return this
+        .clip(shape)
+        .background(resolvedTint, shape)
+        .background(
+            LiquidGlassTokens.surfaceSheenBrush(
+                specularAlpha = specularAlpha,
+                tintAlphaScale = if (pressed) 0.24f else 0.14f
             )
         )
-    )
-    .border(
-        width = if (pressed) 1.0.dp else 0.8.dp,
-        brush = Brush.linearGradient(
-            0.0f to Color.White.copy(
-                alpha = when {
-                    pressed -> 0.94f
-                    elevated -> 0.72f
-                    else -> 0.48f
-                }
-            ),
-            0.45f to Color.White.copy(alpha = if (pressed) 0.28f else 0.09f),
-            1.0f to Color.White.copy(
-                alpha = when {
-                    pressed -> 0.70f
-                    elevated -> 0.46f
-                    else -> 0.26f
-                }
-            )
-        ),
-        shape = shape
-    )
+        .border(
+            width = token.borderWidth,
+            brush = LiquidGlassTokens.specularBorderBrush(specularAlpha),
+            shape = shape
+        )
+}
 
 private fun Modifier.iosGlassFallbackSurface(
     active: Boolean,
@@ -660,10 +640,12 @@ private fun Modifier.iosGlassFallbackSurface(
 ): Modifier = if (!active) {
     this
 } else {
+    val token = LiquidGlassTokens.RegularGlass
     this
         .clip(shape)
-        .background(Color.White.copy(alpha = tintAlpha.coerceIn(0.08f, 0.22f)), shape)
-        .border(1.dp, Color.White.copy(alpha = 0.20f), shape)
+        .background(token.tintColor, shape)
+        .background(LiquidGlassTokens.surfaceSheenBrush(token))
+        .border(token.borderWidth, LiquidGlassTokens.specularBorderBrush(token), shape)
 }
 
 // ------------------------------------------------------------
@@ -1455,6 +1437,7 @@ private fun findLiquidLineIndex(lines: List<LyricLine>, posMs: Long): Int {
     return ans
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 private fun PlayerDockControl(
     modifier: Modifier,
@@ -1462,17 +1445,17 @@ private fun PlayerDockControl(
     cornerRadius: Dp,
     cover: Bitmap?,
     tintColor: Color,
+    token: LiquidGlassToken = LiquidGlassTokens.ClearGlass,
+    backdropOverride: Backdrop? = null,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    LiquidGlassContainer(
+    LiquidGlassSurface(
         modifier = modifier,
-        cover = cover,
-        tintColor = tintColor,
+        token = token,
         shape = shape,
-        cornerRadius = cornerRadius,
-        preset = LiquidGlassPreset.FloatingGlass,
+        backdropOverride = backdropOverride,
         onClick = onClick,
         onLongClick = onLongClick
     ) {
@@ -1574,15 +1557,8 @@ fun LiquidGlassLyricsPlayerScreen(
 
     val showCta = !showSettingsSheet && !menuExpanded && lines.isEmpty() && title.isBlank()
 
-    DisposableEffect(context) {
-        val owner = context as? LifecycleOwner
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                BitChordListenerService.ensureConnected(context, forceRepublish = true)
-            }
-        }
-        owner?.lifecycle?.addObserver(observer)
-        onDispose { owner?.lifecycle?.removeObserver(observer) }
+    val isResumed = rememberIsLifecycleResumed {
+        BitChordListenerService.ensureConnected(context, forceRepublish = true)
     }
 
     LaunchedEffect(statusBannerText) {
@@ -1602,49 +1578,100 @@ fun LiquidGlassLyricsPlayerScreen(
 
     LaunchedEffect(syncOffsetMs) { forceNextLineSync = true }
 
-    // Pacing esatto per word-sync e progress in base a 30 / 60 / 120 FPS
-    LaunchedEffect(isPlaying, syncOffsetMs, basePositionMs, lines, targetFps) {
-        val activeFrameIntervalMs = when (targetFps) {
-            TargetFps.FPS_30 -> 33L
-            TargetFps.FPS_60 -> 16L
-            TargetFps.FPS_120 -> 8L
+    // Pacing agganciato a withFrameNanos per sweep word-by-word fluido a 30 / 60 / 120 FPS
+    LaunchedEffect(isResumed, isPlaying, syncOffsetMs, basePositionMs, lines, targetFps) {
+        val initialPos = LyricsPlaybackStore.currentPositionMs()
+        currentPosState.longValue = initialPos
+        if (lines.isEmpty()) {
+            activeIndex = -1
+        } else {
+            var initIdx = findLiquidLineIndex(lines, initialPos)
+            if (isPlaying && !forceNextLineSync && activeIndex in lines.indices && initIdx < activeIndex) {
+                val lagMs = lines[activeIndex].startMs - initialPos
+                if (lagMs in 0L..1500L) {
+                    initIdx = activeIndex
+                }
+            }
+            forceNextLineSync = false
+            if (initIdx != activeIndex) {
+                activeIndex = initIdx
+            }
         }
-        val lineOnlyIntervalMs = when (targetFps) {
-            TargetFps.FPS_30 -> 160L
-            TargetFps.FPS_60 -> 100L
-            TargetFps.FPS_120 -> 60L
+        if (!isResumed || !isPlaying) return@LaunchedEffect
+
+        val activeFrameIntervalNs = when (targetFps) {
+            TargetFps.FPS_30 -> 33_000_000L
+            TargetFps.FPS_60 -> 16_000_000L
+            TargetFps.FPS_120 -> 0L
+        }
+        val lineOnlyIntervalNs = when (targetFps) {
+            TargetFps.FPS_30 -> 120_000_000L
+            TargetFps.FPS_60 -> 80_000_000L
+            TargetFps.FPS_120 -> 48_000_000L
         }
 
-        var nextTickAt = SystemClock.uptimeMillis()
-        while (true) {
-            val pos = LyricsPlaybackStore.currentPositionMs()
-            currentPosState.longValue = pos
+        var smoothedPosMs = initialPos.toDouble()
+        var prevFrameNanos = 0L
+        var lastCommitNanos = 0L
+        while (isActive && isPlaying && isResumed) {
+            withFrameNanos { frameNanos ->
+                val dtMs = if (prevFrameNanos == 0L) {
+                    16.0
+                } else {
+                    ((frameNanos - prevFrameNanos) / 1_000_000.0).coerceIn(0.0, 50.0)
+                }
+                prevFrameNanos = frameNanos
 
-            if (lines.isEmpty()) {
-                activeIndex = -1
-            } else {
-                var idx = findLiquidLineIndex(lines, pos)
-                if (isPlaying && !forceNextLineSync && activeIndex in lines.indices && idx < activeIndex) {
-                    val lagMs = lines[activeIndex].startMs - pos
-                    if (lagMs in 0L..1500L) {
-                        idx = activeIndex
+                val playbackSpeed = LyricsPlaybackStore.speed.value.toDouble().coerceIn(0.25, 4.0)
+                smoothedPosMs += dtMs * playbackSpeed
+
+                val targetPos = LyricsPlaybackStore.currentPositionMs().toDouble()
+                val drift = targetPos - smoothedPosMs
+                when {
+                    forceNextLineSync || abs(drift) > 450.0 -> {
+                        smoothedPosMs = targetPos
+                    }
+                    drift >= 0.0 -> {
+                        val alpha = (dtMs / 110.0).coerceIn(0.06, 0.35)
+                        smoothedPosMs += drift * alpha
+                    }
+                    drift > -180.0 -> {
+                        // Smorzamento sui micro-salti indietro del listener per evitare scatti visivi
+                        val alpha = (dtMs / 400.0).coerceIn(0.0, 0.08)
+                        smoothedPosMs += drift * alpha
+                    }
+                    else -> {
+                        val alpha = (dtMs / 120.0).coerceIn(0.06, 0.35)
+                        smoothedPosMs += drift * alpha
                     }
                 }
-                forceNextLineSync = false
-                if (idx != activeIndex) {
-                    activeIndex = idx
+
+                val committedPos = smoothedPosMs.roundToLong().coerceAtLeast(0L)
+                val isAnimatingActive = activeIndex in lines.indices ||
+                    (lines.isNotEmpty() && committedPos < lines.first().startMs &&
+                        lines.first().startMs >= INSTRUMENTAL_BREAK_THRESHOLD_MS)
+                val minIntervalNs = if (isAnimatingActive) activeFrameIntervalNs else lineOnlyIntervalNs
+                if (lastCommitNanos == 0L || frameNanos - lastCommitNanos >= minIntervalNs) {
+                    lastCommitNanos = frameNanos
+                    currentPosState.longValue = committedPos
+
+                    if (lines.isEmpty()) {
+                        activeIndex = -1
+                    } else {
+                        var idx = findLiquidLineIndex(lines, committedPos)
+                        if (!forceNextLineSync && activeIndex in lines.indices && idx < activeIndex) {
+                            val lagMs = lines[activeIndex].startMs - committedPos
+                            if (lagMs in 0L..1500L) {
+                                idx = activeIndex
+                            }
+                        }
+                        forceNextLineSync = false
+                        if (idx != activeIndex) {
+                            activeIndex = idx
+                        }
+                    }
                 }
             }
-
-            if (!isPlaying) break
-            val hasWordSync = activeIndex in lines.indices && lines[activeIndex].words.isNotEmpty()
-            val stepMs = if (hasWordSync) activeFrameIntervalMs else lineOnlyIntervalMs
-            nextTickAt += stepMs
-            val now = SystemClock.uptimeMillis()
-            if (nextTickAt <= now) {
-                nextTickAt = now + stepMs
-            }
-            delay((nextTickAt - now).coerceAtLeast(1L))
         }
     }
 
@@ -1730,13 +1757,10 @@ fun LiquidGlassLyricsPlayerScreen(
                                     "Avvia ${preferredPlayer.label}"
                                 }
                                 Spacer(Modifier.height(18.dp))
-                                LiquidGlassContainer(
+                                LiquidGlassSurface(
                                     modifier = Modifier.height(50.dp),
-                                    cover = cover,
-                                    tintColor = palette.accent,
+                                    token = LiquidGlassTokens.ClearGlass,
                                     shape = RoundedCornerShape(50.dp),
-                                    cornerRadius = 25.dp,
-                                    preset = LiquidGlassPreset.FloatingGlass,
                                     onClick = effectivePlayPause,
                                     pressedScale = 0.90f
                                 ) {
@@ -1760,6 +1784,9 @@ fun LiquidGlassLyricsPlayerScreen(
                             }
                         }
                     } else {
+                        val lineTimings = remember(lines) {
+                            List(lines.size) { idx -> computeLineTimingWindow(lines, idx) }
+                        }
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -1798,6 +1825,8 @@ fun LiquidGlassLyricsPlayerScreen(
                                 val distance = if (activeIndex < 0) 2 else abs(idx - activeIndex).coerceAtMost(4)
                                 LiquidLyricLineItem(
                                     line = line,
+                                    timing = lineTimings[idx],
+                                    isFirstLine = idx == 0,
                                     isActive = idx == activeIndex,
                                     distance = distance,
                                     font = font,
@@ -1816,18 +1845,15 @@ fun LiquidGlassLyricsPlayerScreen(
                 },
                 overlayContent = {
                     // 2. HEADER FLOTTANTE IN ALTO
-                    LiquidGlassContainer(
+                    LiquidGlassSurface(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                             .padding(horizontal = 20.dp)
                             .padding(top = 10.dp),
-                        cover = cover,
-                        tintColor = palette.accent,
-                        shape = RoundedCornerShape(22.dp),
-                        cornerRadius = 22.dp,
-                        preset = LiquidGlassPreset.FloatingGlass
+                        token = LiquidGlassTokens.RegularGlass,
+                        shape = RoundedCornerShape(22.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -1859,13 +1885,10 @@ fun LiquidGlassLyricsPlayerScreen(
                                 )
                             }
                             Spacer(Modifier.width(12.dp))
-                            LiquidGlassContainer(
+                            LiquidGlassSurface(
                                 modifier = Modifier.size(44.dp),
-                                cover = cover,
-                                tintColor = palette.accent,
+                                token = LiquidGlassTokens.ClearGlass,
                                 shape = CircleShape,
-                                cornerRadius = 22.dp,
-                                preset = LiquidGlassPreset.FloatingGlass,
                                 onClick = onOpenSettings ?: { showSettingsSheet = true },
                                 pressedScale = 0.90f
                             ) {
@@ -1880,18 +1903,23 @@ fun LiquidGlassLyricsPlayerScreen(
                     }
 
                     // 3. DOCK FLOTTANTE IN BASSO
-                    LiquidGlassContainer(
+                    val dockBackdrop = rememberLayerBackdrop()
+                    val overlayBackdrop = currentLiquidGlassBackdrop() ?: currentLiquidGlassAmbientBackdrop()
+                    val dockControlBackdrop = if (overlayBackdrop != null) {
+                        rememberCombinedBackdrop(overlayBackdrop, dockBackdrop)
+                    } else {
+                        dockBackdrop
+                    }
+                    LiquidGlassSurface(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 86.dp),
-                            cover = cover,
-                            tintColor = palette.accent,
-                            shape = RoundedCornerShape(30.dp),
-                            cornerRadius = 30.dp,
-                            preset = LiquidGlassPreset.FloatingGlass
-                        ) {
+                        token = LiquidGlassTokens.RegularGlass,
+                        shape = RoundedCornerShape(30.dp),
+                        exportedBackdrop = dockBackdrop
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1920,6 +1948,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                     cornerRadius = if (compactDock) 19.dp else 21.dp,
                                     cover = cover,
                                     tintColor = palette.accent,
+                                    backdropOverride = dockControlBackdrop,
                                     onClick = effectivePrevious
                                 ) {
                                     SkipPrevIcon(size = 17.dp)
@@ -1931,6 +1960,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                     cornerRadius = if (compactDock) 26.dp else 29.dp,
                                     cover = cover,
                                     tintColor = palette.accent,
+                                    backdropOverride = dockControlBackdrop,
                                     onClick = effectivePlayPause
                                 ) {
                                     if (isPlaying) PauseIcon(size = 21.dp) else PlayIcon(size = 21.dp)
@@ -1942,6 +1972,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                     cornerRadius = if (compactDock) 19.dp else 21.dp,
                                     cover = cover,
                                     tintColor = palette.accent,
+                                    backdropOverride = dockControlBackdrop,
                                     onClick = effectiveNext
                                 ) {
                                     SkipNextIcon(size = 17.dp)
@@ -1961,6 +1992,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                     cornerRadius = 15.dp,
                                     cover = cover,
                                     tintColor = palette.accent,
+                                    backdropOverride = dockControlBackdrop,
                                     onClick = effectiveSyncMinus,
                                     onLongClick = effectiveSyncMinusCoarse
                                 ) {
@@ -1980,6 +2012,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                     cornerRadius = 15.dp,
                                     cover = cover,
                                     tintColor = palette.accent,
+                                    backdropOverride = dockControlBackdrop,
                                     onClick = {
                                         val hadTrackOffset = title.isNotBlank() &&
                                             AppPreferences.getTrackSyncOffsetMs(context, artist, title) != null
@@ -2015,6 +2048,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                     cornerRadius = 15.dp,
                                     cover = cover,
                                     tintColor = palette.accent,
+                                    backdropOverride = dockControlBackdrop,
                                     onClick = effectiveSyncPlus,
                                     onLongClick = effectiveSyncPlusCoarse
                                 ) {
@@ -2079,12 +2113,10 @@ fun LiquidGlassLyricsPlayerScreen(
             Column(
                 modifier = Modifier.width(238.dp)
             ) {
-                LiquidGlassContainer(
+                LiquidGlassSurface(
                     modifier = Modifier.fillMaxWidth(),
-                    cover = cover,
-                    tintColor = palette.accent,
-                    shape = RoundedCornerShape(26.dp),
-                    cornerRadius = 26.dp
+                    token = LiquidGlassTokens.RegularGlass,
+                    shape = RoundedCornerShape(26.dp)
                 ) {
                     Column(
                         modifier = Modifier
@@ -2207,9 +2239,10 @@ fun LiquidGlassLyricsPlayerScreen(
         ) {
             LiquidGlassContainer(
                 cover = cover,
-                tintColor = Color(0xFF0A261D),
-                shape = RoundedCornerShape(50.dp),
-                cornerRadius = 25.dp
+                tintColor = Color.Unspecified,
+                shape = CircleShape,
+                cornerRadius = 25.dp,
+                preset = LiquidGlassPreset.FloatingGlass
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2262,15 +2295,15 @@ private fun PlayerProgressBar(
     var dragFraction by remember { mutableFloatStateOf(0f) }
     val rawPositionMs = remember { mutableLongStateOf(LyricsPlaybackStore.rawPositionMs()) }
 
-    LaunchedEffect(isPlaying, targetFps, durationMs, basePositionMs) {
-        if (isPlaying) {
+    val isResumed = rememberIsLifecycleResumed()
+    LaunchedEffect(isResumed, isPlaying, targetFps, durationMs, basePositionMs) {
+        rawPositionMs.longValue = LyricsPlaybackStore.rawPositionMs()
+        if (isResumed && isPlaying) {
             val frameIntervalMs = (1000L / targetFps.fps.coerceAtLeast(1)).coerceAtLeast(8L)
-            while (true) {
+            while (isActive && isResumed && isPlaying) {
                 rawPositionMs.longValue = LyricsPlaybackStore.rawPositionMs()
                 delay(frameIntervalMs)
             }
-        } else {
-            rawPositionMs.longValue = LyricsPlaybackStore.rawPositionMs()
         }
     }
 
@@ -2403,34 +2436,220 @@ private object LyricBlurEffectCache {
     }
 }
 
-private val ActiveLyricGlowShadow = Shadow(
-    color = Color.White.copy(alpha = 0.42f),
-    offset = Offset.Zero,
-    blurRadius = 18f
+private const val INSTRUMENTAL_BREAK_THRESHOLD_MS = 3500L
+private const val HELD_LONG_NOTE_THRESHOLD_MS = 450L
+private const val UNLIT_LYRIC_ALPHA = 0.34f
+private const val WORD_SWEEP_FEATHER = 0.42f
+
+private data class LineTimingWindow(
+    val vocalEndMs: Long,
+    val hasExplicitWordSync: Boolean,
+    val hasInstrumentalBreakAfter: Boolean,
+    val breakStartMs: Long,
+    val breakEndMs: Long
 )
 
+private fun computeLineTimingWindow(
+    lines: List<LyricLine>,
+    index: Int
+): LineTimingWindow {
+    val line = lines[index]
+    val nextLine = lines.getOrNull(index + 1)
+    if (nextLine == null) {
+        return LineTimingWindow(
+            vocalEndMs = line.endMs.coerceAtLeast(line.startMs + 800L),
+            hasExplicitWordSync = line.words.size >= 2,
+            hasInstrumentalBreakAfter = false,
+            breakStartMs = 0L,
+            breakEndMs = 0L
+        )
+    }
+
+    val nextStart = nextLine.startMs
+    val estimatedVocalMsByText = (line.fullText.trim().length * 90L).coerceIn(1500L, 4500L)
+    val looksLikeRealWordSync = line.words.size >= 2 &&
+        (line.words[line.words.lastIndex - 1].endMs - line.startMs) <= estimatedVocalMsByText + 1200L
+
+    // Se il modello ha già un endMs esplicito prima della riga successiva, usalo direttamente
+    if (line.endMs in (line.startMs + 400L) until nextStart) {
+        val gap = nextStart - line.endMs
+        return LineTimingWindow(
+            vocalEndMs = line.endMs,
+            hasExplicitWordSync = looksLikeRealWordSync,
+            hasInstrumentalBreakAfter = gap >= INSTRUMENTAL_BREAK_THRESHOLD_MS,
+            breakStartMs = line.endMs,
+            breakEndMs = nextStart
+        )
+    }
+
+    // LRC standard (endMs == nextStart): stima la fine del cantato se segue una pausa >= 3500ms
+    val rawSpan = (nextStart - line.startMs).coerceAtLeast(800L)
+    val estimatedVocalMs = if (looksLikeRealWordSync && line.words.last().startMs > line.startMs) {
+        val lastWord = line.words.last()
+        val lastWordEstMs = (lastWord.text.trim().length * 150L).coerceIn(700L, 2400L)
+        ((lastWord.startMs - line.startMs) + lastWordEstMs).coerceAtLeast(1200L)
+    } else {
+        estimatedVocalMsByText
+    }
+    val candidateVocalEnd = (line.startMs + estimatedVocalMs).coerceAtMost(nextStart)
+    val gap = nextStart - candidateVocalEnd
+    return if (gap >= INSTRUMENTAL_BREAK_THRESHOLD_MS && rawSpan >= estimatedVocalMs + INSTRUMENTAL_BREAK_THRESHOLD_MS) {
+        LineTimingWindow(
+            vocalEndMs = candidateVocalEnd,
+            hasExplicitWordSync = looksLikeRealWordSync,
+            hasInstrumentalBreakAfter = true,
+            breakStartMs = candidateVocalEnd,
+            breakEndMs = nextStart
+        )
+    } else {
+        LineTimingWindow(
+            vocalEndMs = nextStart.coerceAtLeast(line.startMs + 800L),
+            hasExplicitWordSync = looksLikeRealWordSync,
+            hasInstrumentalBreakAfter = false,
+            breakStartMs = 0L,
+            breakEndMs = 0L
+        )
+    }
+}
+
+private fun buildEffectiveWords(
+    line: LyricLine,
+    timing: LineTimingWindow
+): List<LyricWord> {
+    if (line.words.isEmpty()) return emptyList()
+    if (!timing.hasInstrumentalBreakAfter) return line.words
+
+    if (timing.hasExplicitWordSync) {
+        return line.words.mapIndexed { idx, w ->
+            if (idx == line.words.lastIndex) {
+                w.copy(endMs = timing.vocalEndMs.coerceAtLeast(w.startMs + 120L))
+            } else {
+                w
+            }
+        }
+    }
+
+    // Rimappa le parole sintetiche proporzionalmente dentro [line.startMs .. timing.vocalEndMs]
+    val totalChars = line.words.sumOf { it.text.trim().length.coerceAtLeast(1) }.coerceAtLeast(1)
+    val vocalDuration = (timing.vocalEndMs - line.startMs).coerceAtLeast(500L)
+    var cursor = line.startMs
+    return line.words.mapIndexed { idx, w ->
+        val slice = (vocalDuration * w.text.trim().length.coerceAtLeast(1)) / totalChars
+        val wStart = cursor
+        val wEnd = if (idx == line.words.lastIndex) timing.vocalEndMs else (cursor + slice)
+        cursor = wEnd
+        w.copy(startMs = wStart, endMs = wEnd.coerceAtLeast(wStart + 80L))
+    }
+}
+
+private fun groupWordsIntoClusters(words: List<LyricWord>): List<List<LyricWord>> {
+    if (words.isEmpty()) return emptyList()
+    val clusters = ArrayList<List<LyricWord>>(words.size)
+    var current = ArrayList<LyricWord>(2)
+    for (w in words) {
+        if (w.text.isBlank()) continue
+        current.add(w)
+        if (w.text.last().isWhitespace()) {
+            clusters.add(current)
+            current = ArrayList(2)
+        }
+    }
+    if (current.isNotEmpty()) {
+        clusters.add(current)
+    }
+    return clusters
+}
+
+private fun sweepAlphaAt(u: Float, front: Float, feather: Float): Float {
+    val t = ((front + feather * 0.5f - u) / feather).coerceIn(0f, 1f)
+    val smooth = t * t * (3f - 2f * t)
+    return UNLIT_LYRIC_ALPHA + (1f - UNLIT_LYRIC_ALPHA) * smooth
+}
+
+private val UnlitSweepBrush = androidx.compose.ui.graphics.SolidColor(
+    Color.White.copy(alpha = UNLIT_LYRIC_ALPHA)
+)
+private val LitSweepBrush = androidx.compose.ui.graphics.SolidColor(Color.White)
+
+private fun buildSweepBrush(
+    progress: Float,
+    widthPx: Float
+): Brush {
+    if (widthPx <= 1f) {
+        val alpha = UNLIT_LYRIC_ALPHA + (1f - UNLIT_LYRIC_ALPHA) * progress.coerceIn(0f, 1f)
+        return androidx.compose.ui.graphics.SolidColor(Color.White.copy(alpha = alpha))
+    }
+    val p = progress.coerceIn(0f, 1f)
+    if (p <= 0.001f) return UnlitSweepBrush
+    if (p >= 0.999f) return LitSweepBrush
+
+    val feather = WORD_SWEEP_FEATHER
+    val front = -feather * 0.5f + p * (1f + feather)
+    val u1 = (front - feather * 0.5f).coerceIn(0.01f, 0.97f)
+    val u2 = front.coerceIn(u1, 0.98f)
+    val u3 = (front + feather * 0.5f).coerceIn(u2, 0.99f)
+
+    return Brush.horizontalGradient(
+        0f to Color.White.copy(alpha = sweepAlphaAt(0f, front, feather)),
+        u1 to Color.White.copy(alpha = sweepAlphaAt(u1, front, feather)),
+        u2 to Color.White.copy(alpha = sweepAlphaAt(u2, front, feather)),
+        u3 to Color.White.copy(alpha = sweepAlphaAt(u3, front, feather)),
+        1f to Color.White.copy(alpha = sweepAlphaAt(1f, front, feather)),
+        startX = 0f,
+        endX = widthPx
+    )
+}
+
+private fun computeHeldNoteEnvelope(rawProgress: Float): Float {
+    if (rawProgress <= 0.005f || rawProgress >= 0.995f) return 0f
+    return when {
+        rawProgress <= 0.42f -> EaseInOutCubic.transform((rawProgress / 0.42f).coerceIn(0f, 1f))
+        rawProgress < 0.64f -> 1f
+        else -> 1f - EaseInOutCubic.transform(((rawProgress - 0.64f) / 0.36f).coerceIn(0f, 1f))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LiquidLyricLineItem(
     line: LyricLine,
+    timing: LineTimingWindow,
+    isFirstLine: Boolean,
     isActive: Boolean,
     distance: Int,
     font: FontFamily,
     currentPosProvider: () -> Long,
     onClick: () -> Unit
 ) {
+    val isInIntroBreak by remember(isFirstLine, line) {
+        derivedStateOf {
+            isFirstLine &&
+                line.startMs >= INSTRUMENTAL_BREAK_THRESHOLD_MS &&
+                currentPosProvider() < line.startMs
+        }
+    }
+    val isInPostBreak by remember(isActive, timing) {
+        derivedStateOf {
+            isActive &&
+                timing.hasInstrumentalBreakAfter &&
+                currentPosProvider().let { it >= timing.breakStartMs && it < timing.breakEndMs }
+        }
+    }
+
     val targetAlpha = when {
+        isInPostBreak -> 0.56f
         isActive -> 1f
-        distance == 1 -> 0.48f
-        distance == 2 -> 0.31f
-        distance == 3 -> 0.20f
-        else -> 0.13f
+        distance == 1 -> 0.46f
+        distance == 2 -> 0.30f
+        distance == 3 -> 0.19f
+        else -> 0.12f
     }
     val targetScale = when {
-        isActive -> 1.0f
-        distance == 1 -> 0.96f
-        distance == 2 -> 0.94f
-        distance == 3 -> 0.92f
-        else -> 0.90f
+        isActive && !isInPostBreak -> 1.0f
+        distance == 1 -> 0.85f
+        distance == 2 -> 0.82f
+        distance == 3 -> 0.79f
+        else -> 0.76f
     }
     val targetBlurDp = when {
         isActive -> 0f
@@ -2448,14 +2667,14 @@ private fun LiquidLyricLineItem(
     val animatedScale by animateFloatAsState(
         targetValue = targetScale,
         animationSpec = spring(
-            dampingRatio = 0.80f,
+            dampingRatio = 0.78f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "lyricScale"
     )
     val animatedBlurDp by animateFloatAsState(
         targetValue = targetBlurDp,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "lyricBlur"
     )
 
@@ -2465,7 +2684,7 @@ private fun LiquidLyricLineItem(
             alpha = animatedAlpha
             scaleX = animatedScale
             scaleY = animatedScale
-            transformOrigin = TransformOrigin(0.5f, 0.5f)
+            transformOrigin = TransformOrigin(0f, 0.5f)
             val blurPx = animatedBlurDp * density
             renderEffect = if (blurPx >= 0.8f) LyricBlurEffectCache.forRadiusPx(blurPx) else null
         }
@@ -2475,65 +2694,250 @@ private fun LiquidLyricLineItem(
             onClick = onClick
         )
 
-    if (isActive && line.words.isNotEmpty()) {
-        val posMs = currentPosProvider()
-        val annotated = buildAnnotatedString {
-            line.words.forEach { w ->
-                val spanMs = if (w.endMs > w.startMs) {
-                    (w.endMs - w.startMs).coerceIn(180L, 560L)
-                } else {
-                    260L
-                }
-                val raw = ((posMs - w.startMs).toFloat() / spanMs.toFloat()).coerceIn(0f, 1f)
-                val smooth = raw * raw * (3f - 2f * raw)
-                val wordAlpha = 0.36f + 0.64f * smooth
-                val lift = if (raw > 0.001f && raw < 0.999f) {
-                    (sin(raw * PI) * 0.06).toFloat()
-                } else {
-                    0f
-                }
-                withStyle(
-                    SpanStyle(
-                        color = Color.White.copy(alpha = wordAlpha),
-                        fontWeight = FontWeight.Bold,
-                        shadow = if (smooth > 0.05f) {
-                            Shadow(
-                                color = Color.White.copy(alpha = 0.45f * smooth),
-                                offset = Offset.Zero,
-                                blurRadius = 14f * smooth
-                            )
-                        } else {
-                            null
-                        },
-                        baselineShift = if (lift > 0.002f) BaselineShift(lift) else null
-                    )
-                ) {
-                    append(w.text)
-                }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (isFirstLine && line.startMs >= INSTRUMENTAL_BREAK_THRESHOLD_MS) {
+            AnimatedVisibility(
+                visible = isInIntroBreak,
+                enter = fadeIn(tween(300)) + scaleIn(
+                    initialScale = 0.72f,
+                    animationSpec = tween(300, easing = EaseInOutCubic)
+                ) + expandVertically(tween(300)),
+                exit = fadeOut(tween(300)) + scaleOut(
+                    targetScale = 0.72f,
+                    animationSpec = tween(300, easing = EaseInOutCubic)
+                ) + shrinkVertically(tween(300))
+            ) {
+                InstrumentalBreakDotsRow(
+                    startMs = 0L,
+                    endMs = line.startMs.coerceAtLeast(1L),
+                    currentPosProvider = currentPosProvider,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
             }
         }
-        Text(
-            text = annotated,
-            fontFamily = font,
-            color = Color.White,
-            fontSize = 27.sp,
-            lineHeight = 34.sp,
-            letterSpacing = (-0.6).sp,
-            fontWeight = FontWeight.Bold,
-            modifier = rowModifier
-        )
-    } else {
-        Text(
-            text = line.fullText,
-            fontFamily = font,
-            color = Color.White,
-            fontSize = if (isActive) 27.sp else 21.sp,
-            lineHeight = if (isActive) 34.sp else 28.sp,
-            letterSpacing = if (isActive) (-0.6).sp else (-0.35).sp,
-            fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-            style = if (isActive) TextStyle(shadow = ActiveLyricGlowShadow) else TextStyle.Default,
-            modifier = rowModifier
-        )
+
+        Crossfade(
+            targetState = isActive,
+            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+            label = "lyricLineActiveCrossfade"
+        ) { activeState ->
+            if (activeState && line.words.isNotEmpty()) {
+                val wordClusters = remember(line, timing) {
+                    groupWordsIntoClusters(buildEffectiveWords(line, timing))
+                }
+                FlowRow(
+                    modifier = rowModifier.padding(vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    wordClusters.forEach { cluster ->
+                        if (cluster.size == 1) {
+                            val word = cluster[0]
+                            LyricWordSweepText(
+                                wordText = word.text.trim(),
+                                startMs = word.startMs,
+                                endMs = word.endMs,
+                                currentPosProvider = currentPosProvider,
+                                font = font
+                            )
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                cluster.forEachIndexed { idx, part ->
+                                    val partText = if (idx == cluster.lastIndex) part.text.trimEnd() else part.text
+                                    LyricWordSweepText(
+                                        wordText = partText,
+                                        startMs = part.startMs,
+                                        endMs = part.endMs,
+                                        currentPosProvider = currentPosProvider,
+                                        font = font
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (activeState) {
+                val lineDurationMs = remember(line, timing) {
+                    (timing.vocalEndMs - line.startMs).coerceAtLeast(1L)
+                }
+                Text(
+                    text = line.fullText,
+                    fontFamily = font,
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    lineHeight = 33.sp,
+                    letterSpacing = (-0.55).sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = rowModifier
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            val posMs = currentPosProvider()
+                            val lineProgress = ((posMs - line.startMs).toFloat() / lineDurationMs.toFloat()).coerceIn(0f, 1f)
+                            drawContent()
+                            drawRect(
+                                brush = buildSweepBrush(lineProgress, size.width),
+                                blendMode = BlendMode.SrcIn
+                            )
+                        }
+                )
+            } else {
+                Text(
+                    text = line.fullText,
+                    fontFamily = font,
+                    color = Color.White,
+                    fontSize = 26.sp,
+                    lineHeight = 33.sp,
+                    letterSpacing = (-0.55).sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = rowModifier
+                )
+            }
+        }
+
+        if (timing.hasInstrumentalBreakAfter) {
+            AnimatedVisibility(
+                visible = isInPostBreak,
+                enter = fadeIn(tween(300)) + scaleIn(
+                    initialScale = 0.72f,
+                    animationSpec = tween(300, easing = EaseInOutCubic)
+                ) + expandVertically(tween(300)),
+                exit = fadeOut(tween(300)) + scaleOut(
+                    targetScale = 0.72f,
+                    animationSpec = tween(300, easing = EaseInOutCubic)
+                ) + shrinkVertically(tween(300))
+            ) {
+                InstrumentalBreakDotsRow(
+                    startMs = timing.breakStartMs,
+                    endMs = timing.breakEndMs,
+                    currentPosProvider = currentPosProvider,
+                    modifier = Modifier.padding(top = 18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricWordSweepText(
+    wordText: String,
+    startMs: Long,
+    endMs: Long,
+    currentPosProvider: () -> Long,
+    font: FontFamily
+) {
+    val wordDurationMs = remember(startMs, endMs) { (endMs - startMs).coerceAtLeast(1L) }
+    val overlapLeadMs = remember(wordDurationMs) { (wordDurationMs / 4L).coerceAtMost(75L) }
+    val overlapTailMs = remember(wordDurationMs) { (wordDurationMs / 4L).coerceAtMost(85L) }
+    val sweepStartMs = remember(startMs, overlapLeadMs) { startMs - overlapLeadMs }
+    val sweepDurationMs = remember(startMs, endMs, overlapLeadMs, overlapTailMs) {
+        ((endMs + overlapTailMs) - (startMs - overlapLeadMs)).coerceAtLeast(1L)
+    }
+    val isLongNoteEligible = wordDurationMs >= HELD_LONG_NOTE_THRESHOLD_MS
+
+    Text(
+        text = wordText,
+        fontFamily = font,
+        color = Color.White,
+        fontSize = 26.sp,
+        lineHeight = 33.sp,
+        letterSpacing = (-0.55).sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .drawBehind {
+                if (isLongNoteEligible) {
+                    val posMs = currentPosProvider()
+                    val rawProgress = ((posMs - startMs).toFloat() / wordDurationMs.toFloat()).coerceIn(0f, 1f)
+                    val holdEnv = computeHeldNoteEnvelope(rawProgress)
+                    if (holdEnv > 0.02f) {
+                        val radius = (size.maxDimension * 0.72f).coerceAtLeast(1f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                0f to Color.White.copy(alpha = 0.24f * holdEnv),
+                                1f to Color.Transparent,
+                                center = center,
+                                radius = radius
+                            ),
+                            radius = radius,
+                            center = center
+                        )
+                    }
+                }
+            }
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                if (isLongNoteEligible) {
+                    val posMs = currentPosProvider()
+                    val rawProgress = ((posMs - startMs).toFloat() / wordDurationMs.toFloat()).coerceIn(0f, 1f)
+                    val holdEnv = computeHeldNoteEnvelope(rawProgress)
+                    if (holdEnv > 0.001f) {
+                        translationY = -3.dp.toPx() * holdEnv
+                        val s = 1f + 0.04f * holdEnv
+                        scaleX = s
+                        scaleY = s
+                        transformOrigin = TransformOrigin(0.5f, 0.65f)
+                    }
+                }
+            }
+            .drawWithContent {
+                val posMs = currentPosProvider()
+                val sweepProgress = ((posMs - sweepStartMs).toFloat() / sweepDurationMs.toFloat()).coerceIn(0f, 1f)
+                drawContent()
+                drawRect(
+                    brush = buildSweepBrush(sweepProgress, size.width),
+                    blendMode = BlendMode.SrcIn
+                )
+            }
+    )
+}
+
+@Composable
+private fun InstrumentalBreakDotsRow(
+    startMs: Long,
+    endMs: Long,
+    currentPosProvider: () -> Long,
+    modifier: Modifier = Modifier
+) {
+    val spanMs = remember(startMs, endMs) { (endMs - startMs).coerceAtLeast(1L) }
+    Canvas(
+        modifier = modifier
+            .padding(vertical = 4.dp)
+            .size(width = 70.dp, height = 18.dp)
+    ) {
+        val posMs = currentPosProvider()
+        val progress = ((posMs - startMs).toFloat() / spanMs.toFloat()).coerceIn(0f, 1f)
+        val breatheWave = (0.5f + 0.5f * sin(posMs / 280.0)).toFloat()
+        val baseRadius = 5.5.dp.toPx()
+        val haloBaseRadius = 8.dp.toPx()
+        val pitchPx = 27.dp.toPx()
+        val startCenterX = 8.dp.toPx()
+        val cy = size.height * 0.5f
+
+        for (dotIdx in 0 until 3) {
+            val dotFill = ((progress * 3f) - dotIdx).coerceIn(0f, 1f)
+            val isCurrentDot = dotIdx == (progress * 3f).toInt().coerceIn(0, 2)
+            val pulse = if (isCurrentDot) {
+                (sin(dotFill * PI).toFloat() * 0.55f + breatheWave * 0.45f).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val dotAlpha = (0.24f + 0.74f * dotFill + 0.10f * pulse).coerceIn(0.24f, 1f)
+            val dotScale = 0.88f + 0.14f * dotFill + 0.16f * pulse
+            val haloAlpha = (0.28f * pulse + 0.16f * dotFill).coerceIn(0f, 0.42f)
+            val center = Offset(startCenterX + dotIdx * pitchPx, cy)
+
+            if (haloAlpha > 0.02f) {
+                drawCircle(
+                    color = Color.White.copy(alpha = haloAlpha),
+                    radius = haloBaseRadius * dotScale,
+                    center = center
+                )
+            }
+            drawCircle(
+                color = Color.White.copy(alpha = dotAlpha),
+                radius = baseRadius * dotScale,
+                center = center
+            )
+        }
     }
 }
 
@@ -2602,6 +3006,7 @@ private fun LiquidSettingsModal(
             ),
         contentAlignment = Alignment.BottomCenter
     ) {
+        val modalShape = LiquidGlassTokens.FrostedSheetGlass.defaultShape
         LiquidGlassContainer(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2610,8 +3015,9 @@ private fun LiquidSettingsModal(
                 .padding(horizontal = 14.dp, vertical = 14.dp),
             cover = cover,
             tintColor = tintColor,
-            shape = RoundedCornerShape(36.dp),
-            cornerRadius = 36.dp
+            shape = modalShape,
+            cornerRadius = LiquidGlassTokens.FrostedSheetGlass.cornerRadius,
+            preset = LiquidGlassPreset.SheetGlass
         ) {
             Column(
                 modifier = Modifier
@@ -3042,7 +3448,10 @@ private fun LiquidSettingsModal(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .iosGlassButton(RoundedCornerShape(22.dp), elevated = false)
+                    .iosGlassButton(
+                        LiquidGlassTokens.concentricShape(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 20.dp),
+                        elevated = false
+                    )
                     .padding(horizontal = 12.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -3115,7 +3524,10 @@ private fun DiagnosticRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .iosGlassButton(RoundedCornerShape(18.dp), elevated = false)
+            .iosGlassButton(
+                LiquidGlassTokens.concentricShape(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 20.dp),
+                elevated = false
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
@@ -3442,4 +3854,26 @@ private fun formatPlayerTime(ms: Long): String {
     val min = totalSec / 60
     val sec = totalSec % 60
     return String.format(Locale.US, "%02d:%02d", min, sec)
+}
+
+@Composable
+private fun rememberIsLifecycleResumed(onResume: (() -> Unit)? = null): Boolean {
+    val context = LocalContext.current
+    val owner = context as? LifecycleOwner
+    var isResumed by remember(owner) {
+        mutableStateOf(owner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) ?: true)
+    }
+    val currentOnResume by rememberUpdatedState(onResume)
+    DisposableEffect(owner) {
+        if (owner == null) return@DisposableEffect onDispose { }
+        val observer = LifecycleEventObserver { _, event ->
+            isResumed = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                currentOnResume?.invoke()
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    return isResumed
 }

@@ -370,14 +370,11 @@ object LyricsRepository {
     }
 
     fun extractPalette(bitmap: Bitmap?): CoverPalette {
-        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
-            return CoverPalette()
-        }
-        val p = Palette.from(bitmap).maximumColorCount(12).generate()
+        val extracted = AlbumPaletteExtractor.extract(bitmap) ?: return CoverPalette()
         return CoverPalette(
-            primary = Color(p.getDarkVibrantColor(0xFF282038.toInt())),
-            secondary = Color(p.getDarkMutedColor(0xFF14111C.toInt())),
-            accent = Color(p.getVibrantColor(0xFF564787.toInt()))
+            primary = Color(extracted.bgColor1),
+            secondary = Color(extracted.bgColor2),
+            accent = Color(extracted.lyricColor)
         )
     }
 }

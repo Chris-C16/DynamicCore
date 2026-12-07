@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import com.dynamiccore.core.ui.glass.LiquidGlassPalette
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 
 private val DynamicCoreDarkColors = darkColorScheme(
     primary = LiquidGlassPalette.Accent,
@@ -16,12 +17,12 @@ private val DynamicCoreDarkColors = darkColorScheme(
     onSecondary = LiquidGlassPalette.Background,
     tertiary = Color(0xFFC1CCD8),
     background = LiquidGlassPalette.Background,
-    surface = LiquidGlassPalette.Surface,
-    surfaceVariant = Color(0xFF1A202C),
+    surface = LiquidGlassTokens.RegularGlass.tintColor,
+    surfaceVariant = LiquidGlassTokens.FrostedSheetGlass.tintColor,
     onBackground = LiquidGlassPalette.PrimaryText,
     onSurface = LiquidGlassPalette.PrimaryText,
     onSurfaceVariant = LiquidGlassPalette.SecondaryText,
-    outline = Color(0xFF465064)
+    outline = Color.White.copy(alpha = LiquidGlassTokens.RegularGlass.specularAlpha * 0.55f)
 )
 
 private val DynamicCoreTypography = Typography().run {

@@ -737,9 +737,10 @@ class HyperIslandNotifier(private val context: Context) {
         hasSyncedLyrics: Boolean
     ): CharSequence {
         val sb = SpannableStringBuilder()
-        if (prev.isNotBlank()) appendStyledLine(sb, prev, isPrimary = false, color = Color.argb(185, 255, 255, 255), scale = 0.88f)
+        val sideBodyColor = ColorUtils.setAlphaComponent(accentColor, (255 * 0.55f).roundToInt())
+        if (prev.isNotBlank()) appendStyledLine(sb, prev, isPrimary = false, color = sideBodyColor, scale = 0.88f)
         if (curr.isNotBlank()) appendStyledLine(sb, curr, isPrimary = true, color = accentColor, scale = 1.12f)
-        if (next.isNotBlank()) appendStyledLine(sb, next, isPrimary = false, color = Color.argb(185, 255, 255, 255), scale = 0.88f)
+        if (next.isNotBlank()) appendStyledLine(sb, next, isPrimary = false, color = sideBodyColor, scale = 0.88f)
         return sb
     }
 
@@ -778,7 +779,7 @@ class HyperIslandNotifier(private val context: Context) {
             rv.setImageViewBitmap(R.id.iv_disc_cover, getPausedDiscBitmap(vinyl.baseDisc, lastSpinStep))
         }
 
-        val sideLineColor = Color.argb(140, 255, 255, 255)
+        val sideLineColor = ColorUtils.setAlphaComponent(theme.activeLyricColor, (255 * 0.55f).roundToInt())
 
         if (prev.isNotBlank()) {
             rv.setViewVisibility(R.id.tv_lyric_prev, View.VISIBLE)
@@ -1051,183 +1052,47 @@ class HyperIslandNotifier(private val context: Context) {
 
     private fun neutralExpandedTheme(): ExpandedTwoToneTheme {
         return ExpandedTwoToneTheme(
-            bgStartColor = Color.HSVToColor(255, floatArrayOf(222f, 0.68f, 0.29f)),
-            bgEndColor = Color.HSVToColor(255, floatArrayOf(222f, 0.58f, 0.14f)),
+            bgStartColor = 0xFF282038.toInt(),
+            bgEndColor = 0xFF14111C.toInt(),
             activeLyricColor = Color.WHITE,
-            dominantRingColor = Color.WHITE
+            dominantRingColor = 0xFF8B7AB8.toInt(),
+            accentColor = 0xFF564787.toInt()
         )
     }
 
-    private fun extractTwoTonePalette(bitmap: Bitmap): ExpandedTwoToneTheme {
-        return try {
-            if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
-                return neutralExpandedTheme()
+    private fun resolveExpandedTheme(cover: Bitmap?, palette: CoverPalette): ExpandedTwoToneTheme {
+        if (cover != null && !cover.isRecycled && cover.width > 0 && cover.height > 0) {
+            if (cachedThemeCoverRef === cover) {
+                cachedTwoToneTheme?.let { return it }
             }
-
-            val cropWidth = (bitmap.width * 0.8f).roundToInt().coerceIn(1, bitmap.width)
-            val cropHeight = (bitmap.height * 0.8f).roundToInt().coerceIn(1, bitmap.height)
-            val cropped = Bitmap.createBitmap(
-                bitmap,
-                (bitmap.width - cropWidth) / 2,
-                (bitmap.height - cropHeight) / 2,
-                cropWidth,
-                cropHeight
-            )
-            val mini = Bitmap.createScaledBitmap(cropped, 48, 48, true)
-            if (cropped !== bitmap && cropped !== mini) cropped.recycle()
-
-            val bucketCount = IntArray(24)
-            val saturationSum = FloatArray(24)
-            val valueSum = FloatArray(24)
-            for (y in 0 until mini.height) {
-                for (x in 0 until mini.width) {
-                    val pixel = mini.getPixel(x, y)
-                    if (Color.alpha(pixel) < 128) continue
-                    Color.colorToHSV(pixel, hsvBuffer)
-                    val saturation = hsvBuffer[1]
-                    val value = hsvBuffer[2]
-                    if (
-                        value < 0.15f ||
-                        (value > 0.92f && saturation < 0.20f) ||
-                        saturation < 0.22f
-                    ) continue
-
-                    val bucket = (hsvBuffer[0] / 15f).toInt().coerceIn(0, 23)
-                    bucketCount[bucket]++
-                    saturationSum[bucket] += saturation
-                    valueSum[bucket] += value
-                }
-            }
-            if (mini !== bitmap && !mini.isRecycled) mini.recycle()
-            if (cropped !== bitmap && cropped !== mini && !cropped.isRecycled) cropped.recycle()
-
-            val bucketHue = FloatArray(24) { it * 15f + 7.5f }
-            val bucketSaturation = FloatArray(24)
-            val bucketValue = FloatArray(24)
-            val bucketScore = FloatArray(24)
-            for (i in bucketCount.indices) {
-                if (bucketCount[i] == 0) continue
-                bucketSaturation[i] = saturationSum[i] / bucketCount[i]
-                bucketValue[i] = valueSum[i] / bucketCount[i]
-                bucketScore[i] = bucketCount[i] * (0.35f + bucketSaturation[i] * bucketSaturation[i])
-            }
-
-            var dominantBucket = -1
-            for (i in bucketScore.indices) {
-                if (bucketCount[i] == 0) continue
-                if (dominantBucket < 0 || bucketScore[i] > bucketScore[dominantBucket]) {
-                    dominantBucket = i
-                }
-            }
-
-            val dominantHue = if (dominantBucket >= 0) bucketHue[dominantBucket] else 222f
-            val dominantSaturation = if (dominantBucket >= 0) {
-                bucketSaturation[dominantBucket].coerceIn(0.58f, 0.78f)
-            } else {
-                0.68f
-            }
-            val dominantValue = if (dominantBucket >= 0) {
-                bucketValue[dominantBucket]
-            } else {
-                0.29f
-            }
-            val bgStartColor = Color.HSVToColor(
-                255,
-                floatArrayOf(dominantHue, dominantSaturation, dominantValue.coerceIn(0.25f, 0.32f))
-            )
-
-            var secondaryBucket = -1
-            for (i in bucketScore.indices) {
-                if (i == dominantBucket || bucketCount[i] == 0) continue
-                val rawHueDistance = abs(bucketHue[i] - dominantHue)
-                val hueDistance = min(rawHueDistance, 360f - rawHueDistance)
-                if (hueDistance < 35f) continue
-                if (secondaryBucket < 0 || bucketScore[i] > bucketScore[secondaryBucket]) {
-                    secondaryBucket = i
-                }
-            }
-
-            val secondaryHue: Float
-            val secondarySaturation: Float
-            val secondaryValue: Float
-            if (secondaryBucket >= 0) {
-                secondaryHue = bucketHue[secondaryBucket]
-                secondarySaturation = bucketSaturation[secondaryBucket].coerceIn(0.45f, 0.90f)
-                secondaryValue = bucketValue[secondaryBucket].coerceAtLeast(0.72f)
-            } else {
-                secondaryHue = (dominantHue + 25f) % 360f
-                secondarySaturation = 0.75f
-                secondaryValue = 0.92f
-            }
-
-            val hueDelta = ((secondaryHue - dominantHue + 540f) % 360f) - 180f
-            val bgEndHue = (dominantHue + hueDelta * 0.18f + 360f) % 360f
-            val bgEndSaturation = dominantSaturation.coerceIn(0.50f, 0.70f)
-            val bgEndValue = dominantValue.coerceIn(0.11f, 0.16f)
-            val bgEndColor = Color.HSVToColor(
-                255,
-                floatArrayOf(bgEndHue, bgEndSaturation, bgEndValue)
-            )
-
-            val dominantRingColor = Color.HSVToColor(
-                255,
-                floatArrayOf(dominantHue, dominantSaturation.coerceAtLeast(0.78f), dominantValue.coerceAtLeast(0.90f))
-            )
-            val accentColor = Color.HSVToColor(
-                255,
-                floatArrayOf(secondaryHue, secondarySaturation, secondaryValue.coerceAtMost(1f))
-            )
-            val activeLyricColor = enforceContrastRatio(accentColor, bgStartColor, minRatio = 5.5)
-
-            ExpandedTwoToneTheme(
-                bgStartColor = bgStartColor,
-                bgEndColor = bgEndColor,
-                activeLyricColor = activeLyricColor,
-                dominantRingColor = dominantRingColor,
-                accentColor = accentColor
-            )
-        } catch (_: Throwable) {
-            neutralExpandedTheme()
-        }
-    }
-
-    private fun enforceContrastRatio(fgColor: Int, bgColor: Int, minRatio: Double): Int {
-        if (ColorUtils.calculateContrast(fgColor, bgColor) >= minRatio) {
-            return fgColor
-        }
-        val hsv = FloatArray(3)
-        Color.colorToHSV(fgColor, hsv)
-        var candidate = fgColor
-        for (step in 1..20) {
-            val factor = step / 20f
-            hsv[2] = (hsv[2] + (1f - hsv[2]) * 0.34f).coerceAtMost(1f)
-            hsv[1] = (hsv[1] * (1f - 0.16f * factor)).coerceAtLeast(0.06f)
-            candidate = Color.HSVToColor(255, hsv)
-            if (step >= 10) {
-                candidate = ColorUtils.blendARGB(candidate, Color.rgb(255, 250, 244), 0.25f)
-                Color.colorToHSV(candidate, hsv)
-            }
-            if (ColorUtils.calculateContrast(candidate, bgColor) >= minRatio) {
-                return candidate
+            val extracted = AlbumPaletteExtractor.extract(cover)
+            if (extracted != null) {
+                val resolved = ExpandedTwoToneTheme(
+                    bgStartColor = extracted.bgColor1,
+                    bgEndColor = extracted.bgColor2,
+                    activeLyricColor = extracted.lyricColor,
+                    dominantRingColor = extracted.ringAccentColor,
+                    accentColor = extracted.lyricColor
+                )
+                cachedThemeCoverRef = cover
+                cachedTwoToneTheme = resolved
+                return resolved
             }
         }
-        val fallbackColor = if (ColorUtils.calculateContrast(Color.BLACK, bgColor) >= minRatio) {
-            Color.BLACK
-        } else {
-            Color.WHITE
-        }
-        return fallbackColor
-    }
-
-    private fun resolveExpandedTheme(palette: CoverPalette): ExpandedTwoToneTheme {
         val primaryColor = palette.primary.toArgb()
         val secondaryColor = palette.secondary.toArgb()
         val accentColor = palette.accent.toArgb()
+        val activeLyricColor = AlbumPaletteExtractor.enforceDualContrastRatio(
+            fgColor = accentColor,
+            bgColor1 = primaryColor,
+            bgColor2 = secondaryColor,
+            minRatio = 6.0
+        )
         return ExpandedTwoToneTheme(
             bgStartColor = primaryColor,
             bgEndColor = secondaryColor,
-            activeLyricColor = enforceContrastRatio(accentColor, primaryColor, minRatio = 5.5),
-            dominantRingColor = accentColor,
+            activeLyricColor = activeLyricColor,
+            dominantRingColor = activeLyricColor,
             accentColor = accentColor
         )
     }
@@ -1287,7 +1152,7 @@ class HyperIslandNotifier(private val context: Context) {
             audioSpecBadge = audioSpecBadge,
             forcePhase3Flash = forcePhase3Flash
         )
-        val theme = resolveExpandedTheme(palette)
+        val theme = resolveExpandedTheme(cover, palette)
         val (prevText, currText, nextText) = resolveDisplayLines(
             prevLyric = prevLyric,
             currentLine = currentLine,
@@ -1343,7 +1208,7 @@ class HyperIslandNotifier(private val context: Context) {
             audioSpecBadge = audioSpecBadge,
             forcePhase3Flash = forcePhase3Flash
         )
-        val theme = resolveExpandedTheme(palette)
+        val theme = resolveExpandedTheme(cover, palette)
         val (prevText, currText, nextText) = resolveDisplayLines(
             prevLyric = prevLyric,
             currentLine = currentLine,
@@ -1358,7 +1223,7 @@ class HyperIslandNotifier(private val context: Context) {
             isPlaying = isPlaying
         )
         lastFullStateKey =
-            "$title|$artist|$isPlaying|${theme.bgStartColor}|${theme.activeLyricColor}|" +
+            "$title|$artist|$isPlaying|${theme.bgStartColor}|${theme.bgEndColor}|${theme.activeLyricColor}|" +
             "${theme.dominantRingColor}|$albumArtHash|$hasSyncedLyrics|$audioCodecBadge|" +
             "$audioSpecBadge|$forcePhase3Flash|$prevText|$currText|$nextText"
     }
@@ -1397,7 +1262,7 @@ class HyperIslandNotifier(private val context: Context) {
             audioSpecBadge = audioSpecBadge,
             forcePhase3Flash = forcePhase3Flash
         )
-        val theme = resolveExpandedTheme(palette)
+        val theme = resolveExpandedTheme(cover, palette)
         val (prevText, currText, nextText) = resolveDisplayLines(
             prevLyric = prevLyric,
             currentLine = currentLine,
@@ -1413,7 +1278,7 @@ class HyperIslandNotifier(private val context: Context) {
         )
 
         val fullStateKey =
-            "$title|$artist|$isPlaying|${theme.bgStartColor}|${theme.activeLyricColor}|" +
+            "$title|$artist|$isPlaying|${theme.bgStartColor}|${theme.bgEndColor}|${theme.activeLyricColor}|" +
             "${theme.dominantRingColor}|$albumArtHash|$hasSyncedLyrics|$audioCodecBadge|" +
             "$audioSpecBadge|$forcePhase3Flash|$prevText|$currText|$nextText"
 

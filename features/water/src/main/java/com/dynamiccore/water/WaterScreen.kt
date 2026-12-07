@@ -23,18 +23,22 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,10 +63,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dynamiccore.core.ui.glass.LiquidGlassLayerHost
-import com.dynamiccore.core.ui.glass.LiquidGlassPalette
-import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Duration
@@ -71,10 +73,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-private val WaterCardShape = RoundedCornerShape(24.dp)
-private val WaterStreakBadgeShape = RoundedCornerShape(13.dp)
-private val WaterCardTintColor = LiquidGlassPalette.Surface.copy(alpha = 0.08f)
-private val WaterOverlayPillTint = Color(0xFF0D111A).copy(alpha = 0.14f)
+private val WaterCardShape = LiquidGlassTokens.RegularGlass.defaultShape
+private val WaterStreakBadgeShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.RegularGlass.cornerRadius, 14.dp)
 private val WaterButtonTint = Color(0xFF38BDF8).copy(alpha = 0.14f)
 private val WaterButtonAccent = Color(0xFF38BDF8)
 private val WaterStreakTestTint = Color(0xFFF97316).copy(alpha = 0.16f)
@@ -87,7 +87,8 @@ private val WaterStreakPenaltyBrush = Brush.linearGradient(listOf(Color(0xFFDC26
 @Composable
 fun WaterScreen(
     modifier: Modifier = Modifier,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    showTopBar: Boolean = true
 ) {
     val context = LocalContext.current
     val preferences = remember(context) { WaterPreferences(context) }
@@ -102,9 +103,28 @@ fun WaterScreen(
         persistedSnapshot?.let { snapshot = it }
     }
 
-    LaunchedEffect(context) {
+    var isResumed by remember(context) {
+        mutableStateOf(
+            (context as? androidx.lifecycle.LifecycleOwner)
+                ?.lifecycle
+                ?.currentState
+                ?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ?: true
+        )
+    }
+    DisposableEffect(context) {
+        val owner = context as? androidx.lifecycle.LifecycleOwner
+            ?: return@DisposableEffect onDispose { }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            isResumed = owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(context, isResumed) {
+        if (!isResumed) return@LaunchedEffect
+        snapshot = preferences.snapshot()
         WaterReminderScheduler.ensureScheduled(context)
-        while (true) {
+        while (isResumed) {
             val now = LocalDateTime.now()
             val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay()
             delay(Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L))
@@ -138,19 +158,21 @@ fun WaterScreen(
         }
     }
 
-    LiquidGlassLayerHost(
-        modifier = modifier.fillMaxSize(),
-        backgroundContent = {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    top = 116.dp,
-                    bottom = 112.dp,
-                    start = 18.dp,
-                    end = 18.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
+    val topBarInset = WindowInsets.statusBars.union(WindowInsets.displayCutout)
+        .asPaddingValues()
+        .calculateTopPadding()
+
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = topBarInset + 72.dp,
+                bottom = 112.dp,
+                start = 18.dp,
+                end = 18.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
                 item(key = "water_header") {
                     Column(
                         modifier = Modifier.padding(horizontal = 4.dp),
@@ -438,23 +460,22 @@ fun WaterScreen(
                         }
                     }
                 }
-            }
-        },
-        overlayContent = {
+        }
+
+        if (showTopBar) {
             Row(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                     .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 LiquidGlassSurface(
                     modifier = Modifier.weight(1f).height(36.dp),
-                    shape = CircleShape,
-                    tintColor = WaterOverlayPillTint,
-                    preset = LiquidGlassPreset.FloatingGlass
+                    token = LiquidGlassTokens.ClearGlass,
+                    shape = CircleShape
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp),
@@ -483,9 +504,8 @@ fun WaterScreen(
                 }
                 LiquidGlassSurface(
                     modifier = Modifier.size(40.dp),
+                    token = LiquidGlassTokens.ClearGlass,
                     shape = CircleShape,
-                    tintColor = WaterOverlayPillTint,
-                    preset = LiquidGlassPreset.FloatingGlass,
                     pressedScale = 0.97f,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -495,30 +515,29 @@ fun WaterScreen(
                     Text("⚙", fontSize = 17.sp, color = Color.White)
                 }
             }
-
-            AnimatedVisibility(
-                visible = showCelebrationOverlay,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(240)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                WaterStreakCelebrationOverlay(
-                    triggerKey = celebrationTrigger,
-                    streakDays = celebratedStreakDays,
-                    onDismiss = { showCelebrationOverlay = false }
-                )
-            }
         }
-    )
+
+        AnimatedVisibility(
+            visible = showCelebrationOverlay,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(240)),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            WaterStreakCelebrationOverlay(
+                triggerKey = celebrationTrigger,
+                streakDays = celebratedStreakDays,
+                onDismiss = { showCelebrationOverlay = false }
+            )
+        }
+    }
 }
 
 @Composable
 private fun WaterGlassCard(content: @Composable BoxScope.() -> Unit) {
     LiquidGlassSurface(
         modifier = Modifier.fillMaxWidth(),
+        token = LiquidGlassTokens.RegularGlass,
         shape = WaterCardShape,
-        tintColor = WaterCardTintColor,
-        preset = LiquidGlassPreset.CardGlass,
         contentAlignment = Alignment.TopStart,
         content = content
     )
@@ -534,10 +553,10 @@ private fun WaterActionButton(
 ) {
     LiquidGlassSurface(
         modifier = modifier,
+        token = LiquidGlassTokens.ClearGlass,
         shape = CircleShape,
         tintColor = tintColor,
         accentTintColor = accentTintColor,
-        preset = LiquidGlassPreset.FloatingGlass,
         onClick = onClick
     ) {
         Text(
@@ -648,7 +667,7 @@ private fun WaterStreakCelebrationOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF040710).copy(alpha = 0.74f))
+            .background(LiquidGlassTokens.ModalScrimColor)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -686,10 +705,9 @@ private fun WaterStreakCelebrationOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 28.dp),
-            shape = WaterCardShape,
-            tintColor = Color(0xFF0F172A).copy(alpha = 0.24f),
+            token = LiquidGlassTokens.FrostedSheetGlass,
+            shape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 12.dp),
             accentTintColor = Color(0xFFF97316),
-            preset = LiquidGlassPreset.FloatingGlass,
             onClick = onDismiss
         ) {
             Column(

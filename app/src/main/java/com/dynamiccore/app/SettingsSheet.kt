@@ -22,12 +22,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,8 +45,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -65,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,16 +71,13 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -102,9 +95,15 @@ import com.bitchord.island.openAppNotificationSettings
 import com.bitchord.island.openNotificationListenerSettings
 import com.bitchord.island.rememberFrameRateTelemetry
 import com.dynamiccore.core.DynamicCoreControlStore
-import com.dynamiccore.core.ui.glass.LiquidGlassLayerHost
-import com.dynamiccore.core.ui.glass.LiquidGlassPreset
+import com.dynamiccore.core.ui.glass.LiquidGlassEdge
+import com.dynamiccore.core.ui.glass.LiquidGlassScrollEdgeFade
+import com.dynamiccore.core.ui.glass.LiquidGlassSegmentedControl
+import com.dynamiccore.core.ui.glass.LiquidGlassSlider
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassSwitch
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
+import com.dynamiccore.core.ui.glass.ProvideLiquidGlassBackdrop
+import com.dynamiccore.core.ui.glass.currentLiquidGlassAmbientBackdrop
 import com.dynamiccore.core.ui.glass.liquidPressEffect
 import com.dynamiccore.location.LocationPollingService
 import com.dynamiccore.location.LocationScreen
@@ -193,7 +192,7 @@ fun SettingsSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF04060B).copy(alpha = 0.54f))
+                    .background(LiquidGlassTokens.ModalScrimColor)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -220,87 +219,106 @@ fun SettingsSheet(
                 .statusBarsPadding()
                 .padding(top = 12.dp)
         ) {
-            LiquidGlassSurface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.93f)
-                    .padding(horizontal = 8.dp)
-                    .navigationBarsPadding()
-                    .padding(bottom = 8.dp),
-                shape = RoundedCornerShape(36.dp),
-                tintColor = Color(0xFF0A0D14).copy(alpha = 0.68f),
-                preset = LiquidGlassPreset.SheetGlass,
-                contentAlignment = Alignment.TopStart
-            ) {
-                LiquidGlassLayerHost(
-                    modifier = Modifier.fillMaxSize(),
-                    backgroundContent = {
-                        AnimatedContent(
-                            targetState = route,
-                            transitionSpec = {
-                                val forward = targetState != IOSSettingsRoute.ROOT &&
-                                    !(initialState == IOSSettingsRoute.DIAGNOSTICS && targetState == IOSSettingsRoute.SYSTEM)
-                                if (forward) {
-                                    (slideInHorizontally { it / 3 } + fadeIn(tween(200))) togetherWith
-                                        (slideOutHorizontally { -it / 4 } + fadeOut(tween(160)))
-                                } else {
-                                    (slideInHorizontally { -it / 3 } + fadeIn(tween(200))) togetherWith
-                                        (slideOutHorizontally { it / 4 } + fadeOut(tween(160)))
-                                }
-                            },
-                            label = "iosSettingsNavigation"
-                        ) { currentRoute ->
-                            val sheetContext = LocalContext.current
-                            when (currentRoute) {
-                                IOSSettingsRoute.ROOT -> IOSSettingsRootPage(
-                                    onNavigate = { target ->
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        route = target
+            val ambientBackdrop = currentLiquidGlassAmbientBackdrop()
+            ProvideLiquidGlassBackdrop(ambientBackdrop) {
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.93f)
+                        .padding(horizontal = 8.dp)
+                        .navigationBarsPadding()
+                        .padding(bottom = 8.dp),
+                    token = LiquidGlassTokens.FrostedSheetGlass,
+                    shape = LiquidGlassTokens.FrostedSheetGlass.defaultShape,
+                    contentAlignment = Alignment.TopStart
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            IOSNavigationHeader(
+                                title = route.title,
+                                showBack = route != IOSSettingsRoute.ROOT,
+                                onBack = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    route = if (route == IOSSettingsRoute.DIAGNOSTICS) {
+                                        IOSSettingsRoute.SYSTEM
+                                    } else {
+                                        IOSSettingsRoute.ROOT
                                     }
-                                )
-                                IOSSettingsRoute.SYSTEM -> IOSSystemPermissionsPage(
-                                    onOpenDiagnostics = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        route = IOSSettingsRoute.DIAGNOSTICS
+                                },
+                                onDone = closeSheet,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(0.5.dp)
+                                    .background(Color.White.copy(alpha = 0.09f))
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .clipToBounds()
+                        ) {
+                            AnimatedContent(
+                                targetState = route,
+                                transitionSpec = {
+                                    val forward = targetState != IOSSettingsRoute.ROOT &&
+                                        !(initialState == IOSSettingsRoute.DIAGNOSTICS && targetState == IOSSettingsRoute.SYSTEM)
+                                    if (forward) {
+                                        (slideInHorizontally { it } + fadeIn(tween(180))) togetherWith
+                                            (slideOutHorizontally { -it } + fadeOut(tween(90)))
+                                    } else {
+                                        (slideInHorizontally { -it } + fadeIn(tween(180))) togetherWith
+                                            (slideOutHorizontally { it } + fadeOut(tween(90)))
                                     }
-                                )
-                                IOSSettingsRoute.DIAGNOSTICS -> IOSDiagnosticsPage()
-                                IOSSettingsRoute.MUSIC -> IOSMusicSettingsPage()
-                                IOSSettingsRoute.FOOTBALL -> IOSFootballSettingsPage()
-                                IOSSettingsRoute.LOCATION -> Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(top = 64.dp)
-                                ) {
-                                    LocationScreen(
+                                },
+                                label = "iosSettingsNavigation",
+                                modifier = Modifier.fillMaxSize()
+                            ) { currentRoute ->
+                                val sheetContext = LocalContext.current
+                                when (currentRoute) {
+                                    IOSSettingsRoute.ROOT -> IOSSettingsRootPage(
+                                        onNavigate = { target ->
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            route = target
+                                        }
+                                    )
+                                    IOSSettingsRoute.SYSTEM -> IOSSystemPermissionsPage(
+                                        onOpenDiagnostics = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            route = IOSSettingsRoute.DIAGNOSTICS
+                                        }
+                                    )
+                                    IOSSettingsRoute.DIAGNOSTICS -> IOSDiagnosticsPage()
+                                    IOSSettingsRoute.MUSIC -> IOSMusicSettingsPage()
+                                    IOSSettingsRoute.FOOTBALL -> IOSFootballSettingsPage()
+                                    IOSSettingsRoute.LOCATION -> LocationScreen(
                                         modifier = Modifier.fillMaxSize(),
+                                        showTopBar = false,
+                                        topContentPadding = 12.dp,
                                         onDisableModule = {
                                             ModuleLifecycleManager.setModuleEnabled(sheetContext, "location", false)
                                             route = IOSSettingsRoute.ROOT
                                         }
                                     )
+                                    IOSSettingsRoute.WATER -> IOSWaterSettingsPage()
                                 }
-                                IOSSettingsRoute.WATER -> IOSWaterSettingsPage()
                             }
+
+                            LiquidGlassScrollEdgeFade(
+                                backdrop = null,
+                                edge = LiquidGlassEdge.Bottom,
+                                height = 28.dp,
+                                tintColor = Color.Black,
+                                maxTintAlpha = 0.28f,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
                         }
-                    },
-                    overlayContent = {
-                        IOSNavigationHeader(
-                            title = route.title,
-                            showBack = route != IOSSettingsRoute.ROOT,
-                            onBack = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                route = if (route == IOSSettingsRoute.DIAGNOSTICS) {
-                                    IOSSettingsRoute.SYSTEM
-                                } else {
-                                    IOSSettingsRoute.ROOT
-                                }
-                            },
-                            onDone = closeSheet,
-                            modifier = Modifier.align(Alignment.TopCenter)
-                        )
                     }
-                )
+                }
             }
         }
     }
@@ -320,13 +338,6 @@ private fun IOSNavigationHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    0f to Color(0xFF0A0D14).copy(alpha = 0.82f),
-                    0.75f to Color(0xFF0A0D14).copy(alpha = 0.52f),
-                    1f to Color.Transparent
-                )
-            )
             .padding(top = 8.dp, bottom = 10.dp, start = 14.dp, end = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -350,9 +361,8 @@ private fun IOSNavigationHeader(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .height(34.dp),
+                    token = LiquidGlassTokens.ClearGlass,
                     shape = CircleShape,
-                    tintColor = Color.White.copy(alpha = 0.08f),
-                    preset = LiquidGlassPreset.FloatingGlass,
                     pressedScale = 0.94f,
                     onClick = onBack
                 ) {
@@ -394,9 +404,8 @@ private fun IOSNavigationHeader(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .height(34.dp),
+                token = LiquidGlassTokens.ClearGlass,
                 shape = CircleShape,
-                tintColor = Color.White.copy(alpha = 0.10f),
-                preset = LiquidGlassPreset.FloatingGlass,
                 pressedScale = 0.94f,
                 onClick = onDone
             ) {
@@ -448,8 +457,8 @@ private fun IOSSettingsRootPage(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 68.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item {
@@ -609,7 +618,7 @@ private fun IOSSettingsRootPage(
                         )
                     }
 
-                    IOSSegmentedControl(
+                    LiquidGlassSegmentedControl(
                         options = LyricsTargetFps.entries.map { it.label },
                         selectedIndex = LyricsTargetFps.entries.indexOf(fps).coerceAtLeast(0),
                         onSelect = { idx ->
@@ -656,9 +665,10 @@ private fun IOSSettingsRootPage(
                         )
                     }
 
-                    IOSSlider(
+                    LiquidGlassSlider(
                         value = offsetMs.toFloat() / 1000f,
                         valueRange = -5f..5f,
+                        activeTrackColor = Color(0xFF60A5FA),
                         onValueChange = { value ->
                             val snapped = (value * 100f).roundToInt() * 10L
                             LyricsPreferences.setDefaultSyncOffsetMs(context, snapped)
@@ -822,8 +832,8 @@ private fun IOSSystemPermissionsPage(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 68.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item {
@@ -966,8 +976,8 @@ private fun IOSDiagnosticsPage() {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 68.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item {
@@ -1154,16 +1164,9 @@ private fun IOSSwitchRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Switch(
+        LiquidGlassSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = Color(0xFF34C759),
-                uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = Color.White.copy(alpha = 0.18f),
-                uncheckedBorderColor = Color.Transparent
-            )
+            onCheckedChange = onCheckedChange
         )
     }
 }
@@ -1180,8 +1183,8 @@ private fun IOSMusicSettingsPage() {
     val fps by LyricsPreferences.targetFps.collectAsState()
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 68.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item {
@@ -1235,9 +1238,10 @@ private fun IOSMusicSettingsPage() {
                         )
                     }
 
-                    IOSSlider(
+                    LiquidGlassSlider(
                         value = offsetMs.toFloat() / 1000f,
                         valueRange = -5f..5f,
+                        activeTrackColor = Color(0xFF60A5FA),
                         onValueChange = { value ->
                             val snapped = (value * 100f).roundToInt() * 10L
                             LyricsPreferences.setDefaultSyncOffsetMs(context, snapped)
@@ -1283,7 +1287,7 @@ private fun IOSMusicSettingsPage() {
         item {
             IOSSectionColumn(header = "FREQUENZA ANIMAZIONI TESTI") {
                 Box(modifier = Modifier.padding(14.dp)) {
-                    IOSSegmentedControl(
+                    LiquidGlassSegmentedControl(
                         options = LyricsTargetFps.entries.map { it.label },
                         selectedIndex = LyricsTargetFps.entries.indexOf(fps).coerceAtLeast(0),
                         onSelect = { idx ->
@@ -1312,8 +1316,8 @@ private fun IOSFootballSettingsPage() {
     val rawLogs by MatchStateRepository.rawLogs.collectAsState()
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 68.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item {
@@ -1344,10 +1348,11 @@ private fun IOSFootballSettingsPage() {
                             color = Color(0xFF34C759)
                         )
                     }
-                    IOSSlider(
+                    LiquidGlassSlider(
                         value = goalSeconds.toFloat(),
                         valueRange = FootballPreferences.MIN_GOAL_HIGHLIGHT_SECONDS.toFloat()..
                             FootballPreferences.MAX_GOAL_HIGHLIGHT_SECONDS.toFloat(),
+                        activeTrackColor = Color(0xFF34C759),
                         onValueChange = { value ->
                             FootballPreferences.setGoalHighlightSeconds(context, value.roundToInt())
                         }
@@ -1359,7 +1364,7 @@ private fun IOSFootballSettingsPage() {
         item {
             IOSSectionColumn(header = "FREQUENZA INTERFACCIA") {
                 Box(modifier = Modifier.padding(14.dp)) {
-                    IOSSegmentedControl(
+                    LiquidGlassSegmentedControl(
                         options = FootballTargetFps.entries.map { it.label },
                         selectedIndex = FootballTargetFps.entries.indexOf(fps).coerceAtLeast(0),
                         onSelect = { idx ->
@@ -1468,8 +1473,8 @@ private fun IOSWaterSettingsPage() {
     var savedMessage by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 68.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item(key = "water_goal") {
@@ -1627,10 +1632,10 @@ private fun IOSWaterSettingsPage() {
                             text = "$interval min",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF38BDF8)
+                            color = Color(0xFF7DD3FC)
                         )
                     }
-                    IOSSegmentedControl(
+                    LiquidGlassSegmentedControl(
                         options = intervals.map { "$it min" },
                         selectedIndex = intervals.indexOf(interval).coerceAtLeast(0),
                         onSelect = { idx ->
@@ -1670,21 +1675,14 @@ private fun IOSWaterSettingsPage() {
                             color = Color.White.copy(alpha = 0.56f)
                         )
                     }
-                    Switch(
+                    LiquidGlassSwitch(
                         checked = remindersEnabled,
+                        checkedTrackColor = Color(0xFF38BDF8),
                         onCheckedChange = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             remindersEnabled = it
                             validationMessage = null
                             savedMessage = null
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = Color(0xFF34C759),
-                            uncheckedThumbColor = Color.White,
-                            uncheckedTrackColor = Color.White.copy(alpha = 0.18f),
-                            uncheckedBorderColor = Color.Transparent
-                        )
+                        }
                     )
                 }
             }
@@ -1703,26 +1701,20 @@ private fun IOSWaterSettingsPage() {
         }
 
         item(key = "water_save") {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xFF0284C7), Color(0xFF0EA5E9))
-                        )
-                    )
-                    .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                    .liquidPressEffect(
-                        pressedScale = 0.98f,
-                        onClick = {
-                            val goal = goalText.toIntOrNull()
-                            val start = WaterPreferences.parseTime(startText)
-                            val end = WaterPreferences.parseTime(endText)
-                            val weight = weightText.replace(',', '.').takeIf(String::isNotBlank)?.toFloatOrNull()
-                            val error = when {
-                                goal == null || goal !in WaterPreferences.MIN_GOAL_ML..WaterPreferences.MAX_GOAL_ML ->
-                                    "L'obiettivo deve essere tra ${WaterPreferences.MIN_GOAL_ML} e ${WaterPreferences.MAX_GOAL_ML} ml."
+            LiquidGlassSurface(
+                modifier = Modifier.fillMaxWidth(),
+                token = LiquidGlassTokens.ClearGlass,
+                shape = CircleShape,
+                accentTintColor = Color(0xFF0EA5E9),
+                pressedScale = 0.98f,
+                onClick = {
+                    val goal = goalText.toIntOrNull()
+                    val start = WaterPreferences.parseTime(startText)
+                    val end = WaterPreferences.parseTime(endText)
+                    val weight = weightText.replace(',', '.').takeIf(String::isNotBlank)?.toFloatOrNull()
+                    val error = when {
+                        goal == null || goal !in WaterPreferences.MIN_GOAL_ML..WaterPreferences.MAX_GOAL_ML ->
+                            "L'obiettivo deve essere tra ${WaterPreferences.MIN_GOAL_ML} e ${WaterPreferences.MAX_GOAL_ML} ml."
                                 weightText.isNotBlank() && (weight == null || weight !in WaterPreferences.MIN_WEIGHT_KG..WaterPreferences.MAX_WEIGHT_KG) ->
                                     "Il peso deve essere compreso tra 20 e 400 kg."
                                 start == null || end == null || start >= end ->
@@ -1750,16 +1742,14 @@ private fun IOSWaterSettingsPage() {
                                 validationMessage = null
                                 savedMessage = "Impostazioni Acqua salvate ✓"
                             }
-                        }
-                    )
-                    .padding(vertical = 14.dp),
-                contentAlignment = Alignment.Center
+                }
             ) {
                 Text(
                     text = "Salva impostazioni",
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    color = Color.White,
+                    modifier = Modifier.padding(vertical = 14.dp)
                 )
             }
         }
@@ -1774,13 +1764,18 @@ private fun IOSWaterTextField(
     placeholder: String,
     keyboardType: KeyboardType = KeyboardType.Text
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val groupCornerRadius = LiquidGlassTokens.concentricRadius(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 16.dp)
+    val shape = LiquidGlassTokens.concentricShape(groupCornerRadius, 10.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0xFF04070D).copy(alpha = 0.42f))
-            .border(0.65.dp, Color.White.copy(alpha = 0.16f), shape)
+            .background(LiquidGlassTokens.InnerFieldTintColor)
+            .border(
+                LiquidGlassTokens.ClearGlass.borderWidth * 0.7f,
+                LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass.specularAlpha * 0.65f),
+                shape
+            )
             .padding(horizontal = 13.dp, vertical = 12.dp)
     ) {
         if (value.isBlank()) {
@@ -1838,35 +1833,18 @@ private fun IOSInsetGroup(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(Color(0xFF151924).copy(alpha = 0.64f))
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.08f),
-                        Color.Transparent
-                    )
-                )
-            )
-            .border(
-                BorderStroke(
-                    0.65.dp,
-                    Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.30f),
-                            Color.White.copy(alpha = 0.06f),
-                            Color.White.copy(alpha = 0.16f)
-                        )
-                    )
-                ),
-                shape
-            ),
-        content = content
-    )
+    LiquidGlassSurface(
+        modifier = modifier.fillMaxWidth(),
+        token = LiquidGlassTokens.RegularGlass,
+        shape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 16.dp),
+        contentAlignment = Alignment.TopStart,
+        backdropEffectsEnabled = false
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            content = content
+        )
+    }
 }
 
 @Composable
@@ -1976,167 +1954,6 @@ private fun IOSChevron() {
     )
 }
 
-@Composable
-private fun IOSSegmentedControl(
-    options: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit
-) {
-    val haptic = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(12.dp)
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .clip(shape)
-            .background(Color.Black.copy(alpha = 0.28f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.14f), shape)
-            .padding(2.dp)
-    ) {
-        val slotWidth = maxWidth / options.size
-        val density = LocalDensity.current
-        val slotWidthPx = with(density) { slotWidth.toPx() }
-        val offsetPx by animateFloatAsState(
-            targetValue = slotWidthPx * selectedIndex,
-            animationSpec = spring(
-                dampingRatio = 0.68f,
-                stiffness = Spring.StiffnessMedium
-            ),
-            label = "iosSegmentOffset"
-        )
-
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(offsetPx.roundToInt(), 0) }
-                .width(slotWidth)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(10.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.26f),
-                            Color.White.copy(alpha = 0.13f)
-                        )
-                    )
-                )
-                .border(0.6.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-        )
-
-        Row(modifier = Modifier.fillMaxSize()) {
-            options.forEachIndexed { index, label ->
-                val active = index == selectedIndex
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            if (index != selectedIndex) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelect(index)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 13.sp,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        letterSpacing = (-0.15).sp,
-                        color = if (active) Color.White else Color.White.copy(alpha = 0.68f)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun IOSSlider(
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit
-) {
-    var dragging by remember { mutableStateOf(false) }
-    val thumbScale by animateFloatAsState(
-        targetValue = if (dragging) 1.15f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
-        label = "iosSliderThumb"
-    )
-    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(32.dp)
-            .pointerInput(valueRange) {
-                detectTapGestures { offset ->
-                    val w = size.width.toFloat().coerceAtLeast(1f)
-                    val f = (offset.x / w).coerceIn(0f, 1f)
-                    onValueChange(valueRange.start + f * span)
-                }
-            }
-            .pointerInput(valueRange) {
-                var dragX = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        dragging = true
-                        dragX = offset.x
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        val f = (dragX / w).coerceIn(0f, 1f)
-                        onValueChange(valueRange.start + f * span)
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        dragX += dragAmount
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        val f = (dragX / w).coerceIn(0f, 1f)
-                        onValueChange(valueRange.start + f * span)
-                    },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false }
-                )
-            },
-        contentAlignment = Alignment.CenterStart
-    ) {
-        val knobSize = 24.dp
-        val travel = (maxWidth - knobSize).coerceAtLeast(0.dp)
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.16f))
-        )
-
-        Box(
-            modifier = Modifier
-                .width(knobSize / 2 + travel * fraction)
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-        )
-
-        Box(
-            modifier = Modifier
-                .offset(x = travel * fraction)
-                .graphicsLayer {
-                    scaleX = thumbScale
-                    scaleY = thumbScale
-                }
-                .size(knobSize)
-                .clip(CircleShape)
-                .background(Color.White)
-                .border(0.5.dp, Color.Black.copy(alpha = 0.12f), CircleShape)
-        )
-    }
-}
-
 @Suppress("UNUSED_PARAMETER")
 @Composable
 private fun LyricsOffsetStepperRow(
@@ -2154,12 +1971,20 @@ private fun LyricsOffsetStepperRow(
             10L to "+0.01s",
             100L to "+0.10s"
         ).forEach { (deltaMs, label) ->
+            val chipShape = LiquidGlassTokens.concentricShape(
+                LiquidGlassTokens.concentricRadius(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 16.dp),
+                10.dp
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                    .clip(chipShape)
+                    .background(LiquidGlassTokens.ClearGlass.tintColor)
+                    .border(
+                        LiquidGlassTokens.ClearGlass.borderWidth * 0.65f,
+                        LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass.specularAlpha * 0.7f),
+                        chipShape
+                    )
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onAdjust(deltaMs)

@@ -29,10 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -56,9 +52,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.dynamiccore.core.ui.glass.liquidPressEffect
 import androidx.compose.ui.unit.sp
+import com.dynamiccore.core.ui.glass.LiquidGlassSlider
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassSwitch
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
+import com.dynamiccore.core.ui.glass.liquidPressEffect
 import com.livematch.island.AppPreferences
 import com.livematch.island.PillDisplayMode
 import com.livematch.island.TargetFps
@@ -159,9 +158,14 @@ fun SettingsDiagnosticsSheet(
             )
         }
     ) {
+        val sheetRadius = LiquidGlassTokens.FrostedSheetGlass.cornerRadius
+        val innerGroupShape = LiquidGlassTokens.concentricShape(sheetRadius, 18.dp)
+        val innerCardShape = LiquidGlassTokens.concentricShape(sheetRadius, 20.dp)
+        val innerRowShape = LiquidGlassTokens.concentricShape(sheetRadius, 22.dp)
         LiquidGlassSurface(
             modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            token = LiquidGlassTokens.FrostedSheetGlass,
+            shape = RoundedCornerShape(topStart = sheetRadius, topEnd = sheetRadius),
             contentAlignment = Alignment.TopStart
         ) {
         Column(
@@ -236,9 +240,9 @@ fun SettingsDiagnosticsSheet(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFDC2626).copy(alpha = 0.28f))
-                        .border(1.dp, Color(0xFFF87171).copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .clip(innerRowShape)
+                        .background(Color(0xFFDC2626).copy(alpha = 0.24f))
+                        .border(LiquidGlassTokens.RegularGlass.borderWidth, Color(0xFFF87171).copy(alpha = 0.6f), innerRowShape)
                         .clickable { AppPreferences.clearLastCrash(context) }
                         .padding(12.dp)
                 )
@@ -267,15 +271,16 @@ fun SettingsDiagnosticsSheet(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(innerCardShape)
                             .background(
-                                if (selected) Color(0xFF2563EB).copy(alpha = 0.34f)
-                                else Color.White.copy(alpha = 0.06f)
+                                if (selected) Color(0xFF2563EB).copy(alpha = 0.28f)
+                                else LiquidGlassTokens.InnerFieldTintColor
                             )
                             .border(
-                                if (selected) 1.2.dp else 0.8.dp,
-                                if (selected) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.16f),
-                                RoundedCornerShape(16.dp)
+                                width = LiquidGlassTokens.RegularGlass.borderWidth,
+                                brush = if (selected) androidx.compose.ui.graphics.SolidColor(Color(0xFF60A5FA))
+                                else LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass),
+                                shape = innerCardShape
                             )
                             .clickable {
                                 AppPreferences.setPillDisplayMode(context, mode)
@@ -444,8 +449,13 @@ fun SettingsDiagnosticsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
+                    .clip(innerRowShape)
+                    .background(LiquidGlassTokens.InnerFieldTintColor)
+                    .border(
+                        LiquidGlassTokens.RegularGlass.borderWidth * 0.7f,
+                        LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.75f),
+                        innerRowShape
+                    )
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -490,9 +500,13 @@ fun SettingsDiagnosticsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(innerCardShape)
                     .background(Color(0xFF0EA5E9).copy(alpha = 0.10f))
-                    .border(0.8.dp, Color(0xFF38BDF8).copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                    .border(
+                        LiquidGlassTokens.RegularGlass.borderWidth * 0.8f,
+                        Color(0xFF38BDF8).copy(alpha = 0.30f),
+                        innerCardShape
+                    )
                     .clickable {
                         val targetPkg = sourceFilter.takeIf { it.isNotBlank() }
                             ?: installedApps.firstOrNull { it.isRecommendedSportApp }?.packageName
@@ -558,9 +572,13 @@ fun SettingsDiagnosticsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+                    .clip(innerGroupShape)
+                    .background(LiquidGlassTokens.InnerFieldTintColor)
+                    .border(
+                        LiquidGlassTokens.RegularGlass.borderWidth * 0.8f,
+                        LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass),
+                        innerGroupShape
+                    )
                     .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
                 Row(
@@ -583,18 +601,14 @@ fun SettingsDiagnosticsSheet(
                         color = Color(0xFF4ADE80)
                     )
                 }
-                Slider(
+                LiquidGlassSlider(
                     value = goalHighlightSecs.toFloat(),
                     onValueChange = { v ->
                         AppPreferences.setGoalHighlightSeconds(context, v.roundToInt())
                     },
                     valueRange = AppPreferences.MIN_GOAL_HIGHLIGHT_SECONDS.toFloat()..AppPreferences.MAX_GOAL_HIGHLIGHT_SECONDS.toFloat(),
                     steps = AppPreferences.MAX_GOAL_HIGHLIGHT_SECONDS - AppPreferences.MIN_GOAL_HIGHLIGHT_SECONDS - 1,
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFF4ADE80),
-                        activeTrackColor = Color(0xFF22C55E),
-                        inactiveTrackColor = Color.White.copy(alpha = 0.20f)
-                    )
+                    activeTrackColor = Color(0xFF22C55E)
                 )
             }
 
@@ -604,9 +618,13 @@ fun SettingsDiagnosticsSheet(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(innerCardShape)
                     .background(Color(0xFFEF4444).copy(alpha = 0.18f))
-                    .border(0.9.dp, Color(0xFFF87171).copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .border(
+                        LiquidGlassTokens.RegularGlass.borderWidth * 0.9f,
+                        Color(0xFFF87171).copy(alpha = 0.45f),
+                        innerCardShape
+                    )
                     .clickable {
                         scope.launch {
                             TeamCrestRepository.clearCache(context)
@@ -660,8 +678,13 @@ fun SettingsDiagnosticsSheet(
                     color = Color(0xFF94A3B8),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.05f))
+                        .clip(innerRowShape)
+                        .background(LiquidGlassTokens.InnerFieldTintColor)
+                        .border(
+                            LiquidGlassTokens.RegularGlass.borderWidth * 0.7f,
+                            LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.75f),
+                            innerRowShape
+                        )
                         .padding(12.dp)
                 )
             } else {
@@ -671,9 +694,13 @@ fun SettingsDiagnosticsSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.05f))
-                                .border(0.7.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                .clip(innerRowShape)
+                                .background(LiquidGlassTokens.InnerFieldTintColor)
+                                .border(
+                                    LiquidGlassTokens.RegularGlass.borderWidth * 0.7f,
+                                    LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.75f),
+                                    innerRowShape
+                                )
                                 .padding(10.dp)
                         ) {
                             Text(
@@ -736,9 +763,13 @@ fun SettingsDiagnosticsSheet(
                 color = Color(0xFFBAE6FD),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(0.8.dp, Color(0x3338BDF8), RoundedCornerShape(14.dp))
+                    .clip(innerRowShape)
+                    .background(LiquidGlassTokens.InnerFieldTintColor)
+                    .border(
+                        LiquidGlassTokens.RegularGlass.borderWidth * 0.8f,
+                        Color(0x3338BDF8),
+                        innerRowShape
+                    )
                     .padding(12.dp)
             )
             Spacer(Modifier.height(22.dp))
@@ -767,14 +798,19 @@ private fun SheetDiagnosticRow(
     font: FontFamily,
     onClick: () -> Unit
 ) {
+    val rowShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 22.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .clip(rowShape)
+            .background(LiquidGlassTokens.InnerFieldTintColor)
+            .border(
+                LiquidGlassTokens.RegularGlass.borderWidth * 0.8f,
+                LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.8f),
+                rowShape
+            )
             .liquidPressEffect(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
@@ -807,15 +843,16 @@ private fun SourceChip(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(CircleShape)
             .background(
-                if (selected) Color(0xFF2563EB).copy(alpha = 0.45f)
-                else Color.White.copy(alpha = 0.08f)
+                if (selected) Color(0xFF2563EB).copy(alpha = 0.42f)
+                else LiquidGlassTokens.InnerFieldTintColor
             )
             .border(
-                1.dp,
-                if (selected) Color(0xFF60A5FA) else Color.White.copy(alpha = 0.22f),
-                RoundedCornerShape(50)
+                LiquidGlassTokens.ClearGlass.borderWidth,
+                if (selected) androidx.compose.ui.graphics.SolidColor(Color(0xFF60A5FA))
+                else LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass.specularAlpha * 0.7f),
+                CircleShape
             )
             .liquidPressEffect(onClick = onClick, pressedScale = 0.90f)
             .padding(horizontal = 13.dp, vertical = 8.dp)
@@ -840,13 +877,18 @@ private fun SheetSwitchRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val hapticFeedback = LocalHapticFeedback.current
+    val rowShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 18.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(0.8.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp))
+            .clip(rowShape)
+            .background(LiquidGlassTokens.InnerFieldTintColor)
+            .border(
+                LiquidGlassTokens.RegularGlass.borderWidth * 0.8f,
+                LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass),
+                rowShape
+            )
             .liquidPressEffect(onClick = { onCheckedChange(!checked) })
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
@@ -867,18 +909,10 @@ private fun SheetSwitchRow(
                 color = Color(0xFF94A3B8)
             )
         }
-        Switch(
+        LiquidGlassSwitch(
             checked = checked,
-            onCheckedChange = {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onCheckedChange(it)
-            },
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = Color(0xFF22C55E),
-                uncheckedThumbColor = Color(0xFFCBD5E1),
-                uncheckedTrackColor = Color.White.copy(alpha = 0.18f)
-            )
+            checkedTrackColor = Color(0xFF22C55E),
+            onCheckedChange = onCheckedChange
         )
     }
 }

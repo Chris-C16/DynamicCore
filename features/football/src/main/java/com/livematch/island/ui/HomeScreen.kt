@@ -84,10 +84,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dynamiccore.core.ui.glass.LiquidGlassLayerHost
-import com.dynamiccore.core.ui.glass.LiquidGlassPalette
-import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 import com.dynamiccore.core.ui.glass.liquidPressEffect
 import com.livematch.island.crests.EspnLiveMatchCandidate
 import com.livematch.island.crests.LeagueLogoRepository
@@ -115,18 +113,13 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val FootballCardShape = RoundedCornerShape(24.dp)
-private val FootballInnerCardShape = RoundedCornerShape(16.dp)
-private val FootballSearchBarShape = RoundedCornerShape(12.dp)
-private val FootballBadgeShape = RoundedCornerShape(11.dp)
-private val FootballRankShape = RoundedCornerShape(6.dp)
-private val FootballCardTintColor = LiquidGlassPalette.Surface.copy(alpha = 0.08f)
-private val FootballOverlayPillTint = Color(0xFF0D111A).copy(alpha = 0.14f)
+private val FootballCardShape = LiquidGlassTokens.RegularGlass.defaultShape
+private val FootballInnerCardShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.RegularGlass.cornerRadius, 10.dp)
+private val FootballSearchBarShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.RegularGlass.cornerRadius, 14.dp)
+private val FootballBadgeShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.RegularGlass.cornerRadius, 14.dp)
+private val FootballRankShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.RegularGlass.cornerRadius, 16.dp)
 private val FootballWaitBadgeBrush = Brush.linearGradient(listOf(Color(0xFF0A84FF), Color(0xFF2563EB)))
 private val FootballSimBadgeBrush = Brush.linearGradient(listOf(Color(0xFF30D158), Color(0xFF059669)))
-private val FootballSearchBtnBrush = Brush.verticalGradient(
-    listOf(Color(0xFF0A84FF).copy(alpha = 0.55f), Color(0xFF2563EB).copy(alpha = 0.35f))
-)
 private val FootballProgressFullTimeBrush = Brush.horizontalGradient(
     listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.75f))
 )
@@ -153,7 +146,8 @@ private fun rememberMatchNowMs(match: LiveMatch?): Long {
 @Composable
 fun HomeScreen(
     font: FontFamily,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    showTopBar: Boolean = true
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -280,19 +274,16 @@ fun HomeScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        LiquidGlassLayerHost(
+        LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            backgroundContent = {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        top = 116.dp,
-                        bottom = 112.dp,
-                        start = 18.dp,
-                        end = 18.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
+            contentPadding = PaddingValues(
+                top = 116.dp,
+                bottom = 112.dp,
+                start = 18.dp,
+                end = 18.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
                     // iOS Large Title
                     item(key = "football_title") {
                         Column(
@@ -437,37 +428,35 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
-            },
-            overlayContent = {
-                // Top bar flottante iOS 26
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    FootballTopStatusPill(activeMatch = activeMatch, font = font)
+        }
 
-                    LiquidGlassSurface(
-                        modifier = Modifier.size(40.dp),
-                        shape = CircleShape,
-                        tintColor = FootballOverlayPillTint,
-                        preset = LiquidGlassPreset.FloatingGlass,
-                        pressedScale = 0.90f,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenSettings()
-                        }
-                    ) {
-                        FootballGearGlyph()
+        if (showTopBar) {
+            // Top bar flottante iOS 26 (usata solo nella build standalone)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                FootballTopStatusPill(activeMatch = activeMatch, font = font)
+
+                LiquidGlassSurface(
+                    modifier = Modifier.size(40.dp),
+                    token = LiquidGlassTokens.ClearGlass,
+                    shape = CircleShape,
+                    pressedScale = 0.90f,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenSettings()
                     }
+                ) {
+                    FootballGearGlyph()
                 }
             }
-        )
+        }
 
         // Sheet in-window Liquid Glass per il Simulatore (zero Material 3 ModalBottomSheet)
         if (showSimulatorSheet) {
@@ -482,7 +471,7 @@ fun HomeScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF04060B).copy(alpha = 0.54f))
+                    .background(LiquidGlassTokens.ModalScrimColor)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -516,9 +505,8 @@ fun HomeScreen(
                     .padding(horizontal = 8.dp)
                     .navigationBarsPadding()
                     .padding(bottom = 8.dp),
-                shape = RoundedCornerShape(36.dp),
-                tintColor = Color(0xFF0A0D14).copy(alpha = 0.68f),
-                preset = LiquidGlassPreset.SheetGlass,
+                token = LiquidGlassTokens.FrostedSheetGlass,
+                shape = LiquidGlassTokens.FrostedSheetGlass.defaultShape,
                 contentAlignment = Alignment.TopStart
             ) {
                 Column(
@@ -557,9 +545,8 @@ fun HomeScreen(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .height(34.dp),
+                            token = LiquidGlassTokens.ClearGlass,
                             shape = CircleShape,
-                            tintColor = Color.White.copy(alpha = 0.10f),
-                            preset = LiquidGlassPreset.FloatingGlass,
                             pressedScale = 0.94f,
                             onClick = { showSimulatorSheet = false }
                         ) {
@@ -607,9 +594,8 @@ private fun FootballTopStatusPill(activeMatch: LiveMatch?, font: FontFamily) {
 
     LiquidGlassSurface(
         modifier = Modifier.height(36.dp),
-        shape = CircleShape,
-        tintColor = FootballOverlayPillTint,
-        preset = LiquidGlassPreset.FloatingGlass
+        token = LiquidGlassTokens.ClearGlass,
+        shape = CircleShape
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp),
@@ -655,9 +641,8 @@ private fun MatchSelectorChipsRow(
                 val selected = m.id == activeMatch?.id
                 val clk = MatchClock.computeDisplay(m, nowMs)
                 LiquidGlassSurface(
+                    token = LiquidGlassTokens.ClearGlass,
                     shape = CircleShape,
-                    tintColor = Color.White.copy(alpha = if (selected) 0.11f else 0.06f),
-                    preset = LiquidGlassPreset.FloatingGlass,
                     pressedScale = 0.97f,
                     onClick = { onSelectMatch(m) }
                 ) {
@@ -742,10 +727,9 @@ private fun ActiveMatchHeroCard(
             if (compHeader.isNotBlank()) {
                 LiquidGlassSurface(
                     modifier = Modifier.align(Alignment.CenterHorizontally),
+                    token = LiquidGlassTokens.ClearGlass,
                     shape = CircleShape,
-                    tintColor = Color.White.copy(alpha = 0.06f),
-                    accentTintColor = compAccent,
-                    preset = LiquidGlassPreset.FloatingGlass
+                    accentTintColor = compAccent
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -804,9 +788,8 @@ private fun ActiveMatchHeroCard(
                         if (!match.isKnockout && match.homeRank != null) {
                             Spacer(Modifier.width(5.dp))
                             LiquidGlassSurface(
-                                shape = RoundedCornerShape(6.dp),
-                                tintColor = Color.White.copy(alpha = 0.06f),
-                                preset = LiquidGlassPreset.FloatingGlass
+                                token = LiquidGlassTokens.ClearGlass,
+                                shape = FootballRankShape
                             ) {
                                 Text(
                                     text = "${match.homeRank}°",
@@ -854,10 +837,10 @@ private fun ActiveMatchHeroCard(
                     }
                     val badgeText = MatchIslandNotifier.formatCenterBadgeText(match, heroAlert, clock)
                     LiquidGlassSurface(
+                        token = LiquidGlassTokens.ClearGlass,
                         shape = CircleShape,
                         tintColor = badgeBg,
-                        accentTintColor = badgeAccent,
-                        preset = LiquidGlassPreset.FloatingGlass
+                        accentTintColor = badgeAccent
                     ) {
                         Text(
                             text = badgeText,
@@ -903,9 +886,8 @@ private fun ActiveMatchHeroCard(
                         if (!match.isKnockout && match.awayRank != null) {
                             Spacer(Modifier.width(5.dp))
                             LiquidGlassSurface(
-                                shape = RoundedCornerShape(6.dp),
-                                tintColor = Color.White.copy(alpha = 0.06f),
-                                preset = LiquidGlassPreset.FloatingGlass
+                                token = LiquidGlassTokens.ClearGlass,
+                                shape = FootballRankShape
                             ) {
                                 Text(
                                     text = "${match.awayRank}°",
@@ -961,10 +943,10 @@ private fun ActiveMatchHeroCard(
                     color = Color.White.copy(alpha = 0.54f)
                 )
                 LiquidGlassSurface(
+                    token = LiquidGlassTokens.ClearGlass,
                     shape = CircleShape,
                     tintColor = Color(0xFFFF453A).copy(alpha = 0.10f),
                     accentTintColor = Color(0xFFFF453A),
-                    preset = LiquidGlassPreset.FloatingGlass,
                     onClick = { onCloseMatch(match.id) }
                 ) {
                     Text(
@@ -983,9 +965,13 @@ private fun ActiveMatchHeroCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.Black.copy(alpha = 0.22f))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp))
+                        .clip(FootballInnerCardShape)
+                        .background(LiquidGlassTokens.InnerFieldTintColor)
+                        .border(
+                            LiquidGlassTokens.RegularGlass.borderWidth * 0.65f,
+                            LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.7f),
+                            FootballInnerCardShape
+                        )
                 ) {
                     val shownEvents = match.timeline.take(8)
                     shownEvents.forEachIndexed { index, ev ->
@@ -1076,17 +1062,37 @@ private fun TimelineEventRow(
 }
 
 @Composable
-private fun CrestImage(bitmap: Bitmap?, size: Dp) {
+private fun CrestImage(bitmap: Bitmap?, size: Dp, teamName: String = "") {
     val imageBitmap = remember(bitmap) {
         bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }?.asImageBitmap()
+    }
+    val borderColor = remember(imageBitmap, teamName) {
+        if (imageBitmap == null && teamName.isNotBlank()) {
+            val hex = com.livematch.island.crests.CrestBitmapProcessor.deterministicTeamColorHex(teamName)
+            runCatching { Color(android.graphics.Color.parseColor(hex)) }
+                .getOrElse { Color.White.copy(alpha = 0.28f) }
+        } else {
+            Color.White.copy(alpha = 0.22f)
+        }
+    }
+    val containerBrush = remember(imageBitmap) {
+        if (imageBitmap == null) {
+            Brush.verticalGradient(
+                listOf(Color(0xFF162033), Color(0xFF0A0F1A))
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.09f), Color.White.copy(alpha = 0.09f))
+            )
+        }
     }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(size + 8.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.09f))
-            .border(0.65.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+            .background(containerBrush)
+            .border(if (imageBitmap == null) 1.5.dp else 0.65.dp, borderColor, CircleShape)
     ) {
         if (imageBitmap != null) {
             Image(
@@ -1095,6 +1101,18 @@ private fun CrestImage(bitmap: Bitmap?, size: Dp) {
                 contentScale = ContentScale.Fit,
                 filterQuality = FilterQuality.High,
                 modifier = Modifier.size(size)
+            )
+        } else if (teamName.isNotBlank()) {
+            val code = remember(teamName) {
+                com.livematch.island.model.TeamIdentityHelper.generateTeamCode(teamName)
+            }
+            Text(
+                text = code,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.27f).coerceIn(11f, 16f).sp,
+                letterSpacing = 0.6.sp,
+                maxLines = 1
             )
         }
     }
@@ -1184,24 +1202,13 @@ private fun LiveEspnFinderCard(
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0xFF0A84FF).copy(alpha = 0.55f),
-                                        Color(0xFF2563EB).copy(alpha = 0.35f)
-                                    )
-                                )
-                            )
-                            .border(0.75.dp, Color(0xFF60A5FA).copy(alpha = 0.75f), CircleShape)
-                            .liquidPressEffect(
-                                onClick = onSearchClick,
-                                pressedScale = 0.92f,
-                                enabled = !isLoading
-                            )
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    LiquidGlassSurface(
+                        token = LiquidGlassTokens.ClearGlass,
+                        shape = CircleShape,
+                        accentTintColor = Color(0xFF2563EB),
+                        pressedScale = 0.92f,
+                        enabled = !isLoading,
+                        onClick = onSearchClick
                     ) {
                         Text(
                             text = when {
@@ -1213,7 +1220,8 @@ private fun LiveEspnFinderCard(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
                             letterSpacing = (-0.15).sp,
-                            color = Color.White
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -1249,9 +1257,13 @@ private fun LiveEspnFinderCard(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black.copy(alpha = 0.28f))
-                            .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                            .clip(FootballSearchBarShape)
+                            .background(LiquidGlassTokens.InnerFieldTintColor)
+                            .border(
+                                LiquidGlassTokens.RegularGlass.borderWidth * 0.7f,
+                                LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.7f),
+                                FootballSearchBarShape
+                            )
                             .padding(horizontal = 12.dp, vertical = 9.dp)
                     ) {
                         Text(
@@ -1344,8 +1356,12 @@ private fun LiveEspnFinderCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(FootballInnerCardShape)
-                                .background(Color.Black.copy(alpha = 0.22f))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.10f), FootballInnerCardShape)
+                                .background(LiquidGlassTokens.InnerFieldTintColor)
+                                .border(
+                                    LiquidGlassTokens.RegularGlass.borderWidth * 0.65f,
+                                    LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.7f),
+                                    FootballInnerCardShape
+                                )
                         ) {
                             filtered.forEachIndexed { index, c ->
                                 key(c.espnEventId) {
@@ -1493,9 +1509,8 @@ private fun FootballGlassGroup(
 ) {
     LiquidGlassSurface(
         modifier = modifier.fillMaxWidth(),
+        token = LiquidGlassTokens.RegularGlass,
         shape = FootballCardShape,
-        tintColor = FootballCardTintColor,
-        preset = LiquidGlassPreset.CardGlass,
         contentAlignment = Alignment.TopStart
     ) {
         Column(

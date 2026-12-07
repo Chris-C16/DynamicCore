@@ -4,10 +4,13 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -28,10 +31,33 @@ class LocationPollingService : Service() {
     private var pollingJob: Job? = null
     private lateinit var repository: Life360Repository
 
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (!isRunning) return
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    stopPolling()
+                    updateStatus("In pausa a schermo spento")
+                }
+                Intent.ACTION_SCREEN_ON, PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                    if (isInteractiveNow()) {
+                        startPolling()
+                    }
+                }
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         repository = Life360Repository.create(applicationContext)
         ensureNotificationChannel()
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        }
+        ContextCompat.registerReceiver(this, screenStateReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -71,21 +97,41 @@ class LocationPollingService : Service() {
     }
 
     private fun startPolling() {
+        if (!isInteractiveNow()) {
+            stopPolling()
+            updateStatus("In pausa a schermo spento")
+            return
+        }
         if (pollingJob?.isActive == true) return
         pollingJob = serviceScope.launch {
-            while (isActive) {
+            while (isActive && isInteractiveNow()) {
                 pollOnce()
 
-                val waitMinutes = try {
+                if (!isInteractiveNow()) break
+                val baseWaitMinutes = try {
                     repository.pollIntervalMinutes()
                 } catch (exception: Exception) {
                     Log.e(TAG, "Could not read polling interval", exception)
                     LocationSettingsStore.DEFAULT_POLL_INTERVAL_MINUTES
                 }
+                val waitMinutes = if (isPowerSaveActive()) {
+                    baseWaitMinutes.coerceAtLeast(30)
+                } else {
+                    baseWaitMinutes
+                }
                 delay(waitMinutes * 60_000L)
+            }
+            if (!isInteractiveNow() && isRunning) {
+                updateStatus("In pausa a schermo spento")
             }
         }
     }
+
+    private fun isInteractiveNow(): Boolean =
+        getSystemService(PowerManager::class.java)?.isInteractive ?: true
+
+    private fun isPowerSaveActive(): Boolean =
+        getSystemService(PowerManager::class.java)?.isPowerSaveMode ?: false
 
     private suspend fun pollOnce() {
         try {
@@ -170,6 +216,7 @@ class LocationPollingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenStateReceiver) }
         stopPolling()
         serviceScope.cancel()
         isRunning = false

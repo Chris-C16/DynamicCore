@@ -9,22 +9,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
-import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 
 @Composable
 fun DynamicGlassCard(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = LiquidGlassTokens.RegularGlass.defaultShape,
     onClick: (() -> Unit)? = null,
     pressedScale: Float = 0.97f,
     content: @Composable ColumnScope.() -> Unit
 ) {
     LiquidGlassSurface(
         modifier = modifier,
+        token = LiquidGlassTokens.RegularGlass,
         shape = shape,
-        preset = LiquidGlassPreset.CardGlass,
         onClick = onClick,
         pressedScale = pressedScale,
         contentAlignment = Alignment.TopStart
