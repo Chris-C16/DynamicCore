@@ -2932,7 +2932,7 @@ private fun LiquidSettingsModal(
     val notifGranted = BitChordListenerService.isNotificationAccessGranted(context)
     val postNotifOk = BitChordListenerService.areNotificationsEnabled(context)
     val serviceAlive by BitChordListenerService.isServiceConnected.collectAsState()
-    val accConnected by BitChordQualityAccessibilityService.isServiceConnected.collectAsState()
+    val accConnected = false
     val lastAccPkg by LyricsPlaybackStore.lastAccessibilityPackage.collectAsState()
     val lastAccMatch by LyricsPlaybackStore.lastAccessibilityRawMatch.collectAsState()
     val currentAudioSpec by LyricsPlaybackStore.audioSpecBadge.collectAsState()
@@ -2949,9 +2949,7 @@ private fun LiquidSettingsModal(
             lifecycleOwner?.lifecycle?.removeObserver(observer)
         }
     }
-    val bitChordAccessibilityOk = remember(accConnected, resumeTrigger) {
-        accConnected || BitChordQualityAccessibilityService.isAccessibilityServiceEnabled(context)
-    }
+    val bitChordAccessibilityOk = false
 
     Box(
         modifier = Modifier

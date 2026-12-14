@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="58dp"
+            android:height="58dp"
+            android:viewportWidth="58"
+            android:viewportHeight="58">
+            <group
+                android:name="vinyl_spin_group"
+                android:pivotX="29"
+                android:pivotY="29">
+                <path
+                    android:pathData="M29,3 A26,26 0 0,1 51,15"
+                    android:strokeWidth="1.4"
+                    android:strokeColor="#66FFFFFF"
+                    android:strokeLineCap="round" />
+                <path
+                    android:pathData="M29,55 A26,26 0 0,1 7,43"
+                    android:strokeWidth="1.4"
+                    android:strokeColor="#4DFFFFFF"
+                    android:strokeLineCap="round" />
+                <path
+                    android:pathData="M29,11 A18,18 0 0,1 45,20"
+                    android:strokeWidth="0.9"
+                    android:strokeColor="#33FFFFFF"
+                    android:strokeLineCap="round" />
+                <path
+                    android:pathData="M29,47 A18,18 0 0,1 13,38"
+                    android:strokeWidth="0.9"
+                    android:strokeColor="#26FFFFFF"
+                    android:strokeLineCap="round" />
+                <path
+                    android:fillColor="#40000000"
+                    android:pathData="M29,25 A4,4 0 1,1 28.99,25 Z" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="vinyl_spin_group">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="6000"
+                android:interpolator="@android:anim/linear_interpolator"
+                android:propertyName="rotation"
+                android:repeatCount="infinite"
+                android:valueFrom="0"
+                android:valueTo="360" />
+        </aapt:attr>
+    </target>
+</animated-vector>

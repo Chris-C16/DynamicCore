@@ -86,7 +86,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bitchord.island.AppPreferences as LyricsPreferences
 import com.bitchord.island.BitChordListenerService
-import com.bitchord.island.BitChordQualityAccessibilityService
 import com.bitchord.island.LyricsPlaybackStore
 import com.bitchord.island.PreferredPlayer
 import com.bitchord.island.TargetFps as LyricsTargetFps
@@ -481,10 +480,6 @@ private fun IOSSettingsRootPage(
     }
 
     val readiness = remember(resumeTick) { readSetupReadiness(context) }
-    val accConnected by BitChordQualityAccessibilityService.isServiceConnected.collectAsState()
-    val bitChordQualityOk = remember(accConnected, resumeTick) {
-        accConnected || BitChordQualityAccessibilityService.isAccessibilityServiceEnabled(context)
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().clipToBounds(),
@@ -757,18 +752,6 @@ private fun IOSSettingsRootPage(
             }
         }
 
-        item {
-            IOSSectionColumn(header = "STATO SERVIZI") {
-                IOSNavRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFF34C759), Color(0xFF16A34A))),
-                    icon = { IOSCheckGlyph() },
-                    title = "Qualità audio BitChord",
-                    value = if (bitChordQualityOk) "Attivo" else "Attiva",
-                    valueColor = if (bitChordQualityOk) Color(0xFF86EFAC) else Color(0xFFFCD34D),
-                    onClick = { openAccessibilitySettings(context) }
-                )
-            }
-        }
 
         item {
             IOSSectionColumn(
@@ -898,10 +881,6 @@ private fun IOSSystemPermissionsPage(
 
     val readiness = remember(resumeTick) { readSetupReadiness(context) }
     val serviceConnected by BitChordListenerService.isServiceConnected.collectAsState()
-    val accConnected by BitChordQualityAccessibilityService.isServiceConnected.collectAsState()
-    val accEnabled = remember(accConnected, resumeTick) {
-        accConnected || BitChordQualityAccessibilityService.isAccessibilityServiceEnabled(context)
-    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().clipToBounds(),
@@ -929,15 +908,6 @@ private fun IOSSystemPermissionsPage(
                     value = if (readiness.notificationListenerEnabled) "Attivo" else "Attiva",
                     valueColor = if (readiness.notificationListenerEnabled) Color(0xFF86EFAC) else Color(0xFFFCD34D),
                     onClick = { openNotificationListenerSettings(context) }
-                )
-                IOSInsetDivider()
-                IOSNavRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFF30D158), Color(0xFF16A34A))),
-                    icon = { Text("✦", fontSize = 14.sp, color = Color.White) },
-                    title = "Accessibilità qualità BitChord",
-                    value = if (accEnabled) "Attivo" else "Attiva",
-                    valueColor = if (accEnabled) Color(0xFF86EFAC) else Color(0xFFFCD34D),
-                    onClick = { openAccessibilitySettings(context) }
                 )
                 IOSInsetDivider()
                 IOSNavRow(

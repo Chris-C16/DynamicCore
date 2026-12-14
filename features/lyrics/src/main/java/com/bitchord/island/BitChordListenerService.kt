@@ -14,11 +14,15 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -33,6 +37,7 @@ import com.dynamiccore.core.DynamicCoreControlStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -613,8 +618,123 @@ open class BitChordListenerService : NotificationListenerService() {
         }
     }
 
+    private val audioManager by lazy { getSystemService(AudioManager::class.java) }
+    private var lastLyricEventRealtimeMs: Long = 0L
+    private var explicitlyPaused: Boolean = false
+    private var trackAnchorPosMs: Long = 0L
+    private var trackAnchorElapsedMs: Long = 0L
+    private var currentOutputPillInfo: OutputPillInfo = OutputPillInfo("SPEAKER", OutputPillStyle.NEUTRAL)
+
+    private var isAudioDeviceCallbackRegistered = false
+
+    private val audioDeviceCallback = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) {
+            refreshActiveAudioOutput(republish = true)
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) {
+            refreshActiveAudioOutput(republish = true)
+        }
+    }
+
+    private fun refreshActiveAudioOutput(republish: Boolean) {
+        val am = audioManager ?: return
+        val resolved = resolveActiveAudioOutput(am)
+        if (resolved != currentOutputPillInfo) {
+            currentOutputPillInfo = resolved
+            lastRenderKey = ""
+        }
+        if (republish && currentTitle.isNotBlank()) {
+            syncLyrics(isPlaying = LyricsPlaybackStore.isPlaying.value, forceImmediate = true)
+        }
+    }
+
+    private fun resolveActiveAudioOutput(audioManager: AudioManager): OutputPillInfo {
+        val devices: List<AudioDeviceInfo> = if (Build.VERSION.SDK_INT >= 33) {
+            runCatching {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                audioManager.getAudioDevicesForAttributes(attrs)
+            }.getOrElse { emptyList() }
+        } else {
+            emptyList()
+        }.ifEmpty {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        }
+
+        fun priorityOf(type: Int): Int = when (type) {
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE -> 4
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> 3
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> 2
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> 1
+            else -> 0
+        }
+
+        val active = devices.maxByOrNull { priorityOf(it.type) }
+            ?: return OutputPillInfo("SPEAKER", OutputPillStyle.NEUTRAL)
+
+        val rawName = active.productName?.toString()?.trim().orEmpty()
+        val cleaned = rawName
+            .replace(Regex("(?i)\\bbluetooth\\b"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .let { if (it.length > 12) it.replace(Regex("(?i)^corsair\\s+"), "").trim() else it }
+            .uppercase(Locale.US)
+            .take(12)
+            .trim()
+        val cleanName = if (cleaned.isBlank() || cleaned.equals(Build.MODEL, ignoreCase = true)) "" else cleaned
+
+        return when (active.type) {
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE -> {
+                val encodings = active.encodings
+                val isHiRes = encodings.any {
+                    it == AudioFormat.ENCODING_PCM_24BIT_PACKED ||
+                        it == AudioFormat.ENCODING_PCM_32BIT ||
+                        it == AudioFormat.ENCODING_PCM_FLOAT
+                }
+                if (isHiRes) {
+                    OutputPillInfo("USB · 24-BIT", OutputPillStyle.EMERALD)
+                } else {
+                    OutputPillInfo("USB DAC", OutputPillStyle.NEUTRAL)
+                }
+            }
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER -> {
+                val label = if (cleanName.isNotBlank()) "BT · $cleanName" else "BT AUDIO"
+                OutputPillInfo(label, OutputPillStyle.ACCENT_BLUE)
+            }
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> OutputPillInfo("AUX · CAVO", OutputPillStyle.NEUTRAL)
+            else -> OutputPillInfo("SPEAKER", OutputPillStyle.NEUTRAL)
+        }
+    }
+
     private val tickRunnable = Runnable {
         if (!isTicking) return@Runnable
+        val state = activeController?.playbackState
+        val now = SystemClock.elapsedRealtime()
+        val musicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+        val recentLyric = !explicitlyPaused && lastLyricEventRealtimeMs > 0L && (now - lastLyricEventRealtimeMs) <= 12_000L
+        val effectivelyPlaying = (state?.state == PlaybackState.STATE_PLAYING) ||
+            (musicActive && activeController != null) ||
+            recentLyric
+        if (!effectivelyPlaying) {
+            stopTicker()
+            LyricsPlaybackStore.isPlaying.value = false
+            syncLyrics(isPlaying = false, forceImmediate = true)
+            return@Runnable
+        }
+        if (state != null && state.position >= 0L) {
+            syncPlaybackClock(state, forceSync = false)
+        }
         syncLyrics(isPlaying = true, forceImmediate = false)
         scheduleNextTick()
     }
@@ -626,6 +746,16 @@ open class BitChordListenerService : NotificationListenerService() {
     private val mediaCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             handleMetadata(metadata)
+        }
+
+        override fun onExtrasChanged(extras: Bundle?) {
+            refreshSourceQuality(activeController?.metadata, extras, activeController?.playbackState?.extras)
+            syncLyrics(isPlaying = LyricsPlaybackStore.isPlaying.value, forceImmediate = false)
+        }
+
+        override fun onSessionEvent(event: String, extras: Bundle?) {
+            refreshSourceQuality(activeController?.metadata, extras, activeController?.playbackState?.extras)
+            syncLyrics(isPlaying = LyricsPlaybackStore.isPlaying.value, forceImmediate = false)
         }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
@@ -642,6 +772,7 @@ open class BitChordListenerService : NotificationListenerService() {
 
             val clockChanged = syncPlaybackClock(state, forceSync = false)
             val playing = rawState == PlaybackState.STATE_PLAYING
+            explicitlyPaused = rawState == PlaybackState.STATE_PAUSED || rawState == PlaybackState.STATE_STOPPED
             if (playing) {
                 cancelDelayedHide()
                 activeController?.packageName?.let {
@@ -727,6 +858,14 @@ open class BitChordListenerService : NotificationListenerService() {
         }
         registerReceiver(screenReceiver, screenFilter, RECEIVER_NOT_EXPORTED)
 
+        if (!isAudioDeviceCallbackRegistered) {
+            runCatching {
+                audioManager?.registerAudioDeviceCallback(audioDeviceCallback, handler)
+                isAudioDeviceCallbackRegistered = true
+                refreshActiveAudioOutput(republish = false)
+            }
+        }
+
         LyricsPlaybackStore.onPlayPause = { handlePlayPauseCommand(pendingResult = null) }
         LyricsPlaybackStore.onNext = { handleNextCommand(pendingResult = null) }
         LyricsPlaybackStore.onPrevious = { handlePreviousCommand(pendingResult = null) }
@@ -793,69 +932,29 @@ open class BitChordListenerService : NotificationListenerService() {
             it.state == PlaybackState.STATE_PLAYING
         } ?: LyricsPlaybackStore.isPlaying.value
         val optimisticPlaying = !wasPlaying
-        val optimisticPosition = LyricsPlaybackStore.rawPositionMs()
+        val now = SystemClock.elapsedRealtime()
+        val optimisticPosition = rawExtrapolatedPositionMs(now).coerceIn(
+            0L,
+            currentDurationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+        )
+        trackAnchorPosMs = optimisticPosition
+        trackAnchorElapsedMs = now
         LyricsPlaybackStore.basePositionMs.value = optimisticPosition
-        LyricsPlaybackStore.baseRealtimeMs.value = SystemClock.elapsedRealtime()
+        LyricsPlaybackStore.baseRealtimeMs.value = now
         LyricsPlaybackStore.isPlaying.value = optimisticPlaying
         if (optimisticPlaying) startTicker() else stopTicker()
         syncLyrics(isPlaying = optimisticPlaying, forceImmediate = true)
         handler.postDelayed({
             val freshPlaybackState = resolveFreshMediaController()?.playbackState ?: return@postDelayed
-            syncPlaybackClock(freshPlaybackState, forceSync = true)
+            syncPlaybackClock(freshPlaybackState, forceSync = false)
             syncLyrics(
                 isPlaying = freshPlaybackState.state == PlaybackState.STATE_PLAYING,
                 forceImmediate = true
             )
         }, 900L)
 
-        val actionsMask = ctrl?.playbackState?.actions ?: 0L
-        val supportsLevel1 = actionsMask == 0L ||
-            (actionsMask and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE)) != 0L
-
-        if (ctrl != null && supportsLevel1) {
-            try {
-                if (wasPlaying) {
-                    ctrl.transportControls?.pause()
-                    Log.d("MediaAction", "Level 1 MediaController(${ctrl.packageName}) invoked pause()")
-                } else {
-                    ctrl.transportControls?.play()
-                    Log.d("MediaAction", "Level 1 MediaController(${ctrl.packageName}) invoked play()")
-                }
-            } catch (t: Throwable) {
-                Log.w("MediaAction", "Level 1 MediaController play/pause failed: ${t.message}")
-            }
-
-            handler.postDelayed({
-                val fresh = resolveFreshMediaController()
-                val nowPlaying = (fresh?.playbackState?.state == PlaybackState.STATE_PLAYING) ||
-                    (fresh == null && LyricsPlaybackStore.isPlaying.value)
-                if (nowPlaying == wasPlaying) {
-                    Log.d("MediaAction", "Level 1 play/pause state unchanged (wasPlaying=$wasPlaying) -> escalating to Level 2")
-                    val level2Ok = fireCachedNotificationAction(
-                        context = this,
-                        preferredPkg = targetPkg,
-                        actionLabel = if (wasPlaying) "pause/toggle" else "play/toggle"
-                    ) { entry ->
-                        if (wasPlaying) {
-                            entry.pauseIntent ?: entry.playPauseIntent ?: entry.playIntent
-                        } else {
-                            entry.playIntent ?: entry.playPauseIntent ?: entry.pauseIntent
-                        }
-                    }
-                    if (!level2Ok) {
-                        MediaActionReceiver.dispatchMediaKey(
-                            context = this,
-                            keyCode = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                            source = "play_pause_fallback_level3"
-                        )
-                    }
-                }
-                finishPendingSafe(pendingResult)
-            }, 380L)
-            return
-        }
-
-        val level2Ok = fireCachedNotificationAction(
+        // Livello 1 (Prioritario): Notification.Action PendingIntent (funziona su BitChord v1.10.1)
+        val level1Ok = fireCachedNotificationAction(
             context = this,
             preferredPkg = targetPkg,
             actionLabel = if (wasPlaying) "pause/toggle" else "play/toggle"
@@ -866,11 +965,29 @@ open class BitChordListenerService : NotificationListenerService() {
                 entry.playIntent ?: entry.playPauseIntent ?: entry.pauseIntent
             }
         }
-        if (!level2Ok) {
+        if (level1Ok) {
+            finishPendingSafe(pendingResult)
+            return
+        }
+
+        // Livello 2 (Fallback): MediaController.transportControls
+        val actionsMask = ctrl?.playbackState?.actions ?: 0L
+        val supportsLevel2 = actionsMask == 0L ||
+            (actionsMask and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE)) != 0L
+        var level2Sent = false
+        if (ctrl != null && supportsLevel2) {
+            level2Sent = runCatching {
+                if (wasPlaying) ctrl.transportControls?.pause() else ctrl.transportControls?.play()
+                Log.d("MediaAction", "Level 2 MediaController(${ctrl.packageName}) invoked ${if (wasPlaying) "pause" else "play"}()")
+                true
+            }.getOrDefault(false)
+        }
+        // Livello 3 (Fallback): AudioManager.dispatchMediaKeyEvent
+        if (!level2Sent) {
             MediaActionReceiver.dispatchMediaKey(
                 context = this,
                 keyCode = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                source = "play_pause_level3_direct"
+                source = "play_pause_fallback_level3"
             )
             if (ctrl == null && !wasPlaying) {
                 launchOrResumePreferredApp(this)
@@ -884,56 +1001,36 @@ open class BitChordListenerService : NotificationListenerService() {
         val ctrl = resolveFreshMediaController()
         val targetPkg = ctrl?.packageName
             ?: currentPlayerPackage.ifBlank { AppPreferences.getLaunchTargetPackage(this) }
-        val beforeTrack = currentTrackKey
-        val beforeTitle = ctrl?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
-        val actionsMask = ctrl?.playbackState?.actions ?: 0L
-        val supportsLevel1 = actionsMask == 0L || (actionsMask and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L
 
-        if (ctrl != null && supportsLevel1) {
-            try {
+        // Livello 1 (Prioritario): Notification.Action PendingIntent
+        val level1Ok = fireCachedNotificationAction(
+            context = this,
+            preferredPkg = targetPkg,
+            actionLabel = "next"
+        ) { it.nextIntent }
+        if (level1Ok) {
+            finishPendingSafe(pendingResult)
+            return
+        }
+
+        // Livello 2 (Fallback): MediaController.transportControls
+        val actionsMask = ctrl?.playbackState?.actions ?: 0L
+        val supportsLevel2 = actionsMask == 0L || (actionsMask and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L
+        val level2Sent = if (ctrl != null && supportsLevel2) {
+            runCatching {
                 ctrl.transportControls?.skipToNext()
-                Log.d("MediaAction", "Level 1 MediaController(${ctrl.packageName}) invoked skipToNext()")
-            } catch (t: Throwable) {
-                Log.w("MediaAction", "Level 1 MediaController skipToNext failed: ${t.message}")
-            }
-            if (pendingResult != null || beforeTrack.isNotBlank() || beforeTitle.isNotBlank()) {
-                handler.postDelayed({
-                    val fresh = resolveFreshMediaController()
-                    val nowTitle = fresh?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
-                    val unchanged = (beforeTitle.isNotBlank() && nowTitle == beforeTitle) &&
-                        (beforeTrack.isBlank() || currentTrackKey == beforeTrack)
-                    if (unchanged) {
-                        Log.d("MediaAction", "Level 1 skipToNext track unchanged -> escalating to Level 2")
-                        val level2Ok = fireCachedNotificationAction(
-                            context = this,
-                            preferredPkg = targetPkg,
-                            actionLabel = "next"
-                        ) { it.nextIntent }
-                        if (!level2Ok) {
-                            MediaActionReceiver.dispatchMediaKey(
-                                context = this,
-                                keyCode = KeyEvent.KEYCODE_MEDIA_NEXT,
-                                source = "next_fallback_level3"
-                            )
-                        }
-                    }
-                    finishPendingSafe(pendingResult)
-                }, 380L)
-                return
-            }
-        } else {
-            val level2Ok = fireCachedNotificationAction(
+                Log.d("MediaAction", "Level 2 MediaController(${ctrl.packageName}) invoked skipToNext()")
+                true
+            }.getOrDefault(false)
+        } else false
+
+        // Livello 3 (Fallback): AudioManager.dispatchMediaKeyEvent
+        if (!level2Sent) {
+            MediaActionReceiver.dispatchMediaKey(
                 context = this,
-                preferredPkg = targetPkg,
-                actionLabel = "next"
-            ) { it.nextIntent }
-            if (!level2Ok) {
-                MediaActionReceiver.dispatchMediaKey(
-                    context = this,
-                    keyCode = KeyEvent.KEYCODE_MEDIA_NEXT,
-                    source = "next_level3_direct"
-                )
-            }
+                keyCode = KeyEvent.KEYCODE_MEDIA_NEXT,
+                source = "next_fallback_level3"
+            )
         }
         finishPendingSafe(pendingResult)
     }
@@ -943,65 +1040,48 @@ open class BitChordListenerService : NotificationListenerService() {
         val ctrl = resolveFreshMediaController()
         val targetPkg = ctrl?.packageName
             ?: currentPlayerPackage.ifBlank { AppPreferences.getLaunchTargetPackage(this) }
-        val beforeTrack = currentTrackKey
-        val beforePos = LyricsPlaybackStore.rawPositionMs()
-        val actionsMask = ctrl?.playbackState?.actions ?: 0L
-        val supportsLevel1 = actionsMask == 0L || (actionsMask and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L
 
-        if (ctrl != null && supportsLevel1) {
-            try {
+        // Livello 1 (Prioritario): Notification.Action PendingIntent
+        val level1Ok = fireCachedNotificationAction(
+            context = this,
+            preferredPkg = targetPkg,
+            actionLabel = "previous"
+        ) { it.previousIntent }
+        if (level1Ok) {
+            finishPendingSafe(pendingResult)
+            return
+        }
+
+        // Livello 2 (Fallback): MediaController.transportControls
+        val actionsMask = ctrl?.playbackState?.actions ?: 0L
+        val supportsLevel2 = actionsMask == 0L || (actionsMask and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L
+        val level2Sent = if (ctrl != null && supportsLevel2) {
+            runCatching {
                 ctrl.transportControls?.skipToPrevious()
-                Log.d("MediaAction", "Level 1 MediaController(${ctrl.packageName}) invoked skipToPrevious()")
-            } catch (t: Throwable) {
-                Log.w("MediaAction", "Level 1 MediaController skipToPrevious failed: ${t.message}")
-            }
-            if (pendingResult != null || beforePos > 2500L) {
-                handler.postDelayed({
-                    val afterPos = LyricsPlaybackStore.rawPositionMs()
-                    val unchanged = currentTrackKey == beforeTrack &&
-                        beforePos > 2500L &&
-                        abs(afterPos - beforePos) < 900L
-                    if (unchanged) {
-                        Log.d("MediaAction", "Level 1 skipToPrevious had no effect -> escalating to Level 2")
-                        val level2Ok = fireCachedNotificationAction(
-                            context = this,
-                            preferredPkg = targetPkg,
-                            actionLabel = "previous"
-                        ) { it.previousIntent }
-                        if (!level2Ok) {
-                            MediaActionReceiver.dispatchMediaKey(
-                                context = this,
-                                keyCode = KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-                                source = "previous_fallback_level3"
-                            )
-                        }
-                    }
-                    finishPendingSafe(pendingResult)
-                }, 380L)
-                return
-            }
-        } else {
-            val level2Ok = fireCachedNotificationAction(
+                Log.d("MediaAction", "Level 2 MediaController(${ctrl.packageName}) invoked skipToPrevious()")
+                true
+            }.getOrDefault(false)
+        } else false
+
+        // Livello 3 (Fallback): AudioManager.dispatchMediaKeyEvent
+        if (!level2Sent) {
+            MediaActionReceiver.dispatchMediaKey(
                 context = this,
-                preferredPkg = targetPkg,
-                actionLabel = "previous"
-            ) { it.previousIntent }
-            if (!level2Ok) {
-                MediaActionReceiver.dispatchMediaKey(
-                    context = this,
-                    keyCode = KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-                    source = "previous_level3_direct"
-                )
-            }
+                keyCode = KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                source = "previous_fallback_level3"
+            )
         }
         finishPendingSafe(pendingResult)
     }
 
     private fun handleSeekCommand(posMs: Long) {
         val targetPos = posMs.coerceAtLeast(0L)
-        userSeekGraceUntilMs = SystemClock.elapsedRealtime() + 1600L
+        val now = SystemClock.elapsedRealtime()
+        userSeekGraceUntilMs = now + 1600L
+        trackAnchorPosMs = targetPos
+        trackAnchorElapsedMs = now
         LyricsPlaybackStore.basePositionMs.value = targetPos
-        LyricsPlaybackStore.baseRealtimeMs.value = SystemClock.elapsedRealtime()
+        LyricsPlaybackStore.baseRealtimeMs.value = now
         lastLineIndex = -1
         lastRenderKey = ""
         val ctrl = resolveFreshMediaController()
@@ -1077,6 +1157,10 @@ open class BitChordListenerService : NotificationListenerService() {
             sessionManager.removeOnActiveSessionsChangedListener(sessionsListener)
         } catch (_: Exception) {
         }
+        if (isAudioDeviceCallbackRegistered) {
+            runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
+            isAudioDeviceCallbackRegistered = false
+        }
         forceHardRebind(applicationContext)
     }
 
@@ -1100,6 +1184,13 @@ open class BitChordListenerService : NotificationListenerService() {
             if (!isSessionsRegistered) {
                 sessionManager.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
                 isSessionsRegistered = true
+            }
+            if (!isAudioDeviceCallbackRegistered) {
+                runCatching {
+                    audioManager?.registerAudioDeviceCallback(audioDeviceCallback, handler)
+                    isAudioDeviceCallbackRegistered = true
+                    refreshActiveAudioOutput(republish = false)
+                }
             }
             attachToPreferredSession(sessionManager.getActiveSessions(component))
             captureActiveNotificationsMediaActions()
@@ -1550,6 +1641,78 @@ open class BitChordListenerService : NotificationListenerService() {
         }
     }
 
+    private data class AudioQualityInfo(
+        val codec: String,
+        val bitDepth: String?,
+        val sampleRate: String?
+    )
+
+    private fun extractAudioQuality(
+        metadata: MediaMetadata?,
+        state: android.media.session.PlaybackState?,
+        sbn: StatusBarNotification?
+    ): AudioQualityInfo? {
+        val tokens = mutableListOf<String>()
+        fun collectBundle(bundle: Bundle?) {
+            if (bundle == null) return
+            for (key in bundle.keySet()) {
+                val value = bundle.get(key) ?: continue
+                if (value is String || value is Int || value is Long || value is Float || value is Boolean) {
+                    tokens += "$key=$value"
+                }
+            }
+        }
+        if (metadata != null) {
+            for (key in metadata.keySet()) {
+                val kl = key.lowercase()
+                if (kl.contains("bitmap") || kl.contains("art") || kl.contains("icon")) continue
+                val v = runCatching { metadata.getText(key)?.toString() ?: metadata.getString(key) }.getOrNull()
+                if (!v.isNullOrBlank()) tokens += "$key=$v"
+            }
+        }
+        collectBundle(state?.extras)
+        sbn?.notification?.extras?.let { ex ->
+            listOf(
+                Notification.EXTRA_TITLE,
+                Notification.EXTRA_TEXT,
+                Notification.EXTRA_SUB_TEXT,
+                Notification.EXTRA_INFO_TEXT,
+                Notification.EXTRA_BIG_TEXT,
+                Notification.EXTRA_SUMMARY_TEXT
+            ).forEach { k ->
+                ex.getCharSequence(k)?.toString()?.takeIf { it.isNotBlank() }?.let { tokens += it }
+            }
+            collectBundle(ex)
+        }
+        val combined = tokens.joinToString(" ").uppercase()
+        if (combined.isBlank()) return null
+        val lossless = listOf("FLAC", "ALAC", "WAV", "AIFF", "PCM", "DSD")
+        val lossy = listOf("AAC", "MP3", "OPUS", "OGG", "VORBIS", "M4A")
+        val losslessCodec = lossless.firstOrNull { Regex("\\b$it\\b").containsMatchIn(combined) }
+            ?: if (combined.contains("LOSSLESS") || combined.contains("HI-RES") || combined.contains("HIRES")) "FLAC" else null
+        val lossyCodec = if (losslessCodec == null) {
+            lossy.firstOrNull { Regex("\\b$it\\b").containsMatchIn(combined) }
+        } else {
+            null
+        }
+        val codec = losslessCodec ?: lossyCodec ?: return null
+        val bitDepth = Regex("\\b(16|18|20|24|32)\\s*-?\\s*BIT\\b").find(combined)?.groupValues?.getOrNull(1)?.let { "$it-BIT" }
+        val kbps = Regex("\\b(\\d{2,4})\\s*KBPS\\b").find(combined)?.groupValues?.getOrNull(1)?.let { "$it kbps" }
+        val sampleRate = Regex("\\b(44\\.1|48|88\\.2|96|176\\.4|192)\\s*KHZ\\b").find(combined)?.groupValues?.getOrNull(1)?.let { "$it kHz" }
+            ?: Regex("\\b(44100|48000|88200|96000|176400|192000)\\b").find(combined)?.groupValues?.getOrNull(1)?.let {
+                when (it) {
+                    "44100" -> "44.1 kHz"
+                    "48000" -> "48 kHz"
+                    "88200" -> "88.2 kHz"
+                    "96000" -> "96 kHz"
+                    "176400" -> "176.4 kHz"
+                    "192000" -> "192 kHz"
+                    else -> null
+                }
+            }
+        return AudioQualityInfo(codec = codec, bitDepth = bitDepth, sampleRate = sampleRate)
+    }
+
     private fun refreshSourceQuality(
         metadata: MediaMetadata?,
         controllerExtras: Bundle? = activeController?.extras,
@@ -1645,7 +1808,7 @@ open class BitChordListenerService : NotificationListenerService() {
 
         if (isBitChord) {
             if (metadataSpec != null) {
-                val resolvedCodec = detectedCodec ?: "FLAC"
+                val resolvedCodec = detectedCodec.orEmpty()
                 currentCodecBadge = resolvedCodec
                 currentSpecBadge = metadataSpec
                 if (trackQualityKey.isNotBlank()) {
@@ -1657,7 +1820,7 @@ open class BitChordListenerService : NotificationListenerService() {
                     currentCodecBadge = detectedCodec ?: cached.first
                     currentSpecBadge = cached.second
                 } else {
-                    currentCodecBadge = detectedCodec ?: "FLAC"
+                    currentCodecBadge = detectedCodec.orEmpty()
                     currentSpecBadge = ""
                 }
             }
@@ -1682,10 +1845,9 @@ open class BitChordListenerService : NotificationListenerService() {
     }
 
     private fun rawExtrapolatedPositionMs(now: Long): Long {
-        val basePos = LyricsPlaybackStore.basePositionMs.value
-        if (!LyricsPlaybackStore.isPlaying.value) return basePos
-        val elapsed = (now - LyricsPlaybackStore.baseRealtimeMs.value).coerceAtLeast(0L)
-        return basePos + (elapsed * LyricsPlaybackStore.speed.value).toLong()
+        if (!LyricsPlaybackStore.isPlaying.value) return trackAnchorPosMs
+        val elapsed = (now - trackAnchorElapsedMs).coerceAtLeast(0L)
+        return trackAnchorPosMs + (elapsed * LyricsPlaybackStore.speed.value).toLong()
     }
 
     private fun syncPlaybackClock(state: PlaybackState?, forceSync: Boolean): Boolean {
@@ -1700,6 +1862,7 @@ open class BitChordListenerService : NotificationListenerService() {
             now
         }
         val rawIncomingPos = state.position.coerceAtLeast(0L)
+        val hasPositivePos = state.position > 0L
         val incomingPosNow = if (playing) {
             rawIncomingPos + ((now - incomingRealtime) * incomingSpeed).toLong()
         } else {
@@ -1708,11 +1871,31 @@ open class BitChordListenerService : NotificationListenerService() {
 
         val inUserSeekGrace = now <= userSeekGraceUntilMs
 
+        // Impedisci a state.position == 0L di azzerare l'ancora di un brano già in corso
+        if (!hasPositivePos && (trackAnchorPosMs > 0L || wasPlaying)) {
+            val livePosMs = rawExtrapolatedPositionMs(now).coerceIn(
+                0L,
+                currentDurationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+            )
+            if (wasPlaying != playing || LyricsPlaybackStore.speed.value != incomingSpeed) {
+                trackAnchorPosMs = livePosMs
+                trackAnchorElapsedMs = now
+                LyricsPlaybackStore.isPlaying.value = playing
+                LyricsPlaybackStore.basePositionMs.value = livePosMs
+                LyricsPlaybackStore.baseRealtimeMs.value = now
+                LyricsPlaybackStore.speed.value = incomingSpeed
+                return true
+            }
+            return false
+        }
+
         if (!forceSync && !inUserSeekGrace && wasPlaying && playing) {
             val currentRawNow = rawExtrapolatedPositionMs(now)
             val delta = incomingPosNow - currentRawNow
             if (delta in -BACKWARD_JITTER_GUARD_MS..FORWARD_JITTER_GUARD_MS) {
                 if (LyricsPlaybackStore.speed.value != incomingSpeed) {
+                    trackAnchorPosMs = currentRawNow
+                    trackAnchorElapsedMs = now
                     LyricsPlaybackStore.basePositionMs.value = currentRawNow
                     LyricsPlaybackStore.baseRealtimeMs.value = now
                     LyricsPlaybackStore.speed.value = incomingSpeed
@@ -1725,9 +1908,13 @@ open class BitChordListenerService : NotificationListenerService() {
             }
         }
 
+        if (hasPositivePos || trackAnchorElapsedMs == 0L) {
+            trackAnchorPosMs = rawIncomingPos
+            trackAnchorElapsedMs = incomingRealtime
+        }
         LyricsPlaybackStore.isPlaying.value = playing
-        LyricsPlaybackStore.basePositionMs.value = incomingPosNow
-        LyricsPlaybackStore.baseRealtimeMs.value = now
+        LyricsPlaybackStore.basePositionMs.value = trackAnchorPosMs
+        LyricsPlaybackStore.baseRealtimeMs.value = trackAnchorElapsedMs
         LyricsPlaybackStore.speed.value = incomingSpeed
         return true
     }
@@ -1773,7 +1960,15 @@ open class BitChordListenerService : NotificationListenerService() {
         }
         val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty().trim()
         val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty().trim()
-        val durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
+        val rawDurationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
+        val durationMs = if (rawDurationMs > 0L) {
+            rawDurationMs
+        } else {
+            activeController?.playbackState?.extras?.getLong("duration", 0L)
+                ?.takeIf { it > 0L }
+                ?: activeController?.extras?.getLong("duration", 0L)?.takeIf { it > 0L }
+                ?: 0L
+        }
 
         if (title.isBlank()) return
         val key = LyricsPlaybackStore.buildTrackQualityKey(title, artist)
@@ -1790,6 +1985,8 @@ open class BitChordListenerService : NotificationListenerService() {
             currentDurationMs = 0L
         }
         if (isNewTrack) {
+            trackAnchorPosMs = 0L
+            trackAnchorElapsedMs = SystemClock.elapsedRealtime()
             currentNotificationCodec = null
             currentNotificationRateKhz = null
             currentNotificationBitDepth = null
@@ -1871,7 +2068,7 @@ open class BitChordListenerService : NotificationListenerService() {
                 LyricsPlaybackStore.lines.value = loaded
                 pushTrackToWear()
                 lastRenderKey = ""
-                syncPlaybackClock(activeController?.playbackState, forceSync = true)
+                syncPlaybackClock(activeController?.playbackState, forceSync = false)
                 val stillPlaying = activeController?.playbackState?.state == PlaybackState.STATE_PLAYING
                 wearBridge.publishPlayback(
                     trackKey = currentTrackKey,
@@ -1964,7 +2161,11 @@ open class BitChordListenerService : NotificationListenerService() {
         }
 
         val wingDelayMs = minOf(deltaPhaseMs, deltaFlashMs, deltaRingMs)
-        val nextDelayMs = min(lyricDelayMs, wingDelayMs)
+        val nextDelayMs = if (currentLines.isNotEmpty()) {
+            minOf(lyricDelayMs, wingDelayMs)
+        } else {
+            minOf(wingDelayMs, 10_000L)
+        }
         if (nextDelayMs < Long.MAX_VALUE) {
             handler.postDelayed(tickRunnable, nextDelayMs.coerceAtLeast(MIN_TICK_DELAY_MS))
         }
@@ -2031,7 +2232,8 @@ open class BitChordListenerService : NotificationListenerService() {
         val renderKey = "$currentTrackKey|$idx|$isPlaying|$forcePhase3Flash|" +
             "${wingState.leftText}|${wingState.leftIconKey}|" +
             "${wingState.rightText}|${wingState.rightIconKey}|" +
-            "${wingState.progressStep}|$currentCodecBadge|$currentSpecBadge|$albumArtHash"
+            "${wingState.progressStep}|$currentCodecBadge|$currentSpecBadge|" +
+            "${currentOutputPillInfo.text}|${currentOutputPillInfo.style}|$albumArtHash"
         if (!forceImmediate && renderKey == lastRenderKey) return
 
         // Non scartare mai i cambi fase/pagina/flash della pillola anche se vicini a una riga lyrics
@@ -2102,7 +2304,8 @@ open class BitChordListenerService : NotificationListenerService() {
             audioCodecBadge = currentCodecBadge,
             audioSpecBadge = currentSpecBadge,
             hasSyncedLyrics = hasSyncedLyrics,
-            forcePhase3Flash = forcePhase3Flash
+            forcePhase3Flash = forcePhase3Flash,
+            outputPillInfo = currentOutputPillInfo
         )
         hasPostedPill = true
     }
@@ -2134,6 +2337,10 @@ open class BitChordListenerService : NotificationListenerService() {
         try {
             sessionManager.removeOnActiveSessionsChangedListener(sessionsListener)
         } catch (_: Exception) {
+        }
+        if (isAudioDeviceCallbackRegistered) {
+            runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
+            isAudioDeviceCallbackRegistered = false
         }
         try {
             unregisterReceiver(carModeReceiver)

@@ -46,6 +46,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+enum class OutputPillStyle { EMERALD, ACCENT_BLUE, NEUTRAL }
+data class OutputPillInfo(val text: String, val style: OutputPillStyle)
+
 class HyperIslandNotifier(private val context: Context) {
 
     companion object {
@@ -82,13 +85,6 @@ class HyperIslandNotifier(private val context: Context) {
         const val PIC_PAUSE = "miui.focus.pic_pause"
         const val PIC_SMALL = "miui.focus.pic_icon"
 
-        private val SPIN_FRAME_IDS = intArrayOf(
-            R.id.iv_disc_f0, R.id.iv_disc_f1, R.id.iv_disc_f2, R.id.iv_disc_f3,
-            R.id.iv_disc_f4, R.id.iv_disc_f5, R.id.iv_disc_f6, R.id.iv_disc_f7,
-            R.id.iv_disc_f8, R.id.iv_disc_f9, R.id.iv_disc_f10, R.id.iv_disc_f11,
-            R.id.iv_disc_f12, R.id.iv_disc_f13, R.id.iv_disc_f14, R.id.iv_disc_f15
-        )
-
         // Regex pre-compilate una sola volta
         private val REGEX_MULTI_SPACE = Regex("\\s+")
         private val REGEX_LEADING_EXPLICIT_EMOJI = Regex("""^[🅴\s]+""")
@@ -115,7 +111,8 @@ class HyperIslandNotifier(private val context: Context) {
         val dominantRingColor: Int,
         val accentColor: Int = Color.WHITE,
         val hasDistinctSecondColor: Boolean = false,
-        val isAchromatic: Boolean = false
+        val isAchromatic: Boolean = false,
+        val sixColorTheme: SixColorAlbumTheme? = null
     )
 
     private data class PhaseBounds(
@@ -134,6 +131,17 @@ class HyperIslandNotifier(private val context: Context) {
         val baseDisc: Bitmap,
         val icon: Icon,
         val spinFrames: Array<Bitmap>
+    )
+
+    private data class RenderFingerprint(
+        val trackKey: String,
+        val prevLyric: String,
+        val currentLyric: String,
+        val nextLyric: String,
+        val isPlaying: Boolean,
+        val outputPillText: String,
+        val chronometerAnchorBucket: Long,
+        val ringProgressStep: Int
     )
 
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -156,8 +164,8 @@ class HyperIslandNotifier(private val context: Context) {
     private var cachedThumbnailAlbumHash: Int = 0
     private var cachedThumbnailIcon: Icon? = null
 
-    private var cachedThemeCoverRef: Bitmap? = null
-    private var cachedTwoToneTheme: ExpandedTwoToneTheme? = null
+    private var cachedSixColorThemePair: Pair<String, SixColorAlbumTheme>? = null
+    private var cachedMeshBitmapPair: Pair<String, Bitmap>? = null
 
     // Cache anelli di progresso HD indicizzati per albumArtHash + step 0..10
     private val progressRingIconCache = LruCache<String, Icon>(44)
@@ -181,6 +189,7 @@ class HyperIslandNotifier(private val context: Context) {
 
     // Deduplicazione notifiche
     private var lastFullStateKey: String = ""
+    private var lastPublishedFingerprint: RenderFingerprint? = null
 
     init {
         AppPreferences.init(context)
@@ -222,10 +231,11 @@ class HyperIslandNotifier(private val context: Context) {
     private fun buildPlayPausePendingIntent(): PendingIntent {
         val intent = Intent(context, MediaActionReceiver::class.java).apply {
             action = MediaActionReceiver.ACTION_TOGGLE_PLAY_PAUSE
+            setPackage(context.packageName)
         }
         return PendingIntent.getBroadcast(
             context,
-            MediaActionReceiver.REQUEST_CODE_PLAY_PAUSE,
+            102,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -234,10 +244,24 @@ class HyperIslandNotifier(private val context: Context) {
     private fun buildNextTrackPendingIntent(): PendingIntent {
         val intent = Intent(context, MediaActionReceiver::class.java).apply {
             action = MediaActionReceiver.ACTION_NEXT_TRACK
+            setPackage(context.packageName)
         }
         return PendingIntent.getBroadcast(
             context,
-            MediaActionReceiver.REQUEST_CODE_NEXT_TRACK,
+            103,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildPreviousTrackPendingIntent(): PendingIntent {
+        val intent = Intent(context, MediaActionReceiver::class.java).apply {
+            action = MediaActionReceiver.ACTION_PREVIOUS
+            setPackage(context.packageName)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            101,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -792,34 +816,21 @@ class HyperIslandNotifier(private val context: Context) {
         hasSyncedLyrics: Boolean,
         isPlaying: Boolean
     ): Triple<String, String, String> {
-        val showAudioQuality = AppPreferences.showAudioQualityOnPill.value
-        val showSyncedLyrics = hasSyncedLyrics && AppPreferences.showLyricsOnPill.value
-        if (!showSyncedLyrics) {
-            val cleanTitle = cleanLine(title).ifBlank { "DynamicLyrics" }
-            val cleanArtist = cleanLine(artist).ifBlank {
-                audioCodecBadge.takeIf { showAudioQuality }.orEmpty().ifBlank { "Musica attiva" }
-            }
-            val progressTime = formatElapsedDuration(posMs, durationMs)
-            val qualityLine = if (!showAudioQuality) {
-                if (isPlaying) progressTime else "In pausa  •  $progressTime"
-            } else {
-                val badge = formatCombinedQualityLabel(audioCodecBadge, audioSpecBadge)
-                if (isPlaying) "$badge  •  $progressTime" else "In pausa  •  $badge  •  $progressTime"
-            }
-            return Triple(cleanArtist, cleanTitle, qualityLine)
-        }
-
+        val showLyrics = AppPreferences.showLyricsOnPill.value
         val prev = cleanLine(prevLyric)
         val curr = cleanLine(currentLine?.fullText.orEmpty())
         val next = cleanLine(nextLyric1)
 
-        if (!isPlaying && curr.isBlank()) {
-            return Triple(cleanLine(artist), cleanLine(title).ifBlank { "In pausa" }, "Riproduzione in pausa")
+        if (showLyrics && curr.isNotBlank()) {
+            return Triple(prev, curr, next)
         }
-        if (curr.isBlank()) {
-            return Triple(cleanLine(artist), cleanLine(title).ifBlank { "In attesa del testo…" }, next)
+
+        val cleanTitle = cleanLine(title).ifBlank { "DynamicLyrics" }
+        val cleanArtist = cleanLine(artist).ifBlank { "Musica attiva" }
+        if (!showLyrics || !hasSyncedLyrics) {
+            return Triple(cleanArtist, cleanTitle, if (isPlaying) "In riproduzione" else "In pausa")
         }
-        return Triple(prev, curr, next)
+        return Triple(cleanArtist, cleanTitle, next)
     }
 
     private fun appendStyledLine(
@@ -861,69 +872,151 @@ class HyperIslandNotifier(private val context: Context) {
         return sb
     }
 
+    private fun formatLosslessBadge(audioCodecBadge: String, audioSpecBadge: String): String? {
+        val combined = "$audioCodecBadge $audioSpecBadge".uppercase()
+        val losslessCodecs = listOf("FLAC", "ALAC", "WAV", "AIFF", "PCM", "DSD")
+        val lossyCodecs = listOf("AAC", "MP3", "OPUS", "OGG", "VORBIS", "M4A")
+        val detectedLossless = losslessCodecs.firstOrNull { Regex("\\b$it\\b").containsMatchIn(combined) }
+        val isLosslessFlag = detectedLossless != null ||
+            combined.contains("LOSSLESS") ||
+            combined.contains("HI-RES") ||
+            combined.contains("HIRES")
+        val detectedLossy = if (!isLosslessFlag) {
+            lossyCodecs.firstOrNull { Regex("\\b$it\\b").containsMatchIn(combined) }
+        } else {
+            null
+        }
+        if (!isLosslessFlag) {
+            return null
+        }
+
+        val bitMatch = Regex("\\b(16|18|20|24|32)\\s*-?\\s*BIT\\b").find(combined)
+        val bitDepth = bitMatch?.groupValues?.getOrNull(1)?.let { "$it-BIT" }
+
+        val kbpsMatch = Regex("\\b(\\d{2,4})\\s*KBPS\\b").find(combined)
+        val kbps = kbpsMatch?.groupValues?.getOrNull(1)?.let { "$it kbps" }
+
+        val khzMatch = Regex("\\b(44\\.1|48|88\\.2|96|176\\.4|192)\\s*KHZ\\b").find(combined)
+        val sampleRate = khzMatch?.groupValues?.getOrNull(1)?.let { "$it kHz" }
+            ?: Regex("\\b(44100|48000|88200|96000|176400|192000)\\b").find(combined)?.groupValues?.getOrNull(1)?.let { hz ->
+                when (hz) {
+                    "44100" -> "44.1 kHz"
+                    "48000" -> "48 kHz"
+                    "88200" -> "88.2 kHz"
+                    "96000" -> "96 kHz"
+                    "176400" -> "176.4 kHz"
+                    "192000" -> "192 kHz"
+                    else -> null
+                }
+            }
+
+        if (isLosslessFlag) {
+            val codecLabel = detectedLossless ?: "FLAC"
+            return when {
+                bitDepth != null && sampleRate != null -> "$codecLabel · $bitDepth"
+                bitDepth != null -> "$codecLabel · $bitDepth"
+                sampleRate != null -> "$codecLabel · $sampleRate"
+                else -> "$codecLabel · LOSSLESS"
+            }
+        }
+        val lossyLabel = detectedLossy ?: return null
+        return when {
+            kbps != null -> "$lossyLabel · $kbps"
+            sampleRate != null -> "$lossyLabel · $sampleRate"
+            else -> lossyLabel
+        }
+    }
+
     private fun buildExpandedRemoteViews(
         vinyl: VinylAssets,
         albumArtHash: Int,
         theme: ExpandedTwoToneTheme,
+        title: String,
+        artist: String,
+        posMs: Long,
+        durationMs: Long,
+        losslessBadgeText: String?,
+        outputPillInfo: OutputPillInfo,
         prev: String,
         curr: String,
         next: String,
-        hasSyncedLyrics: Boolean,
+        hasActiveLyric: Boolean,
         isPlaying: Boolean
     ): RemoteViews {
         val rv = RemoteViews(context.packageName, R.layout.island_lyrics_expanded)
-        rv.setViewVisibility(R.id.tv_lyric_prev, View.VISIBLE)
-        rv.setViewVisibility(R.id.tv_lyric_curr, View.VISIBLE)
-        rv.setViewVisibility(R.id.tv_lyric_next, View.VISIBLE)
+        val trackKey = "$albumArtHash|$title|$artist"
         rv.setImageViewBitmap(
-            R.id.iv_expanded_bg,
-            getOrCreateExpandedBgBitmap(albumArtHash, theme)
+            R.id.bg_five_color_mesh,
+            getOrCreateExpandedBgBitmap(trackKey, theme)
         )
 
-        if (isPlaying) {
-            val startStep = ((SystemClock.elapsedRealtime() / SPIN_INTERVAL_MS) % SPIN_FRAME_COUNT).toInt()
-            lastSpinStep = startStep
-
-            rv.setViewVisibility(R.id.iv_disc_cover, View.GONE)
-            rv.setViewVisibility(R.id.vf_disc_spin, View.VISIBLE)
-            for (i in 0 until SPIN_FRAME_COUNT) {
-                val frame = vinyl.spinFrames[(startStep + i) % SPIN_FRAME_COUNT]
-                rv.setImageViewBitmap(SPIN_FRAME_IDS[i], frame)
-            }
+        val cleanTitle = getCleanTitle(title).ifBlank { "Music" }
+        val cleanArtist = artist.trim()
+        val headerText = if (cleanArtist.isNotEmpty()) "$cleanTitle · $cleanArtist" else cleanTitle
+        rv.setTextViewText(R.id.tv_track_header, headerText)
+        rv.setViewVisibility(R.id.tv_lossless_badge, View.VISIBLE)
+        if (!losslessBadgeText.isNullOrBlank()) {
+            rv.setTextViewText(R.id.tv_lossless_badge, losslessBadgeText)
+            rv.setInt(R.id.tv_lossless_badge, "setBackgroundResource", R.drawable.bg_airy_lossless_pill)
+            rv.setTextColor(R.id.tv_lossless_badge, 0xFF10B981.toInt())
         } else {
-            rv.setViewVisibility(R.id.vf_disc_spin, View.GONE)
-            rv.setViewVisibility(R.id.iv_disc_cover, View.VISIBLE)
-            rv.setImageViewBitmap(R.id.iv_disc_cover, getPausedDiscBitmap(vinyl.baseDisc, lastSpinStep))
+            rv.setTextViewText(R.id.tv_lossless_badge, outputPillInfo.text)
+            val (bgRes, textColor) = when (outputPillInfo.style) {
+                OutputPillStyle.EMERALD -> R.drawable.bg_airy_lossless_pill to 0xFF10B981.toInt()
+                OutputPillStyle.ACCENT_BLUE -> R.drawable.bg_airy_bt_pill to 0xFFE0F2FE.toInt()
+                OutputPillStyle.NEUTRAL -> R.drawable.bg_airy_lossy_pill to 0xFFD9FFFFFF.toInt()
+            }
+            rv.setInt(R.id.tv_lossless_badge, "setBackgroundResource", bgRes)
+            rv.setTextColor(R.id.tv_lossless_badge, textColor)
         }
 
-        val primaryTextColor = derivePrimaryTextColor(theme.bgStartColor, theme.isAchromatic)
-        val sideLineColor = deriveSecondaryTextColor(theme)
+        rv.setViewVisibility(R.id.iv_disc_cover, View.VISIBLE)
+        rv.setImageViewBitmap(R.id.iv_disc_cover, vinyl.baseDisc)
+        rv.setViewVisibility(R.id.pb_vinyl_spin, if (isPlaying) View.VISIBLE else View.GONE)
 
-        if (prev.isNotBlank()) {
+        val progress = if (durationMs > 0L) {
+            ((posMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) * 1000f).toInt()
+        } else {
+            0
+        }
+        rv.setProgressBar(R.id.pb_track_progress, 1000, progress, false)
+
+        val primaryTextColor = theme.activeLyricColor
+        val sideLineColor = 0x8CFFFFFF.toInt()
+
+        val effectivePrev = prev
+        val effectiveCurr = curr
+
+        if (effectivePrev.isNotBlank()) {
             rv.setViewVisibility(R.id.tv_lyric_prev, View.VISIBLE)
             rv.setTextViewTextSize(R.id.tv_lyric_prev, TypedValue.COMPLEX_UNIT_SP, 10.5f)
             rv.setTextColor(R.id.tv_lyric_prev, sideLineColor)
-            rv.setTextViewText(R.id.tv_lyric_prev, prev)
+            rv.setTextViewText(R.id.tv_lyric_prev, effectivePrev)
         } else {
-            rv.setTextViewText(R.id.tv_lyric_prev, "")
+            rv.setViewVisibility(R.id.tv_lyric_prev, View.GONE)
         }
 
-        val styledCurrentLine = SpannableStringBuilder(curr).apply {
+        val styledCurrentLine = SpannableStringBuilder(effectiveCurr).apply {
             setSpan(TypefaceSpan("sans-serif-medium"), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         rv.setViewVisibility(R.id.tv_lyric_curr, View.VISIBLE)
-        rv.setTextViewTextSize(R.id.tv_lyric_curr, TypedValue.COMPLEX_UNIT_SP, 16f)
+        rv.setTextViewTextSize(R.id.tv_lyric_curr, TypedValue.COMPLEX_UNIT_SP, 15.5f)
         rv.setTextViewText(R.id.tv_lyric_curr, styledCurrentLine)
         rv.setTextColor(R.id.tv_lyric_curr, primaryTextColor)
 
-        if (next.isNotBlank()) {
+        val effectiveNext = if (hasActiveLyric) {
+            next
+        } else {
+            next.ifBlank { if (isPlaying) "In riproduzione" else "In pausa" }
+        }
+        if (effectiveNext.isNotBlank()) {
             rv.setViewVisibility(R.id.tv_lyric_next, View.VISIBLE)
             rv.setTextViewTextSize(R.id.tv_lyric_next, TypedValue.COMPLEX_UNIT_SP, 10.5f)
             rv.setTextColor(R.id.tv_lyric_next, sideLineColor)
-            rv.setTextViewText(R.id.tv_lyric_next, next)
+            rv.setTextViewText(R.id.tv_lyric_next, effectiveNext)
         } else {
-            rv.setTextViewText(R.id.tv_lyric_next, "")
+            rv.setViewVisibility(R.id.tv_lyric_next, View.GONE)
         }
 
         val togglePendingIntent = buildPlayPausePendingIntent()
@@ -931,12 +1024,41 @@ class HyperIslandNotifier(private val context: Context) {
             R.id.btn_play_pause,
             if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
         )
+        rv.setColorStateList(
+            R.id.btn_play_pause,
+            "setBackgroundTintList",
+            android.content.res.ColorStateList.valueOf(theme.accentColor)
+        )
         rv.setOnClickPendingIntent(R.id.btn_play_pause, togglePendingIntent)
-        rv.setImageViewBitmap(R.id.btn_next, nextButtonBitmap)
+        rv.setImageViewResource(R.id.btn_prev, R.drawable.ic_skip_previous)
+        rv.setOnClickPendingIntent(R.id.btn_prev, buildPreviousTrackPendingIntent())
+        rv.setImageViewResource(R.id.btn_next, R.drawable.ic_skip_next)
         rv.setOnClickPendingIntent(R.id.btn_next, buildNextTrackPendingIntent())
         val nextModuleIntent = IslandModuleSwitchReceiver.nextPendingIntent(context, "lyrics")
         rv.setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
         rv.setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
+
+        rv.setInt(
+            R.id.iv_timer_dot,
+            "setBackgroundResource",
+            if (isPlaying) R.drawable.bg_airy_green_dot else R.drawable.bg_airy_gray_dot
+        )
+        val currentPosMs = posMs.coerceIn(0L, if (durationMs > 0L) durationMs else Long.MAX_VALUE)
+        val chronoBase = SystemClock.elapsedRealtime() - currentPosMs
+        if (isPlaying) {
+            rv.setViewVisibility(R.id.timer_chronometer, View.VISIBLE)
+            rv.setViewVisibility(R.id.timer_paused_text, View.GONE)
+            rv.setChronometer(R.id.timer_chronometer, chronoBase, null, true)
+        } else {
+            rv.setChronometer(R.id.timer_chronometer, chronoBase, null, false)
+            rv.setViewVisibility(R.id.timer_chronometer, View.GONE)
+            rv.setTextViewText(R.id.timer_paused_text, formatElapsedDuration(currentPosMs, 0L))
+            rv.setViewVisibility(R.id.timer_paused_text, View.VISIBLE)
+        }
+        rv.setTextViewText(
+            R.id.tv_track_timer_dur,
+            if (durationMs > 0L) " / ${formatElapsedDuration(durationMs, 0L)}" else ""
+        )
 
         return rv
     }
@@ -1096,11 +1218,18 @@ class HyperIslandNotifier(private val context: Context) {
         wingState: DualWingState,
         albumArtHash: Int,
         theme: ExpandedTwoToneTheme,
+        title: String,
+        artist: String,
+        posMs: Long,
+        durationMs: Long,
+        losslessBadgeText: String?,
+        outputPillInfo: OutputPillInfo = OutputPillInfo("SPEAKER", OutputPillStyle.NEUTRAL),
         prevText: String,
         currText: String,
         nextText: String,
         cover: Bitmap?,
         hasSyncedLyrics: Boolean,
+        hasActiveLyric: Boolean = false,
         isPlaying: Boolean
     ): Notification = synchronized(renderLock) {
         val accentColor = theme.activeLyricColor
@@ -1115,10 +1244,16 @@ class HyperIslandNotifier(private val context: Context) {
             vinyl = vinyl,
             albumArtHash = albumArtHash,
             theme = theme,
+            title = title,
+            artist = artist,
+            posMs = posMs,
+            durationMs = durationMs,
+            losslessBadgeText = losslessBadgeText,
+            outputPillInfo = outputPillInfo,
             prev = prevText,
             curr = currText,
             next = nextText,
-            hasSyncedLyrics = hasSyncedLyrics,
+            hasActiveLyric = hasActiveLyric,
             isPlaying = isPlaying
         )
         val (focusJson, customFocusJson) = getOrBuildFocusParamJson(
@@ -1178,26 +1313,34 @@ class HyperIslandNotifier(private val context: Context) {
         )
     }
 
-    private fun resolveExpandedTheme(cover: Bitmap?, palette: CoverPalette): ExpandedTwoToneTheme {
-        if (cover != null && !cover.isRecycled && cover.width > 0 && cover.height > 0) {
-            if (cachedThemeCoverRef === cover) {
-                cachedTwoToneTheme?.let { return it }
-            }
-            val extracted = AlbumPaletteExtractor.extract(cover)
-            if (extracted != null) {
-                val resolved = ExpandedTwoToneTheme(
-                    bgStartColor = extracted.bgColor1,
-                    bgEndColor = extracted.bgColor2,
-                    activeLyricColor = extracted.lyricColor,
-                    dominantRingColor = extracted.ringAccentColor,
-                    accentColor = extracted.lyricColor,
-                    hasDistinctSecondColor = extracted.hasDistinctSecondColor,
-                    isAchromatic = extracted.isAchromatic
+    private fun resolveExpandedTheme(
+        trackKey: String,
+        cover: Bitmap?,
+        palette: CoverPalette
+    ): ExpandedTwoToneTheme {
+        cachedSixColorThemePair?.let { (cachedKey, six) ->
+            if (cachedKey == trackKey) {
+                return ExpandedTwoToneTheme(
+                    bgStartColor = six.bgColors[0],
+                    bgEndColor = six.bgColors[4],
+                    activeLyricColor = six.lyricColor,
+                    dominantRingColor = six.accentColor,
+                    accentColor = six.accentColor,
+                    sixColorTheme = six
                 )
-                cachedThemeCoverRef = cover
-                cachedTwoToneTheme = resolved
-                return resolved
             }
+        }
+        val extracted = AlbumColorEngine.extract(cover)
+        if (extracted != null) {
+            cachedSixColorThemePair = trackKey to extracted
+            return ExpandedTwoToneTheme(
+                bgStartColor = extracted.bgColors[0],
+                bgEndColor = extracted.bgColors[4],
+                activeLyricColor = extracted.lyricColor,
+                dominantRingColor = extracted.accentColor,
+                accentColor = extracted.accentColor,
+                sixColorTheme = extracted
+            )
         }
         val primaryColor = palette.primary.toArgb()
         val secondaryColor = palette.secondary.toArgb()
@@ -1206,14 +1349,21 @@ class HyperIslandNotifier(private val context: Context) {
             fgColor = accentColor,
             bgColor1 = primaryColor,
             bgColor2 = secondaryColor,
-            minRatio = 6.0
+            minRatio = 7.2
         )
+        val fallbackSix = SixColorAlbumTheme(
+            bgColors = intArrayOf(primaryColor, secondaryColor, primaryColor, secondaryColor, primaryColor),
+            lyricColor = activeLyricColor,
+            accentColor = accentColor
+        )
+        cachedSixColorThemePair = trackKey to fallbackSix
         return ExpandedTwoToneTheme(
             bgStartColor = primaryColor,
             bgEndColor = secondaryColor,
             activeLyricColor = activeLyricColor,
-            dominantRingColor = activeLyricColor,
-            accentColor = accentColor
+            dominantRingColor = accentColor,
+            accentColor = accentColor,
+            sixColorTheme = fallbackSix
         )
     }
 
@@ -1245,67 +1395,16 @@ class HyperIslandNotifier(private val context: Context) {
     }
 
     private fun getOrCreateExpandedBgBitmap(
-        albumArtHash: Int,
+        trackKey: String,
         theme: ExpandedTwoToneTheme
     ): Bitmap {
-        val key = "${albumArtHash}_${theme.bgStartColor}_${theme.bgEndColor}_meshglass_v3"
-        expandedBgCache.get(key)?.let { if (!it.isRecycled) return it }
-
-        val w = EXPANDED_BG_WIDTH
-        val h = EXPANDED_BG_HEIGHT
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-
-        // Ritaglio arrotondato coerente con le card di HyperOS 4 (~27dp): i 4 angoli esterni restano 100% trasparenti
-        val cornerRadius = 27f
-        val clipPath = Path().apply {
-            addRoundRect(
-                RectF(0f, 0f, w.toFloat(), h.toFloat()),
-                cornerRadius,
-                cornerRadius,
-                Path.Direction.CW
-            )
+        cachedMeshBitmapPair?.let { (cachedKey, bmp) ->
+            if (cachedKey == trackKey && !bmp.isRecycled) return bmp
         }
-        canvas.save()
-        canvas.clipPath(clipPath)
-
-        // Glow 1 (Colore 1): basso a destra (zona vinile), max alpha 0x66 (~40%) -> 0x00
-        val glow1Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.RadialGradient(
-                w * 0.82f,
-                h * 0.85f,
-                w * 0.65f,
-                intArrayOf(
-                    ColorUtils.setAlphaComponent(theme.bgStartColor, 0x66),
-                    ColorUtils.setAlphaComponent(theme.bgStartColor, 0x2E),
-                    ColorUtils.setAlphaComponent(theme.bgStartColor, 0x00)
-                ),
-                floatArrayOf(0f, 0.48f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glow1Paint)
-
-        // Glow 2 (Colore 2): basso a sinistra (lato pulsanti), max alpha 0x4D (~30%) -> 0x00
-        val glow2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.RadialGradient(
-                w * 0.16f,
-                h * 0.82f,
-                w * 0.62f,
-                intArrayOf(
-                    ColorUtils.setAlphaComponent(theme.bgEndColor, 0x4D),
-                    ColorUtils.setAlphaComponent(theme.bgEndColor, 0x20),
-                    ColorUtils.setAlphaComponent(theme.bgEndColor, 0x00)
-                ),
-                floatArrayOf(0f, 0.48f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glow2Paint)
-
-        canvas.restore()
-        expandedBgCache.put(key, bmp)
+        val colors = theme.sixColorTheme?.bgColors
+            ?: intArrayOf(theme.bgStartColor, theme.bgStartColor, theme.bgEndColor, theme.bgStartColor, theme.bgEndColor)
+        val bmp = AlbumColorEngine.renderFiveColorGlassBitmap(colors)
+        cachedMeshBitmapPair = trackKey to bmp
         return bmp
     }
 
@@ -1337,7 +1436,9 @@ class HyperIslandNotifier(private val context: Context) {
             audioSpecBadge = visibleAudioBadge(audioSpecBadge),
             forcePhase3Flash = forcePhase3Flash
         )
-        val theme = resolveExpandedTheme(safeCover, palette)
+        val trackKey = "$albumArtHash|$title|$artist"
+        val theme = resolveExpandedTheme(trackKey, safeCover, palette)
+        val hasActiveLyric = AppPreferences.showLyricsOnPill.value && !currentLine?.fullText.isNullOrBlank()
         val (prevText, currText, nextText) = resolveDisplayLines(
             prevLyric = prevLyric,
             currentLine = currentLine,
@@ -1352,16 +1453,24 @@ class HyperIslandNotifier(private val context: Context) {
             isPlaying = isPlaying
         )
 
+        val losslessBadgeText = formatLosslessBadge(audioCodecBadge, audioSpecBadge)
+
         return@synchronized buildNotificationInternal(
             cleanTitleFallback = getCleanTitle(title),
             wingState = wingState,
             albumArtHash = albumArtHash,
             theme = theme,
+            title = title,
+            artist = artist,
+            posMs = posMs,
+            durationMs = durationMs,
+            losslessBadgeText = losslessBadgeText,
             prevText = prevText,
             currText = currText,
             nextText = nextText,
             cover = safeCover,
             hasSyncedLyrics = hasSyncedLyrics && AppPreferences.showLyricsOnPill.value,
+            hasActiveLyric = hasActiveLyric,
             isPlaying = isPlaying
         )
     }
@@ -1394,7 +1503,8 @@ class HyperIslandNotifier(private val context: Context) {
             audioSpecBadge = visibleAudioBadge(audioSpecBadge),
             forcePhase3Flash = forcePhase3Flash
         )
-        val theme = resolveExpandedTheme(safeCover, palette)
+        val trackKey = "$albumArtHash|$title|$artist"
+        val theme = resolveExpandedTheme(trackKey, safeCover, palette)
         val (prevText, currText, nextText) = resolveDisplayLines(
             prevLyric = prevLyric,
             currentLine = currentLine,
@@ -1417,6 +1527,7 @@ class HyperIslandNotifier(private val context: Context) {
 
     fun resetCache() = synchronized(renderLock) {
         lastFullStateKey = ""
+        lastPublishedFingerprint = null
     }
 
     fun update(
@@ -1434,7 +1545,8 @@ class HyperIslandNotifier(private val context: Context) {
         audioCodecBadge: String,
         audioSpecBadge: String,
         hasSyncedLyrics: Boolean,
-        forcePhase3Flash: Boolean = false
+        forcePhase3Flash: Boolean = false,
+        outputPillInfo: OutputPillInfo = OutputPillInfo("SPEAKER", OutputPillStyle.NEUTRAL)
     ) {
         val isScreenOn = powerManager?.isInteractive ?: true
         if (!isScreenOn) return
@@ -1445,6 +1557,7 @@ class HyperIslandNotifier(private val context: Context) {
         val prevText: String
         val currText: String
         val nextText: String
+        val hasActiveLyric = AppPreferences.showLyricsOnPill.value && !currentLine?.fullText.isNullOrBlank()
         synchronized(renderLock) {
             wingState = computeDualWingState(
                 title = title,
@@ -1456,7 +1569,7 @@ class HyperIslandNotifier(private val context: Context) {
                 audioSpecBadge = visibleAudioBadge(audioSpecBadge),
                 forcePhase3Flash = forcePhase3Flash
             )
-            theme = resolveExpandedTheme(safeCover, palette)
+            theme = resolveExpandedTheme("$albumArtHash|$title|$artist", safeCover, palette)
             val linesTriple = resolveDisplayLines(
                 prevLyric = prevLyric,
                 currentLine = currentLine,
@@ -1474,14 +1587,26 @@ class HyperIslandNotifier(private val context: Context) {
             currText = linesTriple.second
             nextText = linesTriple.third
 
-            val fullStateKey =
-                "$title|$artist|$isPlaying|${theme.bgStartColor}|${theme.bgEndColor}|${theme.activeLyricColor}|" +
-                "${theme.dominantRingColor}|$albumArtHash|$hasSyncedLyrics|$audioCodecBadge|" +
-                "$audioSpecBadge|${AppPreferences.showLyricsOnPill.value}|${AppPreferences.showAudioQualityOnPill.value}|" +
-                "$forcePhase3Flash|$prevText|$currText|$nextText"
-
-            if (fullStateKey == lastFullStateKey) return
-            lastFullStateKey = fullStateKey
+            val ringProgress = if (durationMs > 0L) {
+                ((posMs.coerceAtLeast(0L) * 1000L) / durationMs).toInt().coerceIn(0, 1000)
+            } else {
+                0
+            }
+            val trackKey = "$albumArtHash|$title|$artist"
+            val currentPosMs = posMs.coerceIn(0L, if (durationMs > 0L) durationMs else Long.MAX_VALUE)
+            val anchorBaseMs = SystemClock.elapsedRealtime() - currentPosMs
+            val fingerprint = RenderFingerprint(
+                trackKey = trackKey,
+                prevLyric = prevText,
+                currentLyric = currText,
+                nextLyric = nextText,
+                isPlaying = isPlaying,
+                outputPillText = outputPillInfo.text,
+                chronometerAnchorBucket = anchorBaseMs / 1000L,
+                ringProgressStep = ringProgress / 15
+            )
+            if (fingerprint == lastPublishedFingerprint) return
+            lastPublishedFingerprint = fingerprint
         }
 
         try {
@@ -1498,6 +1623,7 @@ class HyperIslandNotifier(private val context: Context) {
                 ),
                 markAvailable = true
             )
+            val losslessBadgeText = formatLosslessBadge(audioCodecBadge, audioSpecBadge)
             HyperIslandNotificationRouter.shared.submitBase(
                 moduleId = "lyrics",
                 notification = buildNotificationInternal(
@@ -1505,11 +1631,18 @@ class HyperIslandNotifier(private val context: Context) {
                     wingState = wingState,
                     albumArtHash = albumArtHash,
                     theme = theme,
+                    title = title,
+                    artist = artist,
+                    posMs = posMs,
+                    durationMs = durationMs,
+                    losslessBadgeText = losslessBadgeText,
+                    outputPillInfo = outputPillInfo,
                     prevText = prevText,
                     currText = currText,
                     nextText = nextText,
                     cover = safeCover,
                     hasSyncedLyrics = hasSyncedLyrics,
+                    hasActiveLyric = hasActiveLyric,
                     isPlaying = isPlaying
                 ),
                 deferUntilSelected = !isPlaying && hasLiveMatch && selectedNow == "football"
@@ -1521,6 +1654,7 @@ class HyperIslandNotifier(private val context: Context) {
 
     fun cancel() {
         lastFullStateKey = ""
+        lastPublishedFingerprint = null
         HyperIslandNotificationRouter.shared.removeBase("lyrics")
         HyperIslandCoordinator.shared.clearModuleContent("lyrics")
     }
