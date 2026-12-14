@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="112dp"
+            android:viewportWidth="360"
+            android:viewportHeight="112">
+
+            <group
+                android:name="star_1_group"
+                android:pivotX="228"
+                android:pivotY="26"
+                android:scaleX="0.4"
+                android:scaleY="0.4">
+                <path
+                    android:name="star_1_path"
+                    android:fillAlpha="0.0"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 228,16 L 230.5,23.5 L 238,26 L 230.5,28.5 L 228,36 L 225.5,28.5 L 218,26 L 225.5,23.5 Z" />
+            </group>
+
+            <group
+                android:name="star_2_group"
+                android:pivotX="292"
+                android:pivotY="18"
+                android:scaleX="0.4"
+                android:scaleY="0.4">
+                <path
+                    android:name="star_2_path"
+                    android:fillAlpha="0.0"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 292,9 L 294.2,15.8 L 301,18 L 294.2,20.2 L 292,27 L 289.8,20.2 L 283,18 L 289.8,15.8 Z" />
+            </group>
+
+            <group
+                android:name="star_3_group"
+                android:pivotX="336"
+                android:pivotY="42"
+                android:scaleX="0.4"
+                android:scaleY="0.4">
+                <path
+                    android:name="star_3_path"
+                    android:fillAlpha="0.0"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 336,33 L 338.2,39.8 L 345,42 L 338.2,44.2 L 336,51 L 333.8,44.2 L 327,42 L 333.8,39.8 Z" />
+            </group>
+
+            <path
+                android:name="top_rim_laser"
+                android:fillColor="#00000000"
+                android:pathData="M 18,1.6 L 342,1.6"
+                android:strokeAlpha="0.65"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeWidth="1.5"
+                android:trimPathEnd="0.0"
+                android:trimPathStart="0.0" />
+
+        </vector>
+    </aapt:attr>
+
+    <target android:name="star_1_group">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1100"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:repeatCount="infinite"
+                    android:repeatMode="reverse"
+                    android:valueFrom="0.4"
+                    android:valueTo="1.15"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1100"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:repeatCount="infinite"
+                    android:repeatMode="reverse"
+                    android:valueFrom="0.4"
+                    android:valueTo="1.15"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="star_1_path">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1100"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="0.0"
+                android:valueTo="0.65"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="star_2_group">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1100"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:repeatCount="infinite"
+                    android:repeatMode="reverse"
+                    android:startOffset="450"
+                    android:valueFrom="0.4"
+                    android:valueTo="1.15"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1100"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:repeatCount="infinite"
+                    android:repeatMode="reverse"
+                    android:startOffset="450"
+                    android:valueFrom="0.4"
+                    android:valueTo="1.15"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="star_2_path">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1100"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:startOffset="450"
+                android:valueFrom="0.0"
+                android:valueTo="0.65"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="star_3_group">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1100"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:repeatCount="infinite"
+                    android:repeatMode="reverse"
+                    android:startOffset="900"
+                    android:valueFrom="0.4"
+                    android:valueTo="1.15"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1100"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:repeatCount="infinite"
+                    android:repeatMode="reverse"
+                    android:startOffset="900"
+                    android:valueFrom="0.4"
+                    android:valueTo="1.15"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="star_3_path">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1100"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:startOffset="900"
+                android:valueFrom="0.0"
+                android:valueTo="0.65"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="top_rim_laser">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathEnd"
+                    android:repeatCount="infinite"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathStart"
+                    android:repeatCount="infinite"
+                    android:startOffset="240"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+</animated-vector>

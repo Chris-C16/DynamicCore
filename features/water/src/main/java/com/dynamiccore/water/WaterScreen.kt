@@ -551,20 +551,21 @@ private fun WaterActionButton(
     accentTintColor: Color = WaterButtonAccent,
     onClick: () -> Unit
 ) {
-    LiquidGlassSurface(
+    val style = if (tintColor == WaterButtonTint || accentTintColor == WaterStreakTestAccent) {
+        com.dynamiccore.core.ui.glass.LiquidButtonStyle.Accent
+    } else {
+        com.dynamiccore.core.ui.glass.LiquidButtonStyle.Neutral
+    }
+    com.dynamiccore.core.ui.glass.LiquidGlassButton(
         modifier = modifier,
-        token = LiquidGlassTokens.ClearGlass,
-        shape = CircleShape,
-        tintColor = tintColor,
-        accentTintColor = accentTintColor,
+        style = style,
+        accentColor = accentTintColor,
         onClick = onClick
     ) {
         Text(
             text = text,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             fontSize = 12.5.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

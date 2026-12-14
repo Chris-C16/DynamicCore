@@ -17,7 +17,7 @@ enum class LiquidGlassMaterial {
 }
 
 /**
- * Immutable material specification defining optical blur, lens refraction, dark crystal tint,
+ * Immutable material specification defining optical blur, lens refraction, crystal tint,
  * specular edge border, highlight, shadow, and corner radius for a single material tier.
  */
 @Immutable
@@ -41,75 +41,75 @@ data class LiquidGlassToken(
 }
 
 /**
- * Single source of truth for all Dark Mode iOS 26 Liquid Glass materials, specular brushes,
- * concentric corner radii, and neutral dark surface constants across the entire app.
+ * Single source of truth for Liquid Glass 1:1 materials, double-cut specular borders,
+ * concentric corner radii, and crystalline surface constants across DynamicCore.
  */
 object LiquidGlassTokens {
 
     /**
-     * Clear crystal glass for top floating pills, bottom navigation bar, and floating action buttons.
+     * Clear crystal glass for top floating pills, bottom dock, buttons, and action chips.
      */
     val ClearGlass = LiquidGlassToken(
         material = LiquidGlassMaterial.ClearGlass,
-        blur = 2.5.dp,
-        refractionHeight = 14.dp,
-        refractionAmount = 26.dp,
-        tintColor = Color(0xFF05080E).copy(alpha = 0.32f),
-        pressedTintAlpha = 0.44f,
-        borderWidth = 0.8.dp,
-        specularAlpha = 0.46f,
-        highlightAlpha = 0.75f,
-        shadowAlpha = 0.18f,
+        blur = 1.dp,
+        refractionHeight = 16.dp,
+        refractionAmount = 32.dp,
+        tintColor = Color(0xFF070C16).copy(alpha = 0.14f),
+        pressedTintAlpha = 0.24f,
+        borderWidth = 0.6.dp,
+        specularAlpha = 0.75f,
+        highlightAlpha = 0.88f,
+        shadowAlpha = 0.22f,
         cornerRadius = 999.dp,
         useChromaticAberration = true,
         useDepthEffect = true
     )
 
     /**
-     * Crystalline dark glass for Hub, Football, Location, Water cards and Music dock.
+     * Satin glass for the main content cards.
      */
     val RegularGlass = LiquidGlassToken(
         material = LiquidGlassMaterial.RegularGlass,
-        blur = 2.5.dp,
-        refractionHeight = 16.dp,
-        refractionAmount = 32.dp,
-        tintColor = Color(0xFF060A12).copy(alpha = 0.26f),
-        pressedTintAlpha = 0.38f,
-        borderWidth = 0.8.dp,
-        specularAlpha = 0.42f,
-        highlightAlpha = 0.75f,
-        shadowAlpha = 0.16f,
+        blur = 9.dp,
+        refractionHeight = 22.dp,
+        refractionAmount = 42.dp,
+        tintColor = Color(0xFF070C16).copy(alpha = 0.34f),
+        pressedTintAlpha = 0.42f,
+        borderWidth = 0.6.dp,
+        specularAlpha = 0.08f,
+        highlightAlpha = 0.78f,
+        shadowAlpha = 0.22f,
         cornerRadius = 24.dp,
-        useChromaticAberration = false,
+        useChromaticAberration = true,
         useDepthEffect = true
     )
 
     /**
-     * Frosted dark sheet glass for SettingsSheet, modals, and bottom dialogs.
+     * Frosted sheet glass for SettingsSheet, modals, and bottom dialogs.
      */
     val FrostedSheetGlass = LiquidGlassToken(
         material = LiquidGlassMaterial.FrostedSheetGlass,
-        blur = 18.dp,
+        blur = 16.dp,
         refractionHeight = 14.dp,
         refractionAmount = 18.dp,
-        tintColor = Color(0xFF090D14).copy(alpha = 0.78f),
-        pressedTintAlpha = 0.84f,
-        borderWidth = 0.8.dp,
-        specularAlpha = 0.40f,
-        highlightAlpha = 0.75f,
-        shadowAlpha = 0.24f,
+        tintColor = Color(0xFF090E1A).copy(alpha = 0.78f),
+        pressedTintAlpha = 0.80f,
+        borderWidth = 0.5.dp,
+        specularAlpha = 0.22f,
+        highlightAlpha = 0.58f,
+        shadowAlpha = 0.22f,
         cornerRadius = 36.dp,
         useChromaticAberration = false,
         useDepthEffect = false
     )
 
-    val AmbientBackgroundColor: Color = Color(0xFF05070C)
-    val ModalScrimColor: Color = Color.Black.copy(alpha = 0.56f)
+    val AmbientBackgroundColor: Color = Color(0xFF060911)
+    val ModalScrimColor: Color = Color.Black.copy(alpha = 0.52f)
 
-    // Unified Dark Mode interactive chrome colors
-    val ControlTrackRestColor: Color = Color(0xFF0A0E16).copy(alpha = 0.55f)
+    // Unified interactive chrome colors
+    val ControlTrackRestColor: Color = Color(0xFF141E30).copy(alpha = 0.42f)
     val ControlThumbRestColor: Color = Color.White.copy(alpha = 0.94f)
-    val InnerFieldTintColor: Color = Color(0xFF060A12).copy(alpha = 0.34f)
+    val InnerFieldTintColor: Color = Color.White.copy(alpha = 0.08f)
 
     /**
      * Computes a concentric inner corner radius from an outer container radius and padding.
@@ -124,42 +124,48 @@ object LiquidGlassTokens {
         RoundedCornerShape(concentricRadius(outerRadius, padding))
 
     /**
-     * Crisp top-left-to-bottom-right specular border brush for Dark Mode Liquid Glass.
+     * Double-cut specular border brush: bright top-left edge, soft lateral falloff,
+     * and crisp secondary catchlight at bottom-right.
      */
     fun specularBorderBrush(specularAlpha: Float): Brush {
         val a = specularAlpha.coerceIn(0f, 1f)
         return Brush.linearGradient(
             colorStops = arrayOf(
                 0.00f to Color.White.copy(alpha = a),
-                0.30f to Color.White.copy(alpha = (a * 0.28f).coerceIn(0f, 1f)),
-                0.70f to Color.White.copy(alpha = (a * 0.12f).coerceIn(0f, 1f)),
-                1.00f to Color.White.copy(alpha = (a * 0.46f).coerceIn(0f, 1f))
+                0.18f to Color.White.copy(alpha = (a * 0.28f).coerceIn(0f, 1f)),
+                0.45f to Color.White.copy(alpha = (a * 0.03f).coerceIn(0f, 1f)),
+                0.58f to Color.White.copy(alpha = (a * 0.03f).coerceIn(0f, 1f)),
+                0.84f to Color.White.copy(alpha = (a * 0.24f).coerceIn(0f, 1f)),
+                1.00f to Color.White.copy(alpha = (a * 0.72f).coerceIn(0f, 1f))
             )
         )
     }
 
     /**
-     * Imperceptible top-edge specular sheen (max 0.04 -> 0) so Dark Mode glass centers stay jet crystal.
+     * Barely perceptible top-edge sheen (max 0.04 alpha) so dark crystal glass never looks milky.
      */
     fun surfaceSheenBrush(
-        specularAlpha: Float = 0.40f,
-        tintAlphaScale: Float = 0.10f
-    ): Brush {
-        val topAlpha = (specularAlpha * tintAlphaScale).coerceIn(0f, 0.04f)
-        return Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = topAlpha),
-                0.22f to Color.Transparent,
-                1.00f to Color.Transparent
-            )
+        @Suppress("UNUSED_PARAMETER") specularAlpha: Float = 0.64f,
+        @Suppress("UNUSED_PARAMETER") tintAlphaScale: Float = 0.22f
+    ): Brush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.00f to Color.White.copy(alpha = 0.04f),
+            0.18f to Color.Transparent,
+            1.00f to Color.Transparent
         )
-    }
+    )
 
     fun specularBorderBrush(token: LiquidGlassToken): Brush =
         specularBorderBrush(token.specularAlpha)
 
     fun surfaceSheenBrush(
-        token: LiquidGlassToken,
-        tintAlphaScale: Float = 0.10f
-    ): Brush = surfaceSheenBrush(token.specularAlpha, tintAlphaScale)
+        @Suppress("UNUSED_PARAMETER") token: LiquidGlassToken,
+        @Suppress("UNUSED_PARAMETER") tintAlphaScale: Float = 0.22f
+    ): Brush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.00f to Color.White.copy(alpha = 0.04f),
+            0.18f to Color.Transparent,
+            1.00f to Color.Transparent
+        )
+    )
 }

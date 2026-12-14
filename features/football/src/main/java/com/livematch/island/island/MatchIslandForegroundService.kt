@@ -27,7 +27,9 @@ import com.livematch.island.crests.MatchAutoEnricher
 import com.livematch.island.crests.TeamCrestRepository
 import com.livematch.island.engine.MatchClock
 import com.livematch.island.engine.MatchStateRepository
+import com.livematch.island.model.MatchEventType
 import com.livematch.island.model.MatchPeriod
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,6 +38,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.CancellationException
@@ -113,7 +116,11 @@ class MatchIslandForegroundService : Service() {
             val intent = Intent(appCtx, MatchIslandForegroundService::class.java).apply {
                 action = ACTION_REFRESH_SCOREBOARD
             }
-            ContextCompat.startForegroundService(appCtx, intent)
+            try {
+                ContextCompat.startForegroundService(appCtx, intent)
+            } catch (_: Throwable) {
+                runCatching { appCtx.startService(intent) }
+            }
         }
 
         fun stop(context: Context) {
@@ -129,7 +136,13 @@ class MatchIslandForegroundService : Service() {
         }
     }
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceScope = CoroutineScope(
+        SupervisorJob() +
+            Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, t ->
+                Log.e("MatchIslandService", "Eccezione non gestita in MatchIslandForegroundService", t)
+            }
+    )
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var notifier: MatchIslandNotifier
     private var powerManager: PowerManager? = null
@@ -137,6 +150,8 @@ class MatchIslandForegroundService : Service() {
     private var syncJob: Job? = null
     private var crestFetchJob: Job? = null
     private var scoreboardPollJob: Job? = null
+    private var goalAnimJob: Job? = null
+    private var lastAnimatedGoalAlertId: Long = -1L
     private var isForegroundActive = false
     private var isScreenReceiverRegistered = false
 
@@ -230,6 +245,7 @@ class MatchIslandForegroundService : Service() {
     private fun handleAlertExpired(nowMs: Long) {
         handler.removeCallbacks(highlightResetRunnable)
         handler.removeCallbacks(alertWatchRunnable)
+        goalAnimJob?.cancel()
         MatchStateRepository.expireAlertsIfNeeded(nowMs)
         val active = MatchStateRepository.getActiveMatch()
         if (active != null && active.activeAlertAt(nowMs) == null) {
@@ -266,7 +282,6 @@ class MatchIslandForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        MatchStateRepository.cleanupExpiredMatches(System.currentTimeMillis())
         val hasMatches = MatchStateRepository.getSnapshotMatches().isNotEmpty()
         if (!hasMatches) {
             if (intent != null && !isForegroundActive) {
@@ -321,10 +336,8 @@ class MatchIslandForegroundService : Service() {
 
     private fun ensureForegroundStarted() {
         if (isForegroundActive) return
-        val active = MatchStateRepository.getActiveMatch()
-        val count = MatchStateRepository.getSnapshotMatches().size
         val initialNotif = HyperIslandNotificationRouter.shared.currentRenderedNotification()
-            ?: notifier.buildInstantForegroundNotification(active, count)
+            ?: notifier.buildInstantForegroundPlaceholder()
         getSystemService(NotificationManager::class.java)?.cancel(LEGACY_FOREGROUND_NOTIFICATION_ID)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -401,7 +414,7 @@ class MatchIslandForegroundService : Service() {
 
         DynamicCoreControlStore.recordWakeup(applicationContext, "football", now)
         syncJob?.cancel()
-        syncJob = serviceScope.launch {
+        syncJob = serviceScope.launch(Dispatchers.IO) {
             val instantHome = TeamCrestRepository.getBestAvailableCrestInstant(applicationContext, active.homeTeam)
             val instantAway = TeamCrestRepository.getBestAvailableCrestInstant(applicationContext, active.awayTeam)
             MatchStateRepository.updateTeamCrestColors(
@@ -411,9 +424,22 @@ class MatchIslandForegroundService : Service() {
             )
 
             val refreshedActive = MatchStateRepository.getActiveMatch() ?: return@launch
+            com.livematch.island.crests.Big5ClubRegistry.findClub(refreshedActive.homeTeam)?.let {
+                Big5GoalCelebrationRenderer.prewarmGoalFramesAsync(applicationContext, serviceScope, it, instantHome.bitmap)
+            }
+            com.livematch.island.crests.Big5ClubRegistry.findClub(refreshedActive.awayTeam)?.let {
+                Big5GoalCelebrationRenderer.prewarmGoalFramesAsync(applicationContext, serviceScope, it, instantAway.bitmap)
+            }
             val count = MatchStateRepository.getSnapshotMatches().size
             val ts = System.currentTimeMillis()
             val activeAlert = refreshedActive.activeAlertAt(ts)
+            val isGoalAlert = activeAlert != null &&
+                (activeAlert.type == MatchEventType.GOAL || activeAlert.type == MatchEventType.PENALTY_SCORED)
+            val isNewGoalAlert = isGoalAlert && activeAlert.alertId != lastAnimatedGoalAlertId
+            if (isNewGoalAlert) {
+                lastAnimatedGoalAlertId = activeAlert.alertId
+            }
+            val initialGoalPhase = if (isNewGoalAlert) 0 else 2
             notifier.notifyIfChanged(
                 match = refreshedActive,
                 totalMatchCount = count,
@@ -421,13 +447,19 @@ class MatchIslandForegroundService : Service() {
                 isKeyEvent = isCriticalEvent || activeAlert != null,
                 allowNetworkFetch = false,
                 force = forceNotify || activeAlert != null || forceFloat,
-                nowMs = ts
+                nowMs = ts,
+                goalAnimPhase = initialGoalPhase
             )
+            if (isNewGoalAlert) {
+                scheduleGoalMicroFrames(activeAlert.alertId, refreshedActive.id)
+            }
 
-            scheduleHighlightResetIfNeeded(refreshedActive, ts)
-            scheduleNextMinuteTick()
-            scheduleScoreboardPollIfNeeded(refreshedActive, ts)
-            scheduleNextCleanup(ts)
+            handler.post {
+                scheduleHighlightResetIfNeeded(refreshedActive, ts)
+                scheduleNextMinuteTick()
+                scheduleScoreboardPollIfNeeded(refreshedActive, ts)
+                scheduleNextCleanup(ts)
+            }
 
             val compLogoUrl = refreshedActive.competitionLogoUrl
             val canResolveCompLogo = !compLogoUrl.isNullOrBlank() ||
@@ -510,11 +542,12 @@ class MatchIslandForegroundService : Service() {
         val clock = MatchClock.computeDisplay(match, nowMs)
         val nearCriticalEnd = (match.period == MatchPeriod.FIRST_HALF && clock.minute >= 44) ||
             clock.minute >= 89
+        val configuredDelayMs = AppPreferences.scoreboardRefreshSeconds.value * 1000L
         val delayMs = when (match.period) {
-            MatchPeriod.HALF_TIME -> 35_000L
+            MatchPeriod.HALF_TIME -> maxOf(25_000L, configuredDelayMs)
             MatchPeriod.FIRST_HALF,
             MatchPeriod.SECOND_HALF,
-            MatchPeriod.EXTRA_TIME -> if (nearCriticalEnd) 30_000L else 35_000L
+            MatchPeriod.EXTRA_TIME -> if (nearCriticalEnd) 15_000L else configuredDelayMs
             else -> return
         }
         handler.postDelayed(scoreboardPollRunnable, delayMs)
@@ -592,8 +625,30 @@ class MatchIslandForegroundService : Service() {
         }
     }
 
+    private fun scheduleGoalMicroFrames(alertId: Long, matchId: String) {
+        goalAnimJob?.cancel()
+        goalAnimJob = serviceScope.launch {
+            val revealDelayMs = if (MatchIslandNotifier.useNativeGoalFlipper) 900L else 350L
+            delay(revealDelayMs)
+            val nowFocus = System.currentTimeMillis()
+            val matchFocus = MatchStateRepository.getActiveMatch()?.takeIf { it.id == matchId } ?: return@launch
+            matchFocus.activeAlertAt(nowFocus)?.takeIf { it.alertId == alertId } ?: return@launch
+            notifier.notifyIfChanged(
+                match = matchFocus,
+                totalMatchCount = MatchStateRepository.getSnapshotMatches().size,
+                enableFloat = false,
+                isKeyEvent = true,
+                allowNetworkFetch = false,
+                force = true,
+                nowMs = nowFocus,
+                goalAnimPhase = 1
+            )
+        }
+    }
+
     private fun stopIslandAndSelf() {
         isRunning = false
+        goalAnimJob?.cancel()
         handler.removeCallbacksAndMessages(null)
         cancelCleanupAlarm()
         if (isForegroundActive) {

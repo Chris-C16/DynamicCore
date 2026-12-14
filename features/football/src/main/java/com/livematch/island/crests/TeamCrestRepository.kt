@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -27,6 +28,7 @@ object TeamCrestRepository {
     private const val NEGATIVE_CACHE_TTL_MS = 30L * 60L * 1000L
     private const val CONNECT_TIMEOUT_MS = 2500
     private const val READ_TIMEOUT_MS = 2500
+    private const val NETWORK_SEARCH_TIMEOUT_MS = 4500L
 
     private val ramCache = ConcurrentHashMap<String, CachedTeamCrest>()
     private val negativeCache = ConcurrentHashMap<String, Long>()
@@ -121,8 +123,10 @@ object TeamCrestRepository {
             }
 
             val resolvedAlias = TeamAliasRegistry.resolveSearchAlias(cleanName)
-            val downloadedBitmap = preferredLogoUrl?.takeIf { it.startsWith("http") }?.let { httpGetBitmap(it) }
-                ?: fetchCrestFromNetworkChain(cleanName, resolvedAlias)
+            val downloadedBitmap = withTimeoutOrNull(NETWORK_SEARCH_TIMEOUT_MS) {
+                preferredLogoUrl?.takeIf { it.startsWith("http") }?.let { httpGetBitmap(it) }
+                    ?: fetchCrestFromNetworkChain(cleanName, resolvedAlias)
+            }
 
             if (downloadedBitmap != null) {
                 negativeCache.remove(slug)

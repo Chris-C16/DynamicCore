@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -32,6 +34,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".AntiReelsLiteActivity"
+            android:exported="false" />
         <activity
             android:name="com.bitchord.island.CrashReportActivity"
             android:exported="false"
@@ -77,6 +82,30 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/bitchord_quality_accessibility" />
         </service>
+        <service
+            android:name=".AntiReelsAccessibilityService"
+            android:exported="true"
+            android:label="Anti-Reels &amp; Shorts"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/anti_reels_accessibility" />
+        </service>
+        <service
+            android:name=".AntiReelsForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Anti-Reels status and quick controls on Xiaomi HyperIsland" />
+        </service>
+        <receiver
+            android:name=".AntiReelsIslandActionReceiver"
+            android:exported="false" />
         <receiver android:name="com.bitchord.island.MediaActionReceiver" android:exported="false" />
         <receiver android:name="com.bitchord.island.IslandPlaybackReceiver" android:exported="false" />
 

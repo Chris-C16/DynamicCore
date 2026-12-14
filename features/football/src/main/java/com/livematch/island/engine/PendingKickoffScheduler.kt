@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.util.Log
 import com.livematch.island.AppPreferences
 import com.livematch.island.crests.LiveScoreboardClient
 import com.livematch.island.crests.MatchAutoEnricher
@@ -13,6 +14,7 @@ import com.livematch.island.crests.TeamAliasRegistry
 import com.livematch.island.island.MatchIslandForegroundService
 import com.livematch.island.model.MatchPeriod
 import com.livematch.island.model.TeamIdentityHelper
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,7 +43,13 @@ object PendingKickoffScheduler {
 
     private val scheduledAlarms = ConcurrentHashMap<String, Long>()
     private val inFlightLookups = ConcurrentHashMap.newKeySet<String>()
-    private val lookupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lookupScope = CoroutineScope(
+        SupervisorJob() +
+            Dispatchers.IO +
+            CoroutineExceptionHandler { _, t ->
+                Log.e("PendingKickoff", "Eccezione asincrona in PendingKickoffScheduler", t)
+            }
+    )
 
     fun buildMatchKey(homeTeam: String, awayTeam: String): String {
         return TeamIdentityHelper.buildMatchId(
@@ -287,10 +295,18 @@ class PendingKickoffReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != PendingKickoffScheduler.ACTION_CHECK_KICKOFF) return
         val pendingResult = goAsync()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val scope = CoroutineScope(
+            SupervisorJob() +
+                Dispatchers.IO +
+                CoroutineExceptionHandler { _, t ->
+                    Log.e("PendingKickoffReceiver", "Errore in PendingKickoffReceiver", t)
+                }
+        )
         scope.launch {
             try {
                 PendingKickoffScheduler.handleKickoffAlarm(context.applicationContext, intent)
+            } catch (t: Throwable) {
+                Log.e("PendingKickoffReceiver", "Eccezione handleKickoffAlarm", t)
             } finally {
                 pendingResult.finish()
             }

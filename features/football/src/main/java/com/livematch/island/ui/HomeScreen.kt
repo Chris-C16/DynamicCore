@@ -2,7 +2,9 @@ package com.livematch.island.ui
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -84,9 +86,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dynamiccore.core.ui.glass.LiquidButtonStyle
+import com.dynamiccore.core.ui.glass.LiquidGlassButton
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 import com.dynamiccore.core.ui.glass.liquidPressEffect
+import com.livematch.island.crests.ClubColorResolver
 import com.livematch.island.crests.EspnLiveMatchCandidate
 import com.livematch.island.crests.LeagueLogoRepository
 import com.livematch.island.crests.LeagueStandingsRepository
@@ -109,6 +114,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -195,62 +202,82 @@ fun HomeScreen(
 
     fun attachEspnLiveCandidate(candidate: EspnLiveMatchCandidate) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        val nowAttach = System.currentTimeMillis()
-        val liveMatch = MatchStateRepository.ingestEspnLiveCandidate(
-            candidate = candidate,
-            nowMs = nowAttach
-        )
-        MatchIslandForegroundService.syncNow(
-            context = context,
-            forceFloat = false,
-            isCriticalEvent = true,
-            forceNotify = true
-        )
         scope.launch(Dispatchers.IO) {
-            val enrichedCandidate = MatchAutoEnricher.enrichCandidateMetadata(
-                context.applicationContext,
-                candidate
-            )
-            MatchStateRepository.applyAutoEnrichment(
-                matchId = liveMatch.id,
-                candidate = enrichedCandidate,
-                nowMs = System.currentTimeMillis()
+            val nowAttach = System.currentTimeMillis()
+            val liveMatch = MatchStateRepository.ingestEspnLiveCandidate(
+                candidate = candidate,
+                nowMs = nowAttach
             )
             MatchIslandForegroundService.syncNow(
-                context = context,
+                context = context.applicationContext,
                 forceFloat = false,
-                isCriticalEvent = false,
+                isCriticalEvent = true,
                 forceNotify = true
             )
+            val enrichedCandidate = runCatching {
+                withTimeoutOrNull(5_000L) {
+                    MatchAutoEnricher.enrichCandidateMetadata(
+                        context.applicationContext,
+                        candidate
+                    )
+                }
+            }.getOrNull()
+            if (enrichedCandidate != null) {
+                MatchStateRepository.applyAutoEnrichment(
+                    matchId = liveMatch.id,
+                    candidate = enrichedCandidate,
+                    nowMs = System.currentTimeMillis()
+                )
+                MatchIslandForegroundService.syncNow(
+                    context = context.applicationContext,
+                    forceFloat = false,
+                    isCriticalEvent = false,
+                    forceNotify = true
+                )
+            }
         }
     }
 
     val activeKeyId = activeMatch?.id ?: "__empty__"
-    val homeTeamName = activeMatch?.homeTeam ?: "Inter"
-    val awayTeamName = activeMatch?.awayTeam ?: "Milan"
+    val homeTeamName = activeMatch?.homeTeam.orEmpty()
+    val awayTeamName = activeMatch?.awayTeam.orEmpty()
 
     val homeCrestBitmap by produceState<Bitmap?>(
-        initialValue = TeamCrestRepository.getBestAvailableCrestInstant(context, homeTeamName).bitmap,
+        initialValue = null,
         key1 = activeKeyId,
         key2 = homeTeamName
     ) {
-        value = TeamCrestRepository.getBestAvailableCrestInstant(context, homeTeamName).bitmap
-        value = TeamCrestRepository.getOrFetchCrest(context, homeTeamName).bitmap
+        if (activeMatch == null || homeTeamName.isBlank()) {
+            value = null
+            return@produceState
+        }
+        val appCtx = context.applicationContext
+        value = withContext(Dispatchers.IO) {
+            TeamCrestRepository.getBestAvailableCrestInstant(appCtx, homeTeamName).bitmap
+        }
+        withTimeoutOrNull(4_500L) {
+            TeamCrestRepository.getOrFetchCrest(appCtx, homeTeamName).bitmap
+        }?.let { value = it }
     }
     val awayCrestBitmap by produceState<Bitmap?>(
-        initialValue = TeamCrestRepository.getBestAvailableCrestInstant(context, awayTeamName).bitmap,
+        initialValue = null,
         key1 = activeKeyId,
         key2 = awayTeamName
     ) {
-        value = TeamCrestRepository.getBestAvailableCrestInstant(context, awayTeamName).bitmap
-        value = TeamCrestRepository.getOrFetchCrest(context, awayTeamName).bitmap
+        if (activeMatch == null || awayTeamName.isBlank()) {
+            value = null
+            return@produceState
+        }
+        val appCtx = context.applicationContext
+        value = withContext(Dispatchers.IO) {
+            TeamCrestRepository.getBestAvailableCrestInstant(appCtx, awayTeamName).bitmap
+        }
+        withTimeoutOrNull(4_500L) {
+            TeamCrestRepository.getOrFetchCrest(appCtx, awayTeamName).bitmap
+        }?.let { value = it }
     }
     val compLogoBitmap by produceState<Bitmap?>(
-        initialValue = LeagueLogoRepository.getCachedLogoInstant(
-            context = context,
-            leagueSlug = activeMatch?.scoreboardLeagueSlug,
-            competitionName = activeMatch?.competitionName.orEmpty()
-        ),
+        initialValue = null,
         key1 = activeKeyId,
         key2 = activeMatch?.competitionLogoUrl,
         key3 = activeMatch?.competitionName
@@ -260,25 +287,32 @@ fun HomeScreen(
             value = null
             return@produceState
         }
-        value = LeagueLogoRepository.getCachedLogoInstant(
-            context = context,
-            leagueSlug = current.scoreboardLeagueSlug,
-            competitionName = current.competitionName
-        )
-        value = LeagueLogoRepository.getOrFetchLogo(
-            context = context,
-            leagueSlug = current.scoreboardLeagueSlug,
-            competitionName = current.competitionName,
-            logoUrl = current.competitionLogoUrl
-        )
+        val appCtx = context.applicationContext
+        value = withContext(Dispatchers.IO) {
+            LeagueLogoRepository.getCachedLogoInstant(
+                context = appCtx,
+                leagueSlug = current.scoreboardLeagueSlug,
+                competitionName = current.competitionName
+            )
+        }
+        withTimeoutOrNull(3_500L) {
+            LeagueLogoRepository.getOrFetchLogo(
+                context = appCtx,
+                leagueSlug = current.scoreboardLeagueSlug,
+                competitionName = current.competitionName,
+                logoUrl = current.competitionLogoUrl
+            )
+        }?.let { value = it }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(
                 top = 116.dp,
-                bottom = 112.dp,
+                bottom = 104.dp,
                 start = 18.dp,
                 end = 18.dp
             ),
@@ -320,13 +354,15 @@ fun HomeScreen(
                                 font = font,
                                 onSelectMatch = { m ->
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    MatchStateRepository.switchActiveMatch(m.id)
-                                    MatchIslandForegroundService.syncNow(
-                                        context = context,
-                                        forceFloat = false,
-                                        isCriticalEvent = true,
-                                        forceNotify = true
-                                    )
+                                    scope.launch(Dispatchers.IO) {
+                                        MatchStateRepository.switchActiveMatch(m.id)
+                                        MatchIslandForegroundService.syncNow(
+                                            context = context.applicationContext,
+                                            forceFloat = false,
+                                            isCriticalEvent = true,
+                                            forceNotify = true
+                                        )
+                                    }
                                 }
                             )
                         }
@@ -342,8 +378,10 @@ fun HomeScreen(
                             font = font,
                             onCloseMatch = { matchId ->
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                MatchStateRepository.removeMatch(matchId)
-                                MatchIslandForegroundService.syncNow(context, forceFloat = false)
+                                scope.launch(Dispatchers.IO) {
+                                    MatchStateRepository.removeMatch(matchId)
+                                    MatchIslandForegroundService.syncNow(context.applicationContext, forceFloat = false)
+                                }
                             }
                         )
                     }
@@ -437,7 +475,7 @@ fun HomeScreen(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -709,13 +747,47 @@ private fun ActiveMatchHeroCard(
     }
 
     val nowMs = rememberMatchNowMs(match)
+    val clock: ClockDisplay = MatchClock.computeDisplay(match, nowMs)
+    val activeAlert = match.activeAlertAt(nowMs)
+    val isGoalAlert = activeAlert != null &&
+        (activeAlert.type == MatchEventType.GOAL || activeAlert.type == MatchEventType.PENALTY_SCORED)
+
     FootballGlassGroup {
+        AnimatedContent(
+            targetState = isGoalAlert,
+            transitionSpec = {
+                fadeIn(tween(240)) togetherWith fadeOut(tween(240))
+            },
+            label = "activeMatchGoalTransition"
+        ) { showGoalScene ->
+            if (showGoalScene && activeAlert != null) {
+                val isAwayGoal = activeAlert.side == com.livematch.island.model.EventSide.AWAY
+                val scoringTeamName = if (isAwayGoal) match.awayTeam else match.homeTeam
+                val scoringCode = if (isAwayGoal) match.awayCode else match.homeCode
+                val scoringColorHex = if (isAwayGoal) match.awayColorHex else match.homeColorHex
+                val scoringClub = remember(scoringTeamName, scoringCode, scoringColorHex) {
+                    com.livematch.island.crests.Big5ClubRegistry.findClub(scoringTeamName)
+                        ?: com.livematch.island.island.Big5GoalCelebrationRenderer.buildFallbackProfile(
+                            teamName = scoringTeamName,
+                            shortCode = scoringCode,
+                            primaryColorHex = scoringColorHex,
+                            secondaryColorHex = "#FF0F172A"
+                        )
+                }
+                BroadcastGoalOverlay(
+                    match = match,
+                    scoringClub = scoringClub,
+                    scoringCrest = if (isAwayGoal) awayCrest else homeCrest,
+                    clockLabel = clock.label,
+                    font = font,
+                    onDismiss = { MatchStateRepository.dismissActiveAlert(match.id) }
+                )
+            } else {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(18.dp)
         ) {
-            val clock: ClockDisplay = MatchClock.computeDisplay(match, nowMs)
             val progressFraction = (clock.progress.toFloat() / clock.maxProgress.coerceAtLeast(1).toFloat())
                 .coerceIn(0f, 1f)
             val compHeader = match.competitionHeaderText()
@@ -726,10 +798,13 @@ private fun ActiveMatchHeroCard(
 
             if (compHeader.isNotBlank()) {
                 LiquidGlassSurface(
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .border(0.6.dp, compAccent.copy(alpha = 0.45f), CircleShape),
                     token = LiquidGlassTokens.ClearGlass,
                     shape = CircleShape,
-                    accentTintColor = compAccent
+                    tintColor = Color(0xFF0A0F1A).copy(alpha = 0.30f),
+                    accentTintColor = compAccent.copy(alpha = 0.18f)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -825,11 +900,6 @@ private fun ActiveMatchHeroCard(
                     )
                     Spacer(Modifier.height(6.dp))
                     val isFullTime = match.period == MatchPeriod.FULL_TIME
-                    val badgeBg = when {
-                        isFullTime -> Color.White.copy(alpha = 0.14f)
-                        heroAlert != null -> heroAlertColor.copy(alpha = 0.24f)
-                        else -> Color(0xFF34C759).copy(alpha = 0.18f)
-                    }
                     val badgeAccent = when {
                         isFullTime -> Color.White
                         heroAlert != null -> heroAlertColor
@@ -837,10 +907,11 @@ private fun ActiveMatchHeroCard(
                     }
                     val badgeText = MatchIslandNotifier.formatCenterBadgeText(match, heroAlert, clock)
                     LiquidGlassSurface(
+                        modifier = Modifier.border(0.6.dp, badgeAccent.copy(alpha = 0.45f), CircleShape),
                         token = LiquidGlassTokens.ClearGlass,
                         shape = CircleShape,
-                        tintColor = badgeBg,
-                        accentTintColor = badgeAccent
+                        tintColor = Color(0xFF0A0F1A).copy(alpha = 0.30f),
+                        accentTintColor = badgeAccent.copy(alpha = 0.18f)
                     ) {
                         Text(
                             text = badgeText,
@@ -942,20 +1013,16 @@ private fun ActiveMatchHeroCard(
                     letterSpacing = 0.6.sp,
                     color = Color.White.copy(alpha = 0.54f)
                 )
-                LiquidGlassSurface(
-                    token = LiquidGlassTokens.ClearGlass,
-                    shape = CircleShape,
-                    tintColor = Color(0xFFFF453A).copy(alpha = 0.10f),
-                    accentTintColor = Color(0xFFFF453A),
+                LiquidGlassButton(
+                    style = LiquidButtonStyle.Destructive,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
                     onClick = { onCloseMatch(match.id) }
                 ) {
                     Text(
                         text = "Chiudi",
                         fontFamily = font,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = Color(0xFFFCA5A5),
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp)
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -987,6 +1054,8 @@ private fun ActiveMatchHeroCard(
                         TimelineEventRow(event = ev, match = match, font = font)
                     }
                 }
+            }
+        }
             }
         }
     }
@@ -1063,14 +1132,13 @@ private fun TimelineEventRow(
 
 @Composable
 private fun CrestImage(bitmap: Bitmap?, size: Dp, teamName: String = "") {
+    val context = LocalContext.current
     val imageBitmap = remember(bitmap) {
         bitmap?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }?.asImageBitmap()
     }
-    val borderColor = remember(imageBitmap, teamName) {
+    val borderColor = remember(imageBitmap, teamName, context) {
         if (imageBitmap == null && teamName.isNotBlank()) {
-            val hex = com.livematch.island.crests.CrestBitmapProcessor.deterministicTeamColorHex(teamName)
-            runCatching { Color(android.graphics.Color.parseColor(hex)) }
-                .getOrElse { Color.White.copy(alpha = 0.28f) }
+            Color(ClubColorResolver.resolveImmediate(context, teamName).primary)
         } else {
             Color.White.copy(alpha = 0.22f)
         }
@@ -1202,11 +1270,10 @@ private fun LiveEspnFinderCard(
                         )
                     }
 
-                    LiquidGlassSurface(
-                        token = LiquidGlassTokens.ClearGlass,
-                        shape = CircleShape,
-                        accentTintColor = Color(0xFF2563EB),
-                        pressedScale = 0.92f,
+                    LiquidGlassButton(
+                        style = LiquidButtonStyle.Accent,
+                        accentColor = Color(0xFF38BDF8),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         enabled = !isLoading,
                         onClick = onSearchClick
                     ) {
@@ -1219,9 +1286,7 @@ private fun LiveEspnFinderCard(
                             fontFamily = font,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
-                            letterSpacing = (-0.15).sp,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            letterSpacing = (-0.15).sp
                         )
                     }
                 }
@@ -1376,20 +1441,28 @@ private fun LiveEspnFinderCard(
                                     }
 
                                     val rowCompBitmap by produceState<Bitmap?>(
-                                        initialValue = LeagueLogoRepository.getCachedLogoInstant(
-                                            context,
-                                            c.leagueCode,
-                                            c.competitionName
-                                        ),
+                                        initialValue = null,
                                         key1 = c.espnEventId,
                                         key2 = c.competitionLogoUrl
                                     ) {
-                                        value = LeagueLogoRepository.getOrFetchLogo(
-                                            context = context,
-                                            leagueSlug = c.leagueCode,
-                                            competitionName = c.competitionName,
-                                            logoUrl = c.competitionLogoUrl
-                                        )
+                                        val appCtx = context.applicationContext
+                                        val cached = withContext(Dispatchers.IO) {
+                                            LeagueLogoRepository.getCachedLogoInstant(
+                                                appCtx,
+                                                c.leagueCode,
+                                                c.competitionName
+                                            )
+                                        }
+                                        if (cached != null) value = cached
+                                        val fetched = withTimeoutOrNull(3_000L) {
+                                            LeagueLogoRepository.getOrFetchLogo(
+                                                context = appCtx,
+                                                leagueSlug = c.leagueCode,
+                                                competitionName = c.competitionName,
+                                                logoUrl = c.competitionLogoUrl
+                                            )
+                                        }
+                                        if (fetched != null) value = fetched
                                     }
                                     val scorersSummary = remember(c.events) {
                                         c.events.joinToString(" · ") { ev ->
@@ -1442,10 +1515,11 @@ private fun LiveEspnFinderCard(
                                                 text = "${c.homeTeam} ${c.homeScore} – ${c.awayScore} ${c.awayTeam}",
                                                 fontFamily = font,
                                                 fontWeight = FontWeight.SemiBold,
-                                                fontSize = 14.sp,
-                                                letterSpacing = (-0.2).sp,
+                                                fontSize = 12.5.sp,
+                                                letterSpacing = (-0.25).sp,
                                                 color = Color.White,
                                                 maxLines = 1,
+                                                softWrap = false,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             if (scorersSummary.isNotBlank()) {

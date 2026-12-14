@@ -58,6 +58,8 @@ object AppPreferences {
     private const val KEY_LAST_ACTIVE_PKG = "last_active_music_pkg"
     private const val KEY_LAST_PKG_PREFIX = "last_pkg_"
     private const val KEY_TARGET_FPS = "target_fps"
+    private const val KEY_SHOW_AUDIO_QUALITY_ON_PILL = "show_audio_quality_on_pill"
+    private const val KEY_SHOW_LYRICS_ON_PILL = "show_lyrics_on_pill"
     private const val KEY_LAST_CRASH = "last_uncaught_crash"
     private const val KEY_SHADER_SAFE_MODE = "shader_safe_mode"
     private const val KEY_SHADER_PENDING_FRAME = "shader_pending_frame"
@@ -66,7 +68,7 @@ object AppPreferences {
     private const val MAX_QUALITY_CACHE_ENTRIES = 100
     private const val MAX_TRACK_OFFSETS = 200
 
-    const val FACTORY_DEFAULT_OFFSET_MS = 600L
+    const val FACTORY_DEFAULT_OFFSET_MS = 0L
 
     private val qualityLock = Any()
     private val qualityCache = object : LinkedHashMap<String, Pair<String, String>>(128, 0.75f, true) {
@@ -95,6 +97,8 @@ object AppPreferences {
     val appInfoStepDone = MutableStateFlow(false)
     val lastActiveMusicPackage = MutableStateFlow("")
     val targetFps = MutableStateFlow(TargetFps.FPS_60)
+    val showAudioQualityOnPill = MutableStateFlow(true)
+    val showLyricsOnPill = MutableStateFlow(true)
     val lastUncaughtCrash = MutableStateFlow("")
     val shaderSafeMode = MutableStateFlow(false)
 
@@ -145,6 +149,8 @@ object AppPreferences {
         appInfoStepDone.value = safeBoolean(sp, KEY_APP_INFO_DONE, false)
         lastActiveMusicPackage.value = safeString(sp, KEY_LAST_ACTIVE_PKG, "")
         targetFps.value = TargetFps.fromFps(safeInt(sp, KEY_TARGET_FPS, TargetFps.FPS_60.fps))
+        showAudioQualityOnPill.value = safeBoolean(sp, KEY_SHOW_AUDIO_QUALITY_ON_PILL, true)
+        showLyricsOnPill.value = safeBoolean(sp, KEY_SHOW_LYRICS_ON_PILL, true)
         lastUncaughtCrash.value = safeString(sp, KEY_LAST_CRASH, "")
         loadQualityCacheLocked(sp)
         loadTrackOffsetsLocked(sp)
@@ -278,6 +284,18 @@ object AppPreferences {
         init(context)
         targetFps.value = fps
         prefs?.edit()?.putInt(KEY_TARGET_FPS, fps.fps)?.apply()
+    }
+
+    fun setShowAudioQualityOnPill(context: Context, enabled: Boolean) {
+        init(context)
+        showAudioQualityOnPill.value = enabled
+        prefs?.edit()?.putBoolean(KEY_SHOW_AUDIO_QUALITY_ON_PILL, enabled)?.apply()
+    }
+
+    fun setShowLyricsOnPill(context: Context, enabled: Boolean) {
+        init(context)
+        showLyricsOnPill.value = enabled
+        prefs?.edit()?.putBoolean(KEY_SHOW_LYRICS_ON_PILL, enabled)?.apply()
     }
 
     fun setDefaultSyncOffsetMs(context: Context, offsetMs: Long) {

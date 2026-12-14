@@ -12,10 +12,14 @@ import org.junit.Test
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class HyperIslandCoordinatorTest {
     @Test
-    fun moduleSwitcherCyclesThroughMusicFootballAndLocation() {
+    fun moduleSwitcherCyclesThroughAllModulesInStrictOrder() {
         assertEquals("football", nextIslandModuleId("lyrics"))
         assertEquals("location", nextIslandModuleId("football"))
-        assertEquals("lyrics", nextIslandModuleId("location"))
+        assertEquals("water", nextIslandModuleId("location"))
+        assertEquals("weather", nextIslandModuleId("water"))
+        assertEquals("tracker", nextIslandModuleId("weather"))
+        assertEquals("anti-reels", nextIslandModuleId("tracker"))
+        assertEquals("lyrics", nextIslandModuleId("anti-reels"))
     }
 
     @Test
@@ -151,5 +155,31 @@ class HyperIslandCoordinatorTest {
         nowMs = 60_001L
         assertFalse(coordinator.shouldSuppressBaseNotificationUpdates())
         assertEquals("lyrics", coordinator.state.value.selectedModuleId)
+    }
+
+    @Test
+    fun moduleRotationFollowsStrictSequentialOrderAndSkipsDisabled() = runTest {
+        val coordinator = HyperIslandCoordinator(this)
+        coordinator.registerModules(
+            listOf(LyricsIslandModule, FootballIslandModule, LocationIslandModule, WaterIslandModule, WeatherIslandModule, TrackerIslandModule)
+        )
+        listOf("lyrics", "football", "location", "water", "weather", "tracker").forEach {
+            coordinator.setModuleAvailable(it, true)
+        }
+
+        assertEquals(
+            listOf("lyrics", "football", "location", "water", "weather", "tracker"),
+            coordinator.state.value.modules
+        )
+        assertEquals("football", coordinator.nextAvailableModuleId("lyrics"))
+        assertEquals("location", coordinator.nextAvailableModuleId("football"))
+        assertEquals("water", coordinator.nextAvailableModuleId("location"))
+        assertEquals("weather", coordinator.nextAvailableModuleId("water"))
+        assertEquals("tracker", coordinator.nextAvailableModuleId("weather"))
+        assertEquals("lyrics", coordinator.nextAvailableModuleId("tracker"))
+
+        // Skip disabled water module: location -> weather
+        coordinator.setModuleAvailable("water", false)
+        assertEquals("weather", coordinator.nextAvailableModuleId("location"))
     }
 }

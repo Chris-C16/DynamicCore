@@ -57,7 +57,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
+import com.dynamiccore.core.DynamicCoreControlStore
+import com.dynamiccore.core.ui.glass.LiquidGlassSwitch
 import com.dynamiccore.core.ui.glass.LiquidGlassTokens
+import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -80,6 +83,7 @@ fun LocationScreen(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val automations by DynamicCoreControlStore.automations.collectAsState()
     val repository = remember { Life360Repository.create(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var tokenDraft by remember { mutableStateOf("") }
@@ -135,7 +139,7 @@ fun LocationScreen(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = topContentPadding,
-                bottom = 112.dp,
+                bottom = if (showTopBar) 112.dp else 36.dp,
                 start = 18.dp,
                 end = 18.dp
             ),
@@ -160,6 +164,140 @@ fun LocationScreen(
                             letterSpacing = (-0.2).sp,
                             color = Color.White.copy(alpha = 0.62f)
                         )
+                    }
+                }
+
+                if (!showTopBar) {
+                    item(key = "loc_settings_status") {
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            token = LiquidGlassTokens.RegularGlass,
+                            shape = LocationCardShape,
+                            contentAlignment = Alignment.TopStart
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(9.dp).clip(CircleShape).background(statusColor)
+                                    )
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Stato connessione", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                        Text(
+                                            when {
+                                                !tokenConfigured -> "Life360 non configurato"
+                                                selectedCircle == null -> "Nessuna cerchia selezionata"
+                                                isRunning -> "Cerchia connessa · monitoraggio attivo"
+                                                else -> "Cerchia configurata · monitoraggio in pausa"
+                                            },
+                                            fontSize = 12.5.sp,
+                                            color = Color.White.copy(alpha = 0.62f)
+                                        )
+                                    }
+                                }
+                                LocationInsetDivider(startPadding = 0.dp)
+                                val pillDurations by DynamicCoreControlStore.pillDurations.collectAsState()
+                                val selectedDuration = pillDurations["location"] ?: com.dynamiccore.core.IslandPillDuration.AUTO
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "Durata sulla pillola",
+                                        fontSize = 14.5.sp,
+                                        color = Color.White
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(
+                                            com.dynamiccore.core.IslandPillDuration.SEC_1,
+                                            com.dynamiccore.core.IslandPillDuration.SEC_2,
+                                            com.dynamiccore.core.IslandPillDuration.SEC_3,
+                                            com.dynamiccore.core.IslandPillDuration.SEC_5,
+                                            com.dynamiccore.core.IslandPillDuration.SEC_10
+                                        ).forEach { opt ->
+                                            val active = selectedDuration == opt
+                                            LiquidGlassSurface(
+                                                modifier = Modifier.weight(1f),
+                                                token = LiquidGlassTokens.ClearGlass,
+                                                tintColor = if (active) Color(0x4438BDF8) else Color.White.copy(alpha = 0.06f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                backdropEffectsEnabled = false,
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    DynamicCoreControlStore.setPillDuration(context, "location", opt)
+                                                }
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(opt.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(
+                                            com.dynamiccore.core.IslandPillDuration.AUTO,
+                                            com.dynamiccore.core.IslandPillDuration.NEVER
+                                        ).forEach { opt ->
+                                            val active = selectedDuration == opt
+                                            LiquidGlassSurface(
+                                                modifier = Modifier.weight(1f),
+                                                token = LiquidGlassTokens.ClearGlass,
+                                                tintColor = if (active) Color(0x4434C759) else Color.White.copy(alpha = 0.06f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                backdropEffectsEnabled = false,
+                                                onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    DynamicCoreControlStore.setPillDuration(context, "location", opt)
+                                                }
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(opt.label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                LocationInsetDivider(startPadding = 0.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Modalità discreta fuori casa", fontSize = 14.5.sp, color = Color.White)
+                                        Text(
+                                            "Dirada i promemoria Acqua quando non sei a Casa",
+                                            fontSize = 12.sp,
+                                            color = Color.White.copy(alpha = 0.56f)
+                                        )
+                                    }
+                                    LiquidGlassSwitch(
+                                        checked = automations.quietWaterOutsideHome,
+                                        checkedTrackColor = Color(0xFF34C759),
+                                        uncheckedTrackColor = Color(0xFF253149),
+                                        containerColor = Color(0xFF1C1C1E),
+                                        onCheckedChange = {
+                                            DynamicCoreControlStore.setQuietWaterOutsideHome(context, it)
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -765,6 +903,31 @@ fun LocationScreen(
                         MemberGlassCard(member = member, places = places)
                     }
                 }
+
+                    if (onDisableModule != null && (tokenConfigured || showSetupFields)) {
+                        item(key = "loc_disable_module") {
+                            LocationActionButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                accentColor = Color(0xFFFF453A),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onDisableModule()
+                                }
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Disattiva modulo",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFFCA5A5)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
         }
 
@@ -879,15 +1042,22 @@ private fun LocationActionButton(
     onClick: () -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
-    LiquidGlassSurface(
+    val style = when (accentColor) {
+        Color(0xFFFF453A) -> com.dynamiccore.core.ui.glass.LiquidButtonStyle.Destructive
+        else -> com.dynamiccore.core.ui.glass.LiquidButtonStyle.Accent
+    }
+    com.dynamiccore.core.ui.glass.LiquidGlassButton(
         modifier = modifier,
-        token = LiquidGlassTokens.ClearGlass,
-        shape = CircleShape,
-        tintColor = accentColor.copy(alpha = 0.14f),
-        accentTintColor = accentColor,
-        onClick = onClick,
-        content = content
-    )
+        style = style,
+        accentColor = accentColor,
+        onClick = onClick
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+            content = content
+        )
+    }
 }
 
 @Composable

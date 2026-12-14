@@ -5,7 +5,7 @@ import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 
 object LyricsPlaybackStore {
-    const val DEFAULT_SYNC_OFFSET_MS = 600L
+    const val DEFAULT_SYNC_OFFSET_MS = 0L
     private val trackKeyWhitespace = Regex("\\s+")
 
     val title = MutableStateFlow("")

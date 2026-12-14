@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 object RecentNotificationDeduplicator {
 
-    const val DEFAULT_WINDOW_MS = 15_000L
+    const val DEFAULT_WINDOW_MS = 8_000L
     private val seenLines = ConcurrentHashMap<String, Long>()
 
     fun normalizeLineKey(rawLine: String): String {
@@ -35,6 +35,15 @@ object RecentNotificationDeduplicator {
         }
         seenLines[key] = nowMs
         return true
+    }
+
+    fun clearForMatch(homeTeam: String, awayTeam: String) {
+        val h = normalizeLineKey(homeTeam)
+        val a = normalizeLineKey(awayTeam)
+        if (h.isBlank() && a.isBlank()) return
+        seenLines.entries.removeIf { (key, _) ->
+            (h.isNotBlank() && key.contains(h)) || (a.isNotBlank() && key.contains(a))
+        }
     }
 
     fun resetForTests() {

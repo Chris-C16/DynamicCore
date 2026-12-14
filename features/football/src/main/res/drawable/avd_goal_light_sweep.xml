@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="112dp"
+            android:viewportWidth="360"
+            android:viewportHeight="112">
+
+            <!-- 1. Fasci cinetici diagonali stile regia UEFA/DAZN -->
+            <group
+                android:name="kinetic_streaks_group"
+                android:translateX="-220">
+                <path
+                    android:fillAlpha="0.06"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 110,-10 L 142,-10 L 92,122 L 60,122 Z" />
+                <path
+                    android:fillAlpha="0.12"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 88,-10 L 98,-10 L 48,122 L 38,122 Z" />
+                <path
+                    android:fillAlpha="0.06"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 68,-10 L 72,-10 L 22,122 L 18,122 Z" />
+                <path
+                    android:fillAlpha="0.05"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 25,-10 L 52,-10 L 2,122 L -25,122 Z" />
+            </group>
+
+            <!-- 2. Tracciante superiore rapido -->
+            <path
+                android:name="top_laser_path"
+                android:fillColor="#00000000"
+                android:pathData="M 18,1.8 L 342,1.8"
+                android:strokeAlpha="0.72"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeWidth="1.6"
+                android:trimPathEnd="0.0"
+                android:trimPathStart="0.0" />
+
+            <!-- 3. Tracciante inferiore rapido (senso opposto) -->
+            <path
+                android:name="bottom_laser_path"
+                android:fillColor="#00000000"
+                android:pathData="M 342,109.0 L 18,109.0"
+                android:strokeAlpha="0.35"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeWidth="1.6"
+                android:trimPathEnd="0.0"
+                android:trimPathStart="0.0" />
+
+        </vector>
+    </aapt:attr>
+
+    <target android:name="kinetic_streaks_group">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1650"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:valueFrom="-220"
+                android:valueTo="560"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="top_laser_path">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathEnd"
+                    android:repeatCount="infinite"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathStart"
+                    android:repeatCount="infinite"
+                    android:startOffset="240"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+    <target android:name="bottom_laser_path">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathEnd"
+                    android:repeatCount="infinite"
+                    android:startOffset="200"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathStart"
+                    android:repeatCount="infinite"
+                    android:startOffset="440"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+</animated-vector>

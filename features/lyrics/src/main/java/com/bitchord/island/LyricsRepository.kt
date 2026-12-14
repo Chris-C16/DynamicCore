@@ -24,7 +24,13 @@ import kotlin.coroutines.resume
 import kotlin.math.abs
 
 data class LyricWord(val text: String, val startMs: Long, val endMs: Long)
-data class LyricLine(val startMs: Long, val endMs: Long, val fullText: String, val words: List<LyricWord>)
+data class LyricLine(
+    val startMs: Long,
+    val endMs: Long,
+    val fullText: String,
+    val words: List<LyricWord>,
+    val hasWordTimestamps: Boolean = false
+)
 data class CoverPalette(
     val primary: Color = Color(0xFF282038),
     val secondary: Color = Color(0xFF14111C),
@@ -44,7 +50,7 @@ object LyricsRepository {
     private val lyricsCache = LruCache<String, List<LyricLine>>(64)
 
     // Regex pre-compilate una sola volta
-    private val leadingTagRegex = Regex("""\[(\d{1,3}):(\d{2})[.:](\d{1,3})]""")
+    private val leadingTagRegex = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
     private val wordTagRegex = Regex("""<(\d{1,3}):(\d{2})[.:](\d{1,3})>([^<]*)""")
     private val regexExplicitEmoji = Regex("""^[🅴\s]+""")
     private val regexExplicitTag = Regex("""^[\[\(]E[\]\)]\s*""", RegexOption.IGNORE_CASE)
@@ -98,7 +104,9 @@ object LyricsRepository {
                         trackName = t,
                         artistName = a,
                         freeQuery = null,
-                        durationSec = durationSec
+                        durationSec = durationSec,
+                        expectedTitle = cleanTitle.ifBlank { rawTitle },
+                        expectedArtist = primaryArtist.ifBlank { rawArtist }
                     )
                     if (found.isNotEmpty()) {
                         lyricsCache.put(cacheKey, found)
@@ -123,7 +131,9 @@ object LyricsRepository {
                     trackName = null,
                     artistName = null,
                     freeQuery = q,
-                    durationSec = durationSec
+                    durationSec = durationSec,
+                    expectedTitle = cleanTitle.ifBlank { rawTitle },
+                    expectedArtist = primaryArtist.ifBlank { rawArtist }
                 )
                 if (found.isNotEmpty()) {
                     lyricsCache.put(cacheKey, found)
@@ -248,7 +258,9 @@ object LyricsRepository {
         trackName: String?,
         artistName: String?,
         freeQuery: String?,
-        durationSec: Long
+        durationSec: Long,
+        expectedTitle: String = "",
+        expectedArtist: String = ""
     ): List<LyricLine> {
         return try {
             val url = if (!freeQuery.isNullOrBlank()) {
@@ -262,32 +274,51 @@ object LyricsRepository {
             val body = httpGetString(url) ?: return emptyList()
             val arr = JSONArray(body)
 
-            // Seleziona i candidati prima di eseguire parseLrc (evita fino a 20 parsing inutili)
-            val candidates = ArrayList<Pair<Long, String>>(arr.length())
+            val normExpectedTitle = normalizeForMatch(expectedTitle.ifBlank { trackName.orEmpty() })
+            val normExpectedArtist = normalizeForMatch(expectedArtist.ifBlank { artistName.orEmpty() })
+
+            data class Candidate(val penalty: Int, val diff: Long, val synced: String)
+            val candidates = ArrayList<Candidate>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val synced = extractSyncedLrc(obj) ?: continue
+                val itemTitle = normalizeForMatch(obj.optString("trackName", obj.optString("name", "")))
+                val itemArtist = normalizeForMatch(obj.optString("artistName", ""))
+                val titleMatch = normExpectedTitle.isBlank() ||
+                    itemTitle == normExpectedTitle ||
+                    itemTitle.contains(normExpectedTitle) ||
+                    normExpectedTitle.contains(itemTitle)
+                val artistMatch = normExpectedArtist.isBlank() ||
+                    itemArtist == normExpectedArtist ||
+                    itemArtist.contains(normExpectedArtist) ||
+                    normExpectedArtist.contains(itemArtist)
+
+                // In free-text fallback, skip tracks that match neither title nor artist
+                if (!freeQuery.isNullOrBlank() && !titleMatch) continue
+                if (!freeQuery.isNullOrBlank() && normExpectedArtist.isNotBlank() && !artistMatch) continue
+
                 val itemDur = obj.optDouble("duration", -1.0).toLong()
                 val diff = if (durationSec > 0L && itemDur > 0L) {
                     abs(itemDur - durationSec)
                 } else {
                     Long.MAX_VALUE
                 }
-                candidates.add(diff to synced)
+                if (durationSec > 0L && diff != Long.MAX_VALUE && diff > 15L) continue
+
+                val penalty = (if (itemTitle == normExpectedTitle) 0 else if (titleMatch) 1 else 4) +
+                    (if (itemArtist == normExpectedArtist) 0 else if (artistMatch) 1 else 3)
+                candidates.add(Candidate(penalty, diff, synced))
             }
             if (candidates.isEmpty()) return emptyList()
 
-            val ordered = if (durationSec > 0L) {
-                candidates.sortedWith(
-                    compareBy<Pair<Long, String>> { if (it.first <= 12L) 0 else 1 }
-                        .thenBy { it.first }
-                )
-            } else {
-                candidates
-            }
+            val ordered = candidates.sortedWith(
+                compareBy<Candidate> { it.penalty }
+                    .thenBy { if (it.diff <= 4L) 0 else if (it.diff <= 12L) 1 else 2 }
+                    .thenBy { it.diff }
+            )
 
-            for ((_, synced) in ordered) {
-                val parsed = parseLrc(synced)
+            for (cand in ordered) {
+                val parsed = parseLrc(cand.synced)
                 if (parsed.isNotEmpty()) return parsed
             }
             emptyList()
@@ -296,9 +327,19 @@ object LyricsRepository {
         }
     }
 
+    private fun normalizeForMatch(raw: String): String {
+        if (raw.isBlank()) return ""
+        return stripAccents(normalizeLeet(cleanTrackTitle(stripLeadingBadges(raw))))
+            .lowercase()
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(regexMultiSpace, " ")
+            .trim()
+    }
+
     private fun parseTimestampMs(minStr: String, secStr: String, msStr: String): Long {
         val min = minStr.toLongOrNull() ?: 0L
         val sec = secStr.toLongOrNull() ?: 0L
+        if (msStr.isEmpty()) return min * 60_000L + sec * 1_000L
         val msRaw = msStr.toLongOrNull() ?: 0L
         val ms = when (msStr.length) {
             1 -> msRaw * 100L
@@ -344,14 +385,34 @@ object LyricsRepository {
             val endMs = nextStart.coerceAtLeast(startMs + 800L)
             val wordMatches = wordTagRegex.findAll(content).toList()
             if (wordMatches.isNotEmpty()) {
-                val words = wordMatches.mapIndexed { wIdx, m ->
-                    val wStart = parseTimestampMs(m.groupValues[1], m.groupValues[2], m.groupValues[3])
-                    val wEnd = wordMatches.getOrNull(wIdx + 1)?.let { n ->
-                        parseTimestampMs(n.groupValues[1], n.groupValues[2], n.groupValues[3])
-                    } ?: endMs
-                    LyricWord(m.groupValues[4], wStart, wEnd.coerceAtLeast(wStart + 120L))
+                val words = buildList {
+                    val firstMatch = wordMatches.first()
+                    val firstWordStart = parseTimestampMs(
+                        firstMatch.groupValues[1],
+                        firstMatch.groupValues[2],
+                        firstMatch.groupValues[3]
+                    )
+                    if (firstMatch.range.first > 0) {
+                        val leadingText = content.substring(0, firstMatch.range.first)
+                        if (leadingText.isNotBlank()) {
+                            add(LyricWord(leadingText, startMs, firstWordStart.coerceAtLeast(startMs + 80L)))
+                        }
+                    }
+                    wordMatches.forEachIndexed { wIdx, m ->
+                        val wStart = parseTimestampMs(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+                        val wEnd = wordMatches.getOrNull(wIdx + 1)?.let { n ->
+                            parseTimestampMs(n.groupValues[1], n.groupValues[2], n.groupValues[3])
+                        } ?: endMs
+                        add(LyricWord(m.groupValues[4], wStart, wEnd.coerceAtLeast(wStart + 80L)))
+                    }
                 }
-                LyricLine(startMs, endMs, words.joinToString("") { it.text }.trim(), words)
+                LyricLine(
+                    startMs = startMs,
+                    endMs = endMs,
+                    fullText = words.joinToString("") { it.text }.trim(),
+                    words = words,
+                    hasWordTimestamps = true
+                )
             } else {
                 val tokens = content.split(' ').filter { it.isNotEmpty() }
                 val totalChars = tokens.sumOf { it.length }.coerceAtLeast(1)
@@ -364,7 +425,13 @@ object LyricsRepository {
                     cursor = wEnd
                     LyricWord(if (tIdx == tokens.lastIndex) token else "$token ", wStart, wEnd)
                 }
-                LyricLine(startMs, endMs, content, words)
+                LyricLine(
+                    startMs = startMs,
+                    endMs = endMs,
+                    fullText = content,
+                    words = words,
+                    hasWordTimestamps = false
+                )
             }
         }
     }

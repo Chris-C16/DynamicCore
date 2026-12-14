@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="112dp"
+            android:viewportWidth="360"
+            android:viewportHeight="112">
+
+            <path
+                android:name="serpent_path"
+                android:fillColor="#00000000"
+                android:pathData="M 155,74 C 190,34 220,104 255,60 C 290,18 320,88 356,46"
+                android:strokeAlpha="0.50"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeWidth="2.2"
+                android:trimPathEnd="0.0"
+                android:trimPathStart="0.0" />
+
+        </vector>
+    </aapt:attr>
+
+    <target android:name="serpent_path">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1500"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathEnd"
+                    android:repeatCount="infinite"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1500"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathStart"
+                    android:repeatCount="infinite"
+                    android:startOffset="240"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+</animated-vector>

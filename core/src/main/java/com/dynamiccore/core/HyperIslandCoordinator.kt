@@ -1,6 +1,8 @@
 package com.dynamiccore.core
 
 import android.os.SystemClock
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,7 +30,11 @@ data class HyperIslandState(
 }
 
 class HyperIslandCoordinator(
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val scope: CoroutineScope = CoroutineScope(
+        SupervisorJob() +
+            Dispatchers.Main.immediate +
+            CoroutineExceptionHandler { _, t -> Log.e("HyperIslandCoord", "Errore alert coroutine", t) }
+    ),
     private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
     private data class QueuedAlert(val alert: IslandAlert, val sequence: Long)
@@ -42,7 +48,9 @@ class HyperIslandCoordinator(
     private var activeAlertEndsAt = 0L
     private var manualOverrideModuleId: String? = null
     private var manualOverrideUntilMs = 0L
-    private var registeredModuleIds = listOf("lyrics", "football", "location", "water")
+    @Volatile
+    var autoRevertManualLock: Boolean = true
+    private var registeredModuleIds = listOf("lyrics", "football", "location", "water", "weather", "tracker", "anti-reels")
     private val availableModuleIds = linkedSetOf<String>()
     private val mutableState = MutableStateFlow(HyperIslandState())
     val state: StateFlow<HyperIslandState> = mutableState.asStateFlow()
@@ -153,7 +161,8 @@ class HyperIslandCoordinator(
             val expiredModuleId = manualOverrideModuleId
             manualOverrideModuleId = null
             manualOverrideUntilMs = 0L
-            if (expiredModuleId in setOf("football", "location") &&
+            if (autoRevertManualLock &&
+                expiredModuleId in setOf("football", "location") &&
                 "lyrics" in mutableState.value.modules &&
                 mutableState.value.selectedModuleId == expiredModuleId
             ) {
@@ -209,9 +218,9 @@ class HyperIslandCoordinator(
             val active = mutableState.value.activeAlert
             if (active == null) {
                 activate(alert, now)
-            } else if (priority > active.priority) {
+            } else if (priority >= active.priority) {
                 val remaining = activeAlertEndsAt - now
-                if (remaining > 0) {
+                if (remaining > 0 && active.content.moduleId != content.moduleId) {
                     queue.add(QueuedAlert(active.copy(durationMs = remaining), sequence++))
                 }
                 activate(alert, now)
@@ -249,6 +258,7 @@ class HyperIslandCoordinator(
 
     companion object {
         private const val MANUAL_SELECTION_LOCK_MS = 60_000L
+        const val ALERT_PRIORITY_GOAL = 130
         const val ALERT_PRIORITY_LOCATION = 100
         const val ALERT_PRIORITY_MATCH = 80
         const val ALERT_PRIORITY_INFO = 40

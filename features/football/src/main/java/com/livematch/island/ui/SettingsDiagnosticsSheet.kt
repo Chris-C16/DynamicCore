@@ -29,7 +29,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.livematch.island.crests.Big5ClubProfile
+import com.livematch.island.crests.Big5ClubRegistry
+import com.livematch.island.crests.Big5League
+import com.livematch.island.engine.MatchSimulator
+import com.livematch.island.engine.SimulatorConfig
+import com.livematch.island.island.Big5GoalCelebrationRenderer
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -91,7 +104,6 @@ fun SettingsDiagnosticsSheet(
 
     val serviceConnected by DirettaListenerService.isServiceConnected.collectAsState()
     val sourceFilter by AppPreferences.sourcePackageFilter.collectAsState()
-    val targetFps by AppPreferences.targetFps.collectAsState()
     val silenceDuplicate by AppPreferences.silenceDuplicate.collectAsState()
     val rightNoCrest by AppPreferences.rightSideNoCrestFallback.collectAsState()
     val pillDisplayMode by AppPreferences.pillDisplayMode.collectAsState()
@@ -106,7 +118,6 @@ fun SettingsDiagnosticsSheet(
     val postNotifOk = DirettaListenerService.areNotificationsEnabled(context)
     val listenerGranted = DirettaListenerService.isNotificationAccessGranted(context)
     val batteryOk = DirettaListenerService.isIgnoringBatteryOptimizations(context)
-    val (appFps, displayHz) = rememberFrameRateTelemetry(targetFps)
 
     var cacheRefreshTick by remember { mutableIntStateOf(0) }
     val cachedCrestCount = remember(cacheRefreshTick, activeMatches) {
@@ -319,6 +330,9 @@ fun SettingsDiagnosticsSheet(
             }
 
             Spacer(Modifier.height(18.dp))
+            GoalBannerTesterSection(context = context, font = font)
+
+            Spacer(Modifier.height(18.dp))
             SectionTitle("STATO PERMESSI & SISTEMA", font)
             Spacer(Modifier.height(8.dp))
 
@@ -405,84 +419,6 @@ fun SettingsDiagnosticsSheet(
                         onClick = { AppPreferences.setSourcePackageFilter(context, app.packageName) }
                     )
                 }
-            }
-
-            Spacer(Modifier.height(20.dp))
-            SectionTitle("BLOCCO FRAME RATE (30 / 60 / 120 FPS)", font)
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TargetFps.entries.forEach { option ->
-                    val selected = option == targetFps
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .iosGlassSurfaceBorder(
-                                shape = RoundedCornerShape(50),
-                                elevated = selected,
-                                tintColor = if (selected) Color(0xFF3B82F6).copy(alpha = 0.42f) else Color.White.copy(alpha = 0.05f)
-                            )
-                            .clickable {
-                                AppPreferences.setTargetFps(context, option)
-                                (context as? Activity)?.let { act ->
-                                    applyFrameRateToComposeView(composeView, act, option.fps)
-                                }
-                            }
-                            .padding(vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = option.label,
-                            fontFamily = font,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp,
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(innerRowShape)
-                    .background(LiquidGlassTokens.InnerFieldTintColor)
-                    .border(
-                        LiquidGlassTokens.RegularGlass.borderWidth * 0.7f,
-                        LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.75f),
-                        innerRowShape
-                    )
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (appFps > 0 && abs(appFps - targetFps.fps) <= 6) Color(0xFF4ADE80)
-                                else Color(0xFF60A5FA)
-                            )
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Display: ${displayHz} Hz • App: ${if (appFps > 0) "$appFps FPS" else "…"}",
-                        fontFamily = font,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = Color.White
-                    )
-                }
-                Text(
-                    text = "Target ${targetFps.fps} FPS",
-                    fontFamily = font,
-                    fontSize = 11.sp,
-                    color = Color(0xFF94A3B8)
-                )
             }
 
             Spacer(Modifier.height(20.dp))
@@ -775,6 +711,268 @@ fun SettingsDiagnosticsSheet(
             Spacer(Modifier.height(22.dp))
         }
         }
+    }
+}
+
+@Composable
+private fun GoalBannerTesterSection(
+    context: android.content.Context,
+    font: FontFamily
+) {
+    val scope = rememberCoroutineScope()
+    val leagueOrder = remember {
+        listOf(
+            Big5League.SERIE_A,
+            Big5League.LA_LIGA,
+            Big5League.PREMIER_LEAGUE,
+            Big5League.BUNDESLIGA,
+            Big5League.LIGUE_1
+        )
+    }
+    val clubsWithBanner = remember(context) {
+        Big5ClubRegistry.allClubs()
+            .filter { club ->
+                Big5GoalCelebrationRenderer.resolveGoalArtResId(context, club) != 0
+            }
+            .sortedWith(
+                compareBy<Big5ClubProfile> { leagueOrder.indexOf(it.league).let { idx -> if (idx < 0) 99 else idx } }
+                    .thenBy { it.officialName }
+            )
+    }
+    if (clubsWithBanner.isEmpty()) return
+
+    var selectedIndex by remember { mutableStateOf(0) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    val selectedClub = clubsWithBanner[selectedIndex.coerceIn(0, clubsWithBanner.lastIndex)]
+    val accentColor = remember(selectedClub.accentColorHex) {
+        runCatching { Color(android.graphics.Color.parseColor(selectedClub.accentColorHex)) }
+            .getOrDefault(Color(0xFF38BDF8))
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        SectionTitle("TEST ANIMAZIONE GOL", font)
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0x1FFFFFFF))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = "${clubsWithBanner.size} banner pronti",
+                fontFamily = font,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.5.sp,
+                color = Color(0xFFBAE6FD)
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = {
+                selectedIndex = if (selectedIndex <= 0) clubsWithBanner.lastIndex else selectedIndex - 1
+            },
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0x14FFFFFF))
+        ) {
+            Text(
+                text = "<",
+                fontFamily = font,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = Color.White
+            )
+        }
+
+        Spacer(Modifier.width(6.dp))
+
+        Box(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x1AFFFFFF))
+                    .border(0.75.dp, Color(0x33FFFFFF), RoundedCornerShape(12.dp))
+                    .clickable { menuExpanded = true }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(accentColor)
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = selectedClub.officialName,
+                        fontFamily = font,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = Color.White
+                    )
+                    Text(
+                        text = selectedClub.league.displayName,
+                        fontFamily = font,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = Color(0xFF94A3B8)
+                    )
+                }
+                Text(
+                    text = "▾",
+                    fontSize = 12.sp,
+                    color = Color(0xFFCBD5E1)
+                )
+            }
+
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                modifier = Modifier
+                    .background(Color(0xFF111827))
+                    .heightIn(max = 320.dp)
+            ) {
+                clubsWithBanner.forEachIndexed { idx, club ->
+                    val dotColor = remember(club.accentColorHex) {
+                        runCatching { Color(android.graphics.Color.parseColor(club.accentColorHex)) }
+                            .getOrDefault(Color.White)
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "${club.officialName} · ${club.league.displayName}",
+                                    fontFamily = font,
+                                    fontSize = 12.5.sp,
+                                    color = Color.White
+                                )
+                            }
+                        },
+                        onClick = {
+                            selectedIndex = idx
+                            menuExpanded = false
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.width(6.dp))
+
+        IconButton(
+            onClick = {
+                selectedIndex = if (selectedIndex >= clubsWithBanner.lastIndex) 0 else selectedIndex + 1
+            },
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0x14FFFFFF))
+        ) {
+            Text(
+                text = ">",
+                fontFamily = font,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = Color.White
+            )
+        }
+    }
+
+    Spacer(Modifier.height(8.dp))
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(accentColor.copy(alpha = 0.22f))
+            .border(0.75.dp, accentColor.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .clickable {
+                MatchSimulator.simulateGoalTestAnimation(
+                    context = context,
+                    scope = scope,
+                    config = SimulatorConfig(
+                        homeTeam = selectedClub.officialName,
+                        awayTeam = resolveTestOpponent(selectedClub)
+                    )
+                )
+            }
+            .padding(vertical = 11.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "Test Animazione Gol",
+            fontFamily = font,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.5.sp,
+            color = Color.White
+        )
+    }
+}
+
+private fun resolveTestScorer(club: Big5ClubProfile): String = when (club.id) {
+    "it_roma" -> "Dybala"
+    "it_lazio" -> "Zaccagni"
+    "it_napoli" -> "S. McTominay"
+    "it_inter" -> "Lautaro"
+    "it_milan" -> "Leão"
+    "it_juventus" -> "Vlahović"
+    "es_barcelona" -> "Lamine Yamal"
+    "es_real_madrid" -> "Bellingham"
+    "es_atletico_madrid" -> "Griezmann"
+    "en_arsenal" -> "Saka"
+    "en_liverpool" -> "Salah"
+    "en_manchester_city" -> "Haaland"
+    "en_manchester_united" -> "Bruno Fernandes"
+    "en_chelsea" -> "Palmer"
+    "en_tottenham" -> "Son"
+    "de_bayern_munich" -> "Kane"
+    "de_borussia_dortmund" -> "Adeyemi"
+    "de_bayer_leverkusen" -> "Wirtz"
+    "fr_psg" -> "Dembélé"
+    "fr_marseille" -> "Greenwood"
+    else -> club.shortCode
+}
+
+private fun resolveTestOpponent(club: Big5ClubProfile): String = when (club.id) {
+    "it_roma" -> "SS Lazio"
+    "it_lazio" -> "AS Roma"
+    "it_napoli" -> "AC Milan"
+    "it_inter" -> "Juventus"
+    "es_barcelona" -> "Real Madrid"
+    "es_real_madrid" -> "FC Barcelona"
+    "en_arsenal" -> "Tottenham"
+    "en_liverpool" -> "Manchester United"
+    "en_manchester_city" -> "Arsenal"
+    "de_bayern_munich" -> "Borussia Dortmund"
+    "fr_psg" -> "Olympique Marsiglia"
+    else -> when (club.league) {
+        Big5League.SERIE_A -> "Inter"
+        Big5League.LA_LIGA -> "Atlético Madrid"
+        Big5League.PREMIER_LEAGUE -> "Chelsea"
+        Big5League.BUNDESLIGA -> "Bayer Leverkusen"
+        Big5League.LIGUE_1 -> "AS Monaco"
     }
 }
 

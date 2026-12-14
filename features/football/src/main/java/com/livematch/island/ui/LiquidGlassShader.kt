@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,8 +53,12 @@ import com.livematch.island.TargetFps
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import java.lang.reflect.Method
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 object LiquidGlassDiagnostics {
     val shaderStatus = MutableStateFlow("AGSL non inizializzato")
@@ -481,6 +486,7 @@ fun LiquidFootballBackdrop(
             val r1 = (w * 0.92f).coerceAtLeast(1f)
             val r2 = (w * 0.95f).coerceAtLeast(1f)
 
+            val c1 = Offset(w * 0.14f, h * 0.18f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -488,13 +494,14 @@ fun LiquidFootballBackdrop(
                         homeColor.copy(alpha = 0.18f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.14f, h * 0.18f),
+                    center = c1,
                     radius = r1
                 ),
-                center = Offset(w * 0.14f, h * 0.18f),
+                center = c1,
                 radius = r1
             )
 
+            val c2 = Offset(w * 0.86f, h * 0.72f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -502,22 +509,22 @@ fun LiquidFootballBackdrop(
                         awayColor.copy(alpha = 0.16f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.86f, h * 0.72f),
+                    center = c2,
                     radius = r2
                 ),
-                center = Offset(w * 0.86f, h * 0.72f),
+                center = c2,
                 radius = r2
             )
 
-            // Fascio di rifrazione stile stadio serale
-            rotate(degrees = -24f, pivot = Offset(w * 0.5f, h * 0.25f)) {
-                val beamH = (h * 0.18f).coerceAtLeast(2f)
+            // Riflettori morbidi da stadio serale (bassa opacità per massima leggibilità)
+            rotate(degrees = -22f, pivot = Offset(w * 0.5f, h * 0.25f)) {
+                val beamH = (h * 0.24f).coerceAtLeast(2f)
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.30f to Color(0xFF22C55E).copy(alpha = 0.28f),
-                        0.50f to Color(0xFF38BDF8).copy(alpha = 0.52f),
-                        0.75f to Color(0xFF6366F1).copy(alpha = 0.26f),
+                        0.30f to Color(0xFF10B981).copy(alpha = 0.14f),
+                        0.50f to Color(0xFF38BDF8).copy(alpha = 0.16f),
+                        0.75f to Color(0xFF6366F1).copy(alpha = 0.10f),
                         1.0f to Color.Transparent
                     ),
                     topLeft = Offset(-w * 0.25f, h * 0.08f),

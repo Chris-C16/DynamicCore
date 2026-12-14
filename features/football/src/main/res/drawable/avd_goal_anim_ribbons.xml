@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="112dp"
+            android:viewportWidth="360"
+            android:viewportHeight="112">
+
+            <group
+                android:name="wave_group_1"
+                android:translateX="-180">
+                <path
+                    android:fillAlpha="0.08"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 60,-10 L 145,-10 L 95,122 L 10,122 Z" />
+            </group>
+
+            <group
+                android:name="wave_group_2"
+                android:translateX="-240">
+                <path
+                    android:fillAlpha="0.05"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 10,-10 L 85,-10 L 35,122 L -40,122 Z" />
+            </group>
+
+            <path
+                android:name="top_rim_laser"
+                android:fillColor="#00000000"
+                android:pathData="M 18,1.6 L 342,1.6"
+                android:strokeAlpha="0.55"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeWidth="1.5"
+                android:trimPathEnd="0.0"
+                android:trimPathStart="0.0" />
+
+        </vector>
+    </aapt:attr>
+
+    <target android:name="wave_group_1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2400"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:valueFrom="-180"
+                android:valueTo="480"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="wave_group_2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2400"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:startOffset="450"
+                android:valueFrom="-240"
+                android:valueTo="480"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="top_rim_laser">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1600"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathEnd"
+                    android:repeatCount="infinite"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1600"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathStart"
+                    android:repeatCount="infinite"
+                    android:startOffset="260"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+</animated-vector>

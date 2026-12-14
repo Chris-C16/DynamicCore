@@ -72,6 +72,20 @@ class WaterPreferences(context: Context) {
         }
     }
 
+    fun resetTodayIntake(today: LocalDate = LocalDate.now()): WaterSnapshot = synchronized(lock) {
+        rollOverIfNeeded(today)
+        val completedToday = preferences.getString(KEY_COMPLETED_DATE, null) == today.toString()
+        preferences.edit().apply {
+            putInt(KEY_INTAKE_ML, 0)
+            putInt(KEY_IGNORED_REMINDERS, 0)
+            if (completedToday) {
+                remove(KEY_COMPLETED_DATE)
+                putInt(KEY_STREAK_DAYS, (preferences.getInt(KEY_STREAK_DAYS, 0) - 1).coerceAtLeast(0))
+            }
+        }.apply()
+        readSnapshot(today).also { mutableSnapshots.value = it }
+    }
+
     fun saveSettings(settings: WaterSettings, today: LocalDate = LocalDate.now()): WaterSnapshot {
         require(settings.goalMl in MIN_GOAL_ML..MAX_GOAL_ML) { "Obiettivo giornaliero non valido" }
         require(settings.weightKg == null || settings.weightKg in MIN_WEIGHT_KG..MAX_WEIGHT_KG) {

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,7 +45,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.util.lerp
+import kotlin.math.abs
+import com.kyant.backdrop.backdrops.rememberBackdrop
+import com.kyant.backdrop.shadow.InnerShadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -159,8 +165,9 @@ fun LiquidGlassScrollEdgeFade(
 }
 
 /**
- * Lightweight vector Switch at rest (zero drawBackdrop passes during list scroll).
- * Activates translucent Liquid Glass + Shader 2 + velocity jelly stretch during press/drag.
+ * 1:1 Kyant0/AndroidLiquidGlass LiquidToggle implementation:
+ * crisp iOS track & thumb at rest (zero overhead during scroll), transforming on tap or drag
+ * into a refracting crystal-clear liquid drop via DampedDragAnimation + rememberCombinedBackdrop.
  */
 @Composable
 fun LiquidGlassSwitch(
@@ -169,7 +176,8 @@ fun LiquidGlassSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     checkedTrackColor: Color = Color(0xFF34C759),
-    uncheckedTrackColor: Color = LiquidGlassTokens.ControlTrackRestColor
+    uncheckedTrackColor: Color = Color(0xFF26334D),
+    @Suppress("UNUSED_PARAMETER") containerColor: Color = LiquidGlassTokens.RegularGlass.tintColor
 ) {
     val haptic = LocalHapticFeedback.current
     val trackShape = remember { Capsule() }
@@ -177,61 +185,63 @@ fun LiquidGlassSwitch(
     val currentChecked by rememberUpdatedState(checked)
     val currentOnCheckedChange by rememberUpdatedState(onCheckedChange)
 
-    val scope = rememberCoroutineScope()
-    val pressingState = remember { mutableStateOf(false) }
-    val draggingState = remember { mutableStateOf(false) }
-    var useLiveGlass by remember { mutableStateOf(false) }
-    val dragPreviewChecked = remember { mutableStateOf(checked) }
-
-    val fractionAnim = remember { Animatable(if (checked) 1f else 0f) }
-    val morphAnim = remember { Animatable(0f) }
-    val morphJobRef = remember { arrayOfNulls<Job>(1) }
-
-    LaunchedEffect(checked) {
-        if (!draggingState.value) {
-            fractionAnim.animateTo(
-                targetValue = if (checked) 1f else 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.56f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        }
-    }
-
-    fun updateActiveMorph(active: Boolean, activateGlass: Boolean = false) {
-        if (activateGlass) useLiveGlass = true
-        morphJobRef[0]?.cancel()
-        morphJobRef[0] = scope.launch {
-            morphAnim.animateTo(
-                targetValue = if (active && enabled) 1f else 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.52f,
-                    stiffness = 360f
-                )
-            )
-            if (!draggingState.value) {
-                useLiveGlass = false
-            }
-        }
-    }
-
-    val isVisualChecked = if (draggingState.value) dragPreviewChecked.value else checked
-    val trackColor by animateColorAsState(
-        targetValue = if (isVisualChecked) checkedTrackColor else uncheckedTrackColor,
-        animationSpec = tween(180),
-        label = "liquidSwitchTrackColor"
-    )
-
     val trackWidth = 58.dp
     val trackHeight = 30.dp
-    val thumbWidth = 34.dp
+    val thumbWidth = 38.dp
     val thumbHeight = 24.dp
     val horizontalPadding = 3.dp
 
     val density = LocalDensity.current
     val maxTravelPx = with(density) { (trackWidth - thumbWidth - horizontalPadding * 2).toPx() }.coerceAtLeast(1f)
     val trackWidthPx = with(density) { trackWidth.toPx() }.coerceAtLeast(1f)
+
+    val dragPreviewChecked = remember { mutableStateOf(checked) }
+    val dampedDrag = rememberDampedDragAnimation(
+        initialValue = if (checked) 1f else 0f,
+        onDragStopped = { finalFrac ->
+            val nextChecked = finalFrac >= 0.5f
+            if (nextChecked != currentChecked) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                currentOnCheckedChange(nextChecked)
+            }
+        }
+    )
+
+    LaunchedEffect(checked) {
+        if (!dampedDrag.isDragging) {
+            dragPreviewChecked.value = checked
+            dampedDrag.animateToValue(if (checked) 1f else 0f)
+        }
+    }
+
+    val isVisualChecked = if (dampedDrag.isDragging) dragPreviewChecked.value else checked
+    val targetTrackColor = if (isVisualChecked) {
+        checkedTrackColor.copy(alpha = 0.90f)
+    } else {
+        uncheckedTrackColor.copy(alpha = 0.85f)
+    }
+    val trackColor by animateColorAsState(
+        targetValue = targetTrackColor,
+        animationSpec = tween(durationMillis = 160),
+        label = "switchTrackColor"
+    )
+    val interactionModifier = dampedDrag.modifier(
+        enabled = enabled,
+        travelPx = maxTravelPx,
+        trackWidthPx = trackWidthPx,
+        onTapToggle = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            currentOnCheckedChange(!currentChecked)
+        },
+        onValueChangedDuringDrag = { frac ->
+            dragPreviewChecked.value = frac >= 0.5f
+        }
+    )
+
+    val trackBackdrop = rememberLayerBackdrop()
+    val trackBorderBrush = remember(isVisualChecked) {
+        LiquidGlassTokens.specularBorderBrush(if (isVisualChecked) 0.58f else 0.44f)
+    }
 
     Box(
         modifier = modifier
@@ -240,171 +250,66 @@ fun LiquidGlassSwitch(
                 role = Role.Switch
                 stateDescription = if (checked) "Attivo" else "Disattivo"
             }
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                detectTapGestures(
-                    onPress = {
-                        pressingState.value = true
-                        updateActiveMorph(active = true, activateGlass = false)
-                        tryAwaitRelease()
-                        pressingState.value = false
-                        if (!draggingState.value) updateActiveMorph(active = false)
-                    },
-                    onTap = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentOnCheckedChange(!currentChecked)
-                    }
-                )
-            }
-            .pointerInput(enabled, maxTravelPx, trackWidthPx) {
-                if (!enabled) return@pointerInput
-                var currentFrac = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        draggingState.value = true
-                        updateActiveMorph(active = true, activateGlass = true)
-                        currentFrac = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                        dragPreviewChecked.value = currentFrac >= 0.5f
-                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                            fractionAnim.snapTo(currentFrac)
-                        }
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        currentFrac = (currentFrac + dragAmount / maxTravelPx).coerceIn(0f, 1f)
-                        dragPreviewChecked.value = currentFrac >= 0.5f
-                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                            fractionAnim.snapTo(currentFrac)
-                        }
-                    },
-                    onDragEnd = {
-                        val nextChecked = currentFrac >= 0.5f
-                        draggingState.value = false
-                        if (!pressingState.value) updateActiveMorph(false)
-                        if (nextChecked != currentChecked) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            currentOnCheckedChange(nextChecked)
-                        }
-                        scope.launch {
-                            fractionAnim.animateTo(
-                                targetValue = if (nextChecked) 1f else 0f,
-                                animationSpec = spring(dampingRatio = 0.52f, stiffness = 360f)
-                            )
-                        }
-                    },
-                    onDragCancel = {
-                        draggingState.value = false
-                        if (!pressingState.value) updateActiveMorph(false)
-                        scope.launch {
-                            fractionAnim.animateTo(
-                                targetValue = if (currentChecked) 1f else 0f,
-                                animationSpec = spring(dampingRatio = 0.52f, stiffness = 360f)
-                            )
-                        }
-                    }
-                )
-            },
+            .graphicsLayer { alpha = if (enabled) 1f else 0.65f }
+            .then(interactionModifier),
         contentAlignment = Alignment.CenterStart
     ) {
-        if (useLiveGlass) {
-            val ambientBackdrop = currentLiquidGlassAmbientBackdrop() ?: currentLiquidGlassBackdrop()
-            val trackBackdrop = rememberLayerBackdrop()
-            val thumbBackdrop = if (ambientBackdrop != null) {
-                rememberCombinedBackdrop(ambientBackdrop, trackBackdrop)
-            } else {
-                trackBackdrop
-            }
+        // Traccia unica persistente catturata in trackBackdrop (nessuno swap di subtree al tap)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(trackBackdrop)
+                .clip(trackShape)
+                .background(trackColor)
+                .border(
+                    width = 0.9.dp,
+                    brush = trackBorderBrush,
+                    shape = trackShape
+                )
+        )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(trackBackdrop)
-                    .clip(trackShape)
-                    .background(trackColor)
-                    .border(
-                        width = LiquidGlassTokens.ClearGlass.borderWidth * 0.7f,
-                        brush = LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass.specularAlpha * 0.7f),
-                        shape = trackShape
-                    )
-            )
-
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = horizontalPadding)
-                    .offset { IntOffset((maxTravelPx * fractionAnim.value).roundToInt(), 0) }
-                    .size(width = thumbWidth, height = thumbHeight)
-                    .drawBackdrop(
-                        backdrop = thumbBackdrop,
-                        shape = { thumbShape },
-                        effects = {
-                            val m = morphAnim.value
-                            vibrancy()
-                            lens(
-                                refractionHeight = (7.dp + 3.dp * m).toPx(),
-                                refractionAmount = (10.dp + 6.dp * m).toPx(),
-                                depthEffect = true,
-                                chromaticAberration = false
-                            )
-                        },
-                        highlight = { Highlight.Default.copy(alpha = 0.78f) },
-                        shadow = { Shadow(alpha = 0.20f) },
-                        layerBlock = {
-                            val m = morphAnim.value
-                            scaleX = 1f + m * 0.14f
-                            scaleY = 1f + m * 0.12f
-                        },
-                        onDrawSurface = {
-                            val m = morphAnim.value
-                            drawRect(Color.White.copy(alpha = 0.94f - m * 0.78f))
-                        }
-                    )
-                    .border(
-                        width = 0.75.dp,
-                        brush = LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass),
-                        shape = thumbShape
-                    )
-            )
-        } else {
-            // Fast vector path at rest: zero backdrop captures or shaders
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(trackShape)
-                    .background(trackColor)
-                    .border(
-                        width = LiquidGlassTokens.ClearGlass.borderWidth * 0.7f,
-                        brush = LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass.specularAlpha * 0.7f),
-                        shape = trackShape
-                    )
-            )
-
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = horizontalPadding)
-                    .offset { IntOffset((maxTravelPx * fractionAnim.value).roundToInt(), 0) }
-                    .size(width = thumbWidth, height = thumbHeight)
-                    .graphicsLayer {
-                        val m = morphAnim.value
-                        scaleX = 1f + m * 0.10f
-                        scaleY = 1f + m * 0.08f
-                    }
-                    .shadow(3.dp, thumbShape, clip = false)
-                    .clip(thumbShape)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.White,
-                            0.65f to LiquidGlassTokens.ControlThumbRestColor,
-                            1f to Color(0xFFE6ECF5)
+        // Cursore a goccia Liquid Glass persistente con rifrazione lens() statica e scaling fluido
+        Box(
+            modifier = Modifier
+                .padding(horizontal = horizontalPadding)
+                .offset { IntOffset((maxTravelPx * dampedDrag.value).roundToInt(), 0) }
+                .size(width = thumbWidth, height = thumbHeight)
+                .drawBackdrop(
+                    backdrop = trackBackdrop,
+                    shape = { thumbShape },
+                    effects = {
+                        blur(0.dp.toPx())
+                        lens(
+                            refractionHeight = 9.dp.toPx(),
+                            refractionAmount = 20.dp.toPx(),
+                            depthEffect = true,
+                            chromaticAberration = true
                         )
-                    )
-                    .border(
-                        width = LiquidGlassTokens.ClearGlass.borderWidth * 0.65f,
-                        brush = LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass),
-                        shape = thumbShape
-                    )
-            )
-        }
+                    },
+                    highlight = {
+                        Highlight.Default.copy(
+                            alpha = if (!isVisualChecked) 0.42f else 0.78f
+                        )
+                    },
+                    shadow = {
+                        Shadow(
+                            radius = if (!isVisualChecked) 4.dp else 7.dp,
+                            alpha = if (!isVisualChecked) 0.16f else 0.24f
+                        )
+                    },
+                    layerBlock = {
+                        scaleX = dampedDrag.scaleX
+                        scaleY = dampedDrag.scaleY
+                    },
+                    onDrawSurface = {
+                        val press = dampedDrag.pressProgress
+                        val targetMinAlpha = if (!isVisualChecked) 0.74f else 0.28f
+                        drawRect(
+                            Color.White.copy(alpha = lerp(0.90f, targetMinAlpha, press))
+                        )
+                    }
+                )
+        )
     }
 }
 
@@ -473,13 +378,13 @@ fun LiquidGlassSlider(
         modifier = modifier
             .fillMaxWidth()
             .height(34.dp)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
+            .graphicsLayer { alpha = if (enabled) 1f else 0.72f }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(
                     onPress = {
                         pressingState.value = true
-                        updateActiveMorph(active = true, activateGlass = false)
+                        updateActiveMorph(active = true, activateGlass = true)
                         tryAwaitRelease()
                         pressingState.value = false
                         if (!draggingState.value) updateActiveMorph(active = false)
@@ -576,8 +481,8 @@ fun LiquidGlassSlider(
                         shadow = { Shadow(alpha = 0.20f) },
                         layerBlock = {
                             val m = morphAnim.value
-                            scaleX = 1f + m * 0.14f
-                            scaleY = 1f + m * 0.12f
+                            scaleX = 1f + m * 0.16f
+                            scaleY = 1f + m * 0.10f
                         },
                         onDrawSurface = {
                             val m = morphAnim.value
@@ -585,8 +490,8 @@ fun LiquidGlassSlider(
                         }
                     )
                     .border(
-                        width = 0.75.dp,
-                        brush = LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass),
+                        width = 0.9.dp,
+                        brush = LiquidGlassTokens.specularBorderBrush(0.86f),
                         shape = thumbShape
                     )
             )
@@ -627,12 +532,12 @@ fun LiquidGlassSlider(
                     .background(
                         Brush.verticalGradient(
                             0f to Color.White,
-                            0.65f to LiquidGlassTokens.ControlThumbRestColor,
-                            1f to Color(0xFFE6ECF5)
+                            0.48f to Color.White.copy(alpha = 0.92f),
+                            1f to Color(0xFFE2EBF8).copy(alpha = 0.88f)
                         )
                     )
                     .border(
-                        width = LiquidGlassTokens.ClearGlass.borderWidth * 0.65f,
+                        width = 0.85.dp,
                         brush = LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass),
                         shape = thumbShape
                     )
@@ -741,21 +646,29 @@ fun LiquidGlassSegmentedControl(
             )
         }
 
-        // Pillola attiva SEMPRE dietro le label per zero deformazioni/sdoppiamenti del testo
+        // Pillola attiva luminosa in vetro SEMPRE dietro le label per zero deformazioni del testo
         Box(
             modifier = Modifier
                 .offset { IntOffset(offsetAnim.value.roundToInt(), 0) }
                 .width(slotWidth)
                 .fillMaxHeight()
+                .shadow(2.dp, pillShape, clip = false)
                 .clip(pillShape)
-                .background(Color.White.copy(alpha = 0.16f))
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.28f),
+                        0.45f to Color.White.copy(alpha = 0.16f),
+                        1f to Color.White.copy(alpha = 0.12f)
+                    )
+                )
                 .border(
-                    width = 0.8.dp,
-                    brush = LiquidGlassTokens.specularBorderBrush(0.46f),
+                    width = 0.9.dp,
+                    brush = LiquidGlassTokens.specularBorderBrush(0.72f),
                     shape = pillShape
                 )
         )
 
+        val indication = LocalIndication.current
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -767,9 +680,10 @@ fun LiquidGlassSegmentedControl(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .clip(pillShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = null
+                            indication = indication
                         ) {
                             if (index != selectedIndex) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

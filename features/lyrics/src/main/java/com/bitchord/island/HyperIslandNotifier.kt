@@ -31,6 +31,7 @@ import android.util.Log
 import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.HyperIslandNotificationRouter
 import com.dynamiccore.core.ForegroundServiceNotificationChannel
+import com.dynamiccore.core.IslandContent
 import com.dynamiccore.core.IslandModuleSwitchReceiver
 import android.util.LruCache
 import android.util.TypedValue
@@ -52,8 +53,10 @@ class HyperIslandNotifier(private val context: Context) {
         const val NOTIFICATION_ID = HyperIslandCoordinator.NOTIFICATION_ID
 
         private const val MAX_PAGE_CHARS = 10
-        private const val EXPANDED_BG_WIDTH = 240
-        private const val EXPANDED_BG_HEIGHT = 96
+        private const val PAUSE_SINGLE_WORD_MAX_CHARS = 13
+        private const val PAUSE_WING_MAX_CHARS = 11
+        private const val EXPANDED_BG_WIDTH = 320
+        private const val EXPANDED_BG_HEIGHT = 120
         private const val PHASE_1_END_MS = 4_500L
         private const val PHASE_1_GIANT_STEP_MS = 2_250L
         private const val PHASE_2_STEP_MS = 2_000L
@@ -110,7 +113,9 @@ class HyperIslandNotifier(private val context: Context) {
         val bgEndColor: Int,
         val activeLyricColor: Int,
         val dominantRingColor: Int,
-        val accentColor: Int = Color.WHITE
+        val accentColor: Int = Color.WHITE,
+        val hasDistinctSecondColor: Boolean = false,
+        val isAchromatic: Boolean = false
     )
 
     private data class PhaseBounds(
@@ -133,6 +138,7 @@ class HyperIslandNotifier(private val context: Context) {
 
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val powerManager = context.getSystemService(PowerManager::class.java)
+    private val renderLock = Any()
 
     private val smallWaveIcon: Icon
     private val smallPauseIcon: Icon
@@ -142,8 +148,6 @@ class HyperIslandNotifier(private val context: Context) {
     private val lyricsPendingIntent: PendingIntent
 
     private val bitmapFilterPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val rotateMatrix = Matrix()
-    private val hsvBuffer = FloatArray(3)
 
     private var cachedCoverRef: Bitmap? = null
     private var cachedDiscAccent: Int = 0
@@ -179,6 +183,7 @@ class HyperIslandNotifier(private val context: Context) {
     private var lastFullStateKey: String = ""
 
     init {
+        AppPreferences.init(context)
         val channel = NotificationChannel(
             CHANNEL_ID,
             "HyperIsland Lyrics (Live)",
@@ -190,7 +195,7 @@ class HyperIslandNotifier(private val context: Context) {
             setShowBadge(false)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
-        manager.createNotificationChannel(channel)
+        manager?.createNotificationChannel(channel)
 
         smallWaveIcon = Icon.createWithBitmap(renderWaveBitmap(48))
         smallPauseIcon = Icon.createWithBitmap(renderPauseGlyphBitmap(48))
@@ -198,11 +203,8 @@ class HyperIslandNotifier(private val context: Context) {
         wingPauseIcon = Icon.createWithBitmap(renderPauseGlyphBitmap(WING_ICON_SIZE))
         nextButtonBitmap = renderNextButtonBitmap()
 
-        val mainActivityIntent = requireNotNull(
-            context.packageManager.getLaunchIntentForPackage(context.packageName)
-        ) {
-            "DynamicCore launcher activity is not available"
-        }.apply {
+        val mainActivityIntent = (context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?: Intent(Intent.ACTION_MAIN).apply { setPackage(context.packageName) }).apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
@@ -514,10 +516,10 @@ class HyperIslandNotifier(private val context: Context) {
         audioSpecBadge: String,
         forcePhase3Flash: Boolean = false
     ): DualWingState {
-        // Keep the title split around the camera cutout while the pause glyph carries playback state.
+        // Keep short/single-word titles intact on one wing; balance longer titles on natural separators.
         if (!isPlaying) {
             val cleanPauseTitle = getCleanTitle(title).ifBlank { "Lyrics" }
-            val (pauseLeftTitle, pauseRightTitle) = splitTitleForWings(cleanPauseTitle)
+            val (pauseLeftTitle, pauseRightTitle) = formatPausedTitleForWings(cleanPauseTitle)
             return DualWingState(
                 leftText = pauseLeftTitle,
                 leftIconKey = PIC_DISC,
@@ -634,8 +636,116 @@ class HyperIslandNotifier(private val context: Context) {
         )
     }
 
+    fun formatPausedTitleForWings(title: String): Pair<String, String> {
+        val clean = cleanLine(title)
+        if (clean.isEmpty()) return "" to ""
+
+        val hasWhitespace = clean.any { it.isWhitespace() }
+        // Single-word or short titles (e.g. "Snowman"): never split mid-word; keep intact on left wing.
+        if (!hasWhitespace) {
+            if (clean.length <= PAUSE_SINGLE_WORD_MAX_CHARS) {
+                return clean to ""
+            }
+            // Only if a single unbroken token exceeds the wing budget, check natural separators like '-' or '/'
+            val sepIdx = clean.indexOfFirst { it == '-' || it == '/' || it == '•' || it == ':' }
+            if (sepIdx in 2 until (clean.length - 1)) {
+                val left = clean.substring(0, sepIdx).trim().take(PAUSE_WING_MAX_CHARS)
+                val right = clean.substring(sepIdx + 1).trim().take(PAUSE_WING_MAX_CHARS)
+                if (left.isNotEmpty() && right.isNotEmpty()) return left to right
+            }
+            return clean.take(PAUSE_SINGLE_WORD_MAX_CHARS - 1).trimEnd() + "…" to ""
+        }
+
+        if (clean.length <= PAUSE_WING_MAX_CHARS) {
+            return clean to ""
+        }
+
+        // Multi-word titles: find the most balanced natural split (space or separator) within per-wing budget.
+        val maxWing = PAUSE_WING_MAX_CHARS
+        if (clean.length <= maxWing * 2 + 1) {
+            val mid = clean.length / 2
+            var bestIdx = -1
+            var bestMaxWing = Int.MAX_VALUE
+            var bestDist = Int.MAX_VALUE
+            for (i in 1 until clean.lastIndex) {
+                val ch = clean[i]
+                if (ch == ' ' || ch == '-' || ch == '–' || ch == '—' || ch == '/' || ch == '&' || ch == ':') {
+                    val leftCandidate = clean.substring(0, i).trimEnd(' ', ',', ';', ':', '-', '–', '—')
+                    val rightCandidate = clean.substring(i + 1).trimStart(' ', ',', ';', ':', '-', '–', '—')
+                    if (leftCandidate.isEmpty() || rightCandidate.isEmpty()) continue
+                    if (leftCandidate.length <= maxWing && rightCandidate.length <= maxWing) {
+                        val candidateMax = max(leftCandidate.length, rightCandidate.length)
+                        val dist = abs(leftCandidate.length - rightCandidate.length) + abs(i - mid)
+                        if (candidateMax < bestMaxWing || (candidateMax == bestMaxWing && dist < bestDist)) {
+                            bestMaxWing = candidateMax
+                            bestDist = dist
+                            bestIdx = i
+                        }
+                    }
+                }
+            }
+            if (bestIdx > 0) {
+                val left = clean.substring(0, bestIdx).trimEnd(' ', ',', ';', ':', '-', '–', '—')
+                val right = clean.substring(bestIdx + 1).trimStart(' ', ',', ';', ':', '-', '–', '—')
+                return left to right
+            }
+        }
+
+        // Longer multi-word titles: pack whole words into left wing, then whole words into right wing.
+        val words = clean.split(' ').filter { it.isNotEmpty() }
+        val leftSb = StringBuilder()
+        var wordIdx = 0
+        while (wordIdx < words.size) {
+            val w = words[wordIdx].trimEnd(',', ';', ':').ifEmpty { words[wordIdx] }
+            if (leftSb.isEmpty()) {
+                if (w.length <= maxWing) {
+                    leftSb.append(w)
+                    wordIdx++
+                } else {
+                    leftSb.append(w.take(maxWing - 1)).append('…')
+                    wordIdx++
+                    break
+                }
+            } else if (leftSb.length + 1 + w.length <= maxWing) {
+                leftSb.append(' ').append(w)
+                wordIdx++
+            } else {
+                break
+            }
+        }
+
+        val rightSb = StringBuilder()
+        while (wordIdx < words.size) {
+            val w = words[wordIdx].trimEnd(',', ';', ':').ifEmpty { words[wordIdx] }
+            if (rightSb.isEmpty()) {
+                if (w.length <= maxWing) {
+                    rightSb.append(w)
+                    wordIdx++
+                } else {
+                    rightSb.append(w.take(maxWing - 1)).append('…')
+                    break
+                }
+            } else if (rightSb.length + 1 + w.length <= maxWing) {
+                rightSb.append(' ').append(w)
+                wordIdx++
+            } else {
+                if (rightSb.length + 1 <= maxWing) {
+                    rightSb.append('…')
+                }
+                break
+            }
+        }
+        return leftSb.toString() to rightSb.toString()
+    }
+
     private fun splitTitleForWings(title: String): Pair<String, String> {
         val cleanTitle = cleanLine(title)
+        if (!cleanTitle.contains(' ')) {
+            if (cleanTitle.length <= MAX_PAGE_CHARS) {
+                return cleanTitle to ""
+            }
+            return splitMediumTitleSymmetrically(cleanTitle)
+        }
         if (cleanTitle.length <= MAX_PAGE_CHARS * 2) {
             return splitMediumTitleSymmetrically(cleanTitle)
         }
@@ -666,6 +776,9 @@ class HyperIslandNotifier(private val context: Context) {
         }
     }
 
+    private fun visibleAudioBadge(value: String): String =
+        value.takeIf { AppPreferences.showAudioQualityOnPill.value }.orEmpty()
+
     private fun resolveDisplayLines(
         prevLyric: String,
         currentLine: LyricLine?,
@@ -679,15 +792,19 @@ class HyperIslandNotifier(private val context: Context) {
         hasSyncedLyrics: Boolean,
         isPlaying: Boolean
     ): Triple<String, String, String> {
-        if (!hasSyncedLyrics) {
+        val showAudioQuality = AppPreferences.showAudioQualityOnPill.value
+        val showSyncedLyrics = hasSyncedLyrics && AppPreferences.showLyricsOnPill.value
+        if (!showSyncedLyrics) {
             val cleanTitle = cleanLine(title).ifBlank { "DynamicLyrics" }
-            val cleanArtist = cleanLine(artist).ifBlank { audioCodecBadge.ifBlank { "Musica attiva" } }
+            val cleanArtist = cleanLine(artist).ifBlank {
+                audioCodecBadge.takeIf { showAudioQuality }.orEmpty().ifBlank { "Musica attiva" }
+            }
             val progressTime = formatElapsedDuration(posMs, durationMs)
-            val badge = formatCombinedQualityLabel(audioCodecBadge, audioSpecBadge)
-            val qualityLine = if (isPlaying) {
-                "$badge  •  $progressTime"
+            val qualityLine = if (!showAudioQuality) {
+                if (isPlaying) progressTime else "In pausa  •  $progressTime"
             } else {
-                "In pausa  •  $badge  •  $progressTime"
+                val badge = formatCombinedQualityLabel(audioCodecBadge, audioSpecBadge)
+                if (isPlaying) "$badge  •  $progressTime" else "In pausa  •  $badge  •  $progressTime"
             }
             return Triple(cleanArtist, cleanTitle, qualityLine)
         }
@@ -779,7 +896,8 @@ class HyperIslandNotifier(private val context: Context) {
             rv.setImageViewBitmap(R.id.iv_disc_cover, getPausedDiscBitmap(vinyl.baseDisc, lastSpinStep))
         }
 
-        val sideLineColor = ColorUtils.setAlphaComponent(theme.activeLyricColor, (255 * 0.55f).roundToInt())
+        val primaryTextColor = derivePrimaryTextColor(theme.bgStartColor, theme.isAchromatic)
+        val sideLineColor = deriveSecondaryTextColor(theme)
 
         if (prev.isNotBlank()) {
             rv.setViewVisibility(R.id.tv_lyric_prev, View.VISIBLE)
@@ -797,7 +915,7 @@ class HyperIslandNotifier(private val context: Context) {
         rv.setViewVisibility(R.id.tv_lyric_curr, View.VISIBLE)
         rv.setTextViewTextSize(R.id.tv_lyric_curr, TypedValue.COMPLEX_UNIT_SP, 16f)
         rv.setTextViewText(R.id.tv_lyric_curr, styledCurrentLine)
-        rv.setTextColor(R.id.tv_lyric_curr, theme.activeLyricColor)
+        rv.setTextColor(R.id.tv_lyric_curr, primaryTextColor)
 
         if (next.isNotBlank()) {
             rv.setViewVisibility(R.id.tv_lyric_next, View.VISIBLE)
@@ -984,7 +1102,7 @@ class HyperIslandNotifier(private val context: Context) {
         cover: Bitmap?,
         hasSyncedLyrics: Boolean,
         isPlaying: Boolean
-    ): Notification {
+    ): Notification = synchronized(renderLock) {
         val accentColor = theme.activeLyricColor
         val accentHex = String.format("#%06X", 0xFFFFFF and accentColor)
         val expandedBody = formatStyledExpandedLyrics(prevText, currText, nextText, accentColor, hasSyncedLyrics)
@@ -1052,11 +1170,11 @@ class HyperIslandNotifier(private val context: Context) {
 
     private fun neutralExpandedTheme(): ExpandedTwoToneTheme {
         return ExpandedTwoToneTheme(
-            bgStartColor = 0xFF282038.toInt(),
-            bgEndColor = 0xFF14111C.toInt(),
+            bgStartColor = 0xFF10141C.toInt(),
+            bgEndColor = 0xFF0A0D14.toInt(),
             activeLyricColor = Color.WHITE,
-            dominantRingColor = 0xFF8B7AB8.toInt(),
-            accentColor = 0xFF564787.toInt()
+            dominantRingColor = Color.WHITE,
+            accentColor = Color.WHITE
         )
     }
 
@@ -1072,7 +1190,9 @@ class HyperIslandNotifier(private val context: Context) {
                     bgEndColor = extracted.bgColor2,
                     activeLyricColor = extracted.lyricColor,
                     dominantRingColor = extracted.ringAccentColor,
-                    accentColor = extracted.lyricColor
+                    accentColor = extracted.lyricColor,
+                    hasDistinctSecondColor = extracted.hasDistinctSecondColor,
+                    isAchromatic = extracted.isAchromatic
                 )
                 cachedThemeCoverRef = cover
                 cachedTwoToneTheme = resolved
@@ -1097,30 +1217,94 @@ class HyperIslandNotifier(private val context: Context) {
         )
     }
 
+    private fun derivePrimaryTextColor(primaryColor: Int, isAchromatic: Boolean): Int {
+        if (isAchromatic) return Color.WHITE
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(primaryColor, hsl)
+        hsl[1] = if (hsl[1] < 0.08f) 0f else 0.35f
+        hsl[2] = 0.94f
+        return ColorUtils.HSLToColor(hsl)
+    }
+
+    private fun deriveSecondaryTextColor(theme: ExpandedTwoToneTheme): Int {
+        if (theme.isAchromatic) {
+            return ColorUtils.setAlphaComponent(Color.WHITE, (255 * 0.75f).roundToInt())
+        }
+        val hsl = FloatArray(3)
+        if (theme.hasDistinctSecondColor) {
+            ColorUtils.colorToHSL(theme.bgEndColor, hsl)
+            hsl[1] = if (hsl[1] < 0.08f) 0f else 0.70f
+            hsl[2] = 0.80f
+        } else {
+            // Fallback monocolore fedele: stessa Hue del Colore 1
+            ColorUtils.colorToHSL(theme.bgStartColor, hsl)
+            hsl[1] = 0.45f
+            hsl[2] = 0.86f
+        }
+        return ColorUtils.setAlphaComponent(ColorUtils.HSLToColor(hsl), 0xE6)
+    }
+
     private fun getOrCreateExpandedBgBitmap(
         albumArtHash: Int,
         theme: ExpandedTwoToneTheme
     ): Bitmap {
-        val key = "${albumArtHash}_${theme.bgStartColor}_${theme.bgEndColor}"
+        val key = "${albumArtHash}_${theme.bgStartColor}_${theme.bgEndColor}_meshglass_v3"
         expandedBgCache.get(key)?.let { if (!it.isRecycled) return it }
 
         val w = EXPANDED_BG_WIDTH
         val h = EXPANDED_BG_HEIGHT
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val gradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f,
-                0f,
-                w.toFloat(),
-                h.toFloat(),
-                theme.bgStartColor,
-                theme.bgEndColor,
+        canvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+
+        // Ritaglio arrotondato coerente con le card di HyperOS 4 (~27dp): i 4 angoli esterni restano 100% trasparenti
+        val cornerRadius = 27f
+        val clipPath = Path().apply {
+            addRoundRect(
+                RectF(0f, 0f, w.toFloat(), h.toFloat()),
+                cornerRadius,
+                cornerRadius,
+                Path.Direction.CW
+            )
+        }
+        canvas.save()
+        canvas.clipPath(clipPath)
+
+        // Glow 1 (Colore 1): basso a destra (zona vinile), max alpha 0x66 (~40%) -> 0x00
+        val glow1Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.RadialGradient(
+                w * 0.82f,
+                h * 0.85f,
+                w * 0.65f,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(theme.bgStartColor, 0x66),
+                    ColorUtils.setAlphaComponent(theme.bgStartColor, 0x2E),
+                    ColorUtils.setAlphaComponent(theme.bgStartColor, 0x00)
+                ),
+                floatArrayOf(0f, 0.48f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawPaint(gradientPaint)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glow1Paint)
 
+        // Glow 2 (Colore 2): basso a sinistra (lato pulsanti), max alpha 0x4D (~30%) -> 0x00
+        val glow2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.RadialGradient(
+                w * 0.16f,
+                h * 0.82f,
+                w * 0.62f,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(theme.bgEndColor, 0x4D),
+                    ColorUtils.setAlphaComponent(theme.bgEndColor, 0x20),
+                    ColorUtils.setAlphaComponent(theme.bgEndColor, 0x00)
+                ),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), glow2Paint)
+
+        canvas.restore()
         expandedBgCache.put(key, bmp)
         return bmp
     }
@@ -1141,18 +1325,19 @@ class HyperIslandNotifier(private val context: Context) {
         audioSpecBadge: String,
         hasSyncedLyrics: Boolean,
         forcePhase3Flash: Boolean = false
-    ): Notification {
+    ): Notification = synchronized(renderLock) {
+        val safeCover = cover?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
         val wingState = computeDualWingState(
             title = title,
             artist = artist,
             isPlaying = isPlaying,
             posMs = posMs,
             durationMs = durationMs,
-            audioCodecBadge = audioCodecBadge,
-            audioSpecBadge = audioSpecBadge,
+            audioCodecBadge = visibleAudioBadge(audioCodecBadge),
+            audioSpecBadge = visibleAudioBadge(audioSpecBadge),
             forcePhase3Flash = forcePhase3Flash
         )
-        val theme = resolveExpandedTheme(cover, palette)
+        val theme = resolveExpandedTheme(safeCover, palette)
         val (prevText, currText, nextText) = resolveDisplayLines(
             prevLyric = prevLyric,
             currentLine = currentLine,
@@ -1161,13 +1346,13 @@ class HyperIslandNotifier(private val context: Context) {
             artist = artist,
             posMs = posMs,
             durationMs = durationMs,
-            audioCodecBadge = audioCodecBadge,
-            audioSpecBadge = audioSpecBadge,
-            hasSyncedLyrics = hasSyncedLyrics,
+            audioCodecBadge = visibleAudioBadge(audioCodecBadge),
+            audioSpecBadge = visibleAudioBadge(audioSpecBadge),
+            hasSyncedLyrics = hasSyncedLyrics && AppPreferences.showLyricsOnPill.value,
             isPlaying = isPlaying
         )
 
-        return buildNotificationInternal(
+        return@synchronized buildNotificationInternal(
             cleanTitleFallback = getCleanTitle(title),
             wingState = wingState,
             albumArtHash = albumArtHash,
@@ -1175,8 +1360,8 @@ class HyperIslandNotifier(private val context: Context) {
             prevText = prevText,
             currText = currText,
             nextText = nextText,
-            cover = cover,
-            hasSyncedLyrics = hasSyncedLyrics,
+            cover = safeCover,
+            hasSyncedLyrics = hasSyncedLyrics && AppPreferences.showLyricsOnPill.value,
             isPlaying = isPlaying
         )
     }
@@ -1197,18 +1382,19 @@ class HyperIslandNotifier(private val context: Context) {
         audioSpecBadge: String,
         hasSyncedLyrics: Boolean,
         forcePhase3Flash: Boolean = false
-    ) {
+    ) = synchronized(renderLock) {
+        val safeCover = cover?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
         val wingState = computeDualWingState(
             title = title,
             artist = artist,
             isPlaying = isPlaying,
             posMs = posMs,
             durationMs = durationMs,
-            audioCodecBadge = audioCodecBadge,
-            audioSpecBadge = audioSpecBadge,
+            audioCodecBadge = visibleAudioBadge(audioCodecBadge),
+            audioSpecBadge = visibleAudioBadge(audioSpecBadge),
             forcePhase3Flash = forcePhase3Flash
         )
-        val theme = resolveExpandedTheme(cover, palette)
+        val theme = resolveExpandedTheme(safeCover, palette)
         val (prevText, currText, nextText) = resolveDisplayLines(
             prevLyric = prevLyric,
             currentLine = currentLine,
@@ -1217,18 +1403,19 @@ class HyperIslandNotifier(private val context: Context) {
             artist = artist,
             posMs = posMs,
             durationMs = durationMs,
-            audioCodecBadge = audioCodecBadge,
-            audioSpecBadge = audioSpecBadge,
-            hasSyncedLyrics = hasSyncedLyrics,
+            audioCodecBadge = visibleAudioBadge(audioCodecBadge),
+            audioSpecBadge = visibleAudioBadge(audioSpecBadge),
+            hasSyncedLyrics = hasSyncedLyrics && AppPreferences.showLyricsOnPill.value,
             isPlaying = isPlaying
         )
         lastFullStateKey =
             "$title|$artist|$isPlaying|${theme.bgStartColor}|${theme.bgEndColor}|${theme.activeLyricColor}|" +
             "${theme.dominantRingColor}|$albumArtHash|$hasSyncedLyrics|$audioCodecBadge|" +
-            "$audioSpecBadge|$forcePhase3Flash|$prevText|$currText|$nextText"
+            "$audioSpecBadge|${AppPreferences.showLyricsOnPill.value}|${AppPreferences.showAudioQualityOnPill.value}|" +
+            "$forcePhase3Flash|$prevText|$currText|$nextText"
     }
 
-    fun resetCache() {
+    fun resetCache() = synchronized(renderLock) {
         lastFullStateKey = ""
     }
 
@@ -1252,54 +1439,80 @@ class HyperIslandNotifier(private val context: Context) {
         val isScreenOn = powerManager?.isInteractive ?: true
         if (!isScreenOn) return
 
-        val wingState = computeDualWingState(
-            title = title,
-            artist = artist,
-            isPlaying = isPlaying,
-            posMs = posMs,
-            durationMs = durationMs,
-            audioCodecBadge = audioCodecBadge,
-            audioSpecBadge = audioSpecBadge,
-            forcePhase3Flash = forcePhase3Flash
-        )
-        val theme = resolveExpandedTheme(cover, palette)
-        val (prevText, currText, nextText) = resolveDisplayLines(
-            prevLyric = prevLyric,
-            currentLine = currentLine,
-            nextLyric1 = nextLyric1,
-            title = title,
-            artist = artist,
-            posMs = posMs,
-            durationMs = durationMs,
-            audioCodecBadge = audioCodecBadge,
-            audioSpecBadge = audioSpecBadge,
-            hasSyncedLyrics = hasSyncedLyrics,
-            isPlaying = isPlaying
-        )
+        val safeCover = cover?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }
+        val wingState: DualWingState
+        val theme: ExpandedTwoToneTheme
+        val prevText: String
+        val currText: String
+        val nextText: String
+        synchronized(renderLock) {
+            wingState = computeDualWingState(
+                title = title,
+                artist = artist,
+                isPlaying = isPlaying,
+                posMs = posMs,
+                durationMs = durationMs,
+                audioCodecBadge = visibleAudioBadge(audioCodecBadge),
+                audioSpecBadge = visibleAudioBadge(audioSpecBadge),
+                forcePhase3Flash = forcePhase3Flash
+            )
+            theme = resolveExpandedTheme(safeCover, palette)
+            val linesTriple = resolveDisplayLines(
+                prevLyric = prevLyric,
+                currentLine = currentLine,
+                nextLyric1 = nextLyric1,
+                title = title,
+                artist = artist,
+                posMs = posMs,
+                durationMs = durationMs,
+                audioCodecBadge = visibleAudioBadge(audioCodecBadge),
+                audioSpecBadge = visibleAudioBadge(audioSpecBadge),
+                hasSyncedLyrics = hasSyncedLyrics && AppPreferences.showLyricsOnPill.value,
+                isPlaying = isPlaying
+            )
+            prevText = linesTriple.first
+            currText = linesTriple.second
+            nextText = linesTriple.third
 
-        val fullStateKey =
-            "$title|$artist|$isPlaying|${theme.bgStartColor}|${theme.bgEndColor}|${theme.activeLyricColor}|" +
-            "${theme.dominantRingColor}|$albumArtHash|$hasSyncedLyrics|$audioCodecBadge|" +
-            "$audioSpecBadge|$forcePhase3Flash|$prevText|$currText|$nextText"
+            val fullStateKey =
+                "$title|$artist|$isPlaying|${theme.bgStartColor}|${theme.bgEndColor}|${theme.activeLyricColor}|" +
+                "${theme.dominantRingColor}|$albumArtHash|$hasSyncedLyrics|$audioCodecBadge|" +
+                "$audioSpecBadge|${AppPreferences.showLyricsOnPill.value}|${AppPreferences.showAudioQualityOnPill.value}|" +
+                "$forcePhase3Flash|$prevText|$currText|$nextText"
 
-        if (fullStateKey == lastFullStateKey) return
-        lastFullStateKey = fullStateKey
+            if (fullStateKey == lastFullStateKey) return
+            lastFullStateKey = fullStateKey
+        }
 
         try {
+            val cleanTitle = getCleanTitle(title).ifBlank { "DynamicLyrics" }
+            val coordState = HyperIslandCoordinator.shared.state.value
+            val selectedNow = coordState.selectedModuleId
+            val hasLiveMatch = coordState.moduleContent.containsKey("football")
+            HyperIslandCoordinator.shared.updateBase(
+                IslandContent.Music(
+                    title = cleanTitle,
+                    subtitle = artist,
+                    isPlaying = isPlaying,
+                    details = listOfNotNull(currText.takeIf { it.isNotBlank() })
+                ),
+                markAvailable = true
+            )
             HyperIslandNotificationRouter.shared.submitBase(
                 moduleId = "lyrics",
                 notification = buildNotificationInternal(
-                    cleanTitleFallback = getCleanTitle(title),
+                    cleanTitleFallback = cleanTitle,
                     wingState = wingState,
                     albumArtHash = albumArtHash,
                     theme = theme,
                     prevText = prevText,
                     currText = currText,
                     nextText = nextText,
-                    cover = cover,
+                    cover = safeCover,
                     hasSyncedLyrics = hasSyncedLyrics,
                     isPlaying = isPlaying
-                )
+                ),
+                deferUntilSelected = !isPlaying && hasLiveMatch && selectedNow == "football"
             )
         } catch (t: Throwable) {
             Log.e("HyperIslandNotifier", "Notification update failed: ${t.message}", t)
@@ -1309,6 +1522,7 @@ class HyperIslandNotifier(private val context: Context) {
     fun cancel() {
         lastFullStateKey = ""
         HyperIslandNotificationRouter.shared.removeBase("lyrics")
+        HyperIslandCoordinator.shared.clearModuleContent("lyrics")
     }
 
     private fun getOrCreateProgressRingIcon(
@@ -1463,10 +1677,11 @@ class HyperIslandNotifier(private val context: Context) {
         val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val scale = targetSize.toFloat() / baseDisc.width.toFloat()
-        rotateMatrix.reset()
-        rotateMatrix.postScale(scale, scale)
-        rotateMatrix.postRotate(degrees, targetSize / 2f, targetSize / 2f)
-        canvas.drawBitmap(baseDisc, rotateMatrix, bitmapFilterPaint)
+        val localMatrix = Matrix().apply {
+            postScale(scale, scale)
+            postRotate(degrees, targetSize / 2f, targetSize / 2f)
+        }
+        canvas.drawBitmap(baseDisc, localMatrix, bitmapFilterPaint)
         return out
     }
 

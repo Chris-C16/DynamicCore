@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="112dp"
+            android:viewportWidth="360"
+            android:viewportHeight="112">
+
+            <group
+                android:name="embers_group_1"
+                android:translateY="12">
+                <path
+                    android:name="embers_path_1"
+                    android:fillAlpha="0.0"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 212,68 m -1.4,0 a 1.4,1.4 0 1,0 2.8,0 a 1.4,1.4 0 1,0 -2.8,0 M 248,78 m -1.2,0 a 1.2,1.2 0 1,0 2.4,0 a 1.2,1.2 0 1,0 -2.4,0 M 278,62 m -1.5,0 a 1.5,1.5 0 1,0 3.0,0 a 1.5,1.5 0 1,0 -3.0,0 M 305,74 m -1.2,0 a 1.2,1.2 0 1,0 2.4,0 a 1.2,1.2 0 1,0 -2.4,0 M 322,58 m -1.3,0 a 1.3,1.3 0 1,0 2.6,0 a 1.3,1.3 0 1,0 -2.6,0" />
+            </group>
+
+            <group
+                android:name="embers_group_2"
+                android:translateY="12">
+                <path
+                    android:name="embers_path_2"
+                    android:fillAlpha="0.0"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 226,76 m -1.2,0 a 1.2,1.2 0 1,0 2.4,0 a 1.2,1.2 0 1,0 -2.4,0 M 262,66 m -1.4,0 a 1.4,1.4 0 1,0 2.8,0 a 1.4,1.4 0 1,0 -2.8,0 M 292,80 m -1.1,0 a 1.1,1.1 0 1,0 2.2,0 a 1.1,1.1 0 1,0 -2.2,0 M 316,64 m -1.4,0 a 1.4,1.4 0 1,0 2.8,0 a 1.4,1.4 0 1,0 -2.8,0" />
+            </group>
+
+            <path
+                android:name="top_rim_laser"
+                android:fillColor="#00000000"
+                android:pathData="M 18,1.6 L 342,1.6"
+                android:strokeAlpha="0.55"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeWidth="1.5"
+                android:trimPathEnd="0.0"
+                android:trimPathStart="0.0" />
+
+        </vector>
+    </aapt:attr>
+
+    <target android:name="embers_group_1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1900"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateY"
+                android:repeatCount="infinite"
+                android:valueFrom="12"
+                android:valueTo="-26"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="embers_path_1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="950"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="0.0"
+                android:valueTo="0.42"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="embers_group_2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2300"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateY"
+                android:repeatCount="infinite"
+                android:startOffset="600"
+                android:valueFrom="12"
+                android:valueTo="-26"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="embers_path_2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1150"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:startOffset="600"
+                android:valueFrom="0.0"
+                android:valueTo="0.42"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="top_rim_laser">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathEnd"
+                    android:repeatCount="infinite"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathStart"
+                    android:repeatCount="infinite"
+                    android:startOffset="240"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+</animated-vector>

@@ -53,13 +53,14 @@ class LocationIslandNotifier(context: Context) {
         )
         val coordinator = HyperIslandCoordinator.shared
         val currentState = coordinator.state.value
+        val notification = buildSnapshotNotification(snapshot, places)
+        coordinator.updateBase(content, markAvailable = true)
         HyperIslandNotificationRouter.shared.submitBase(
             moduleId = "location",
-            notification = buildSnapshotNotification(snapshot, places),
+            notification = notification,
             deferUntilSelected = snapshot.members.isEmpty() &&
                 currentState.selectedModuleId != "location"
         )
-        coordinator.updateBase(content, markAvailable = true)
     }
 
     fun publishTransition(
@@ -169,6 +170,8 @@ class LocationIslandNotifier(context: Context) {
             .setSmallIcon(R.drawable.ic_location_island)
             .setContentTitle(title)
             .setContentText(summary)
+            .setColor(0xFF3B82F6.toInt())
+            .setColorized(false)
             .setShowWhen(false)
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
@@ -196,6 +199,13 @@ class LocationIslandNotifier(context: Context) {
         updatedAtMs: Long
     ): RemoteViews {
         val views = RemoteViews(appContext.packageName, R.layout.island_location_expanded)
+        views.setImageViewBitmap(
+            R.id.iv_location_bg,
+            com.dynamiccore.core.ui.glass.LiquidGlassIslandBitmapRenderer.getOrCreateMeshGlowBitmap(
+                0xFF3B82F6.toInt(),
+                0xFF5E5CE6.toInt()
+            )
+        )
         views.setTextViewText(R.id.tv_location_title, title)
         views.setTextViewText(R.id.tv_location_summary, summary)
         views.setTextViewText(

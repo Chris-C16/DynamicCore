@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="112dp"
+            android:viewportWidth="360"
+            android:viewportHeight="112">
+
+            <group
+                android:name="wave_group"
+                android:translateX="-180">
+                <path
+                    android:fillAlpha="0.07"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 60,-10 L 145,-10 L 95,122 L 10,122 Z" />
+            </group>
+
+            <path
+                android:name="sky_glow_1"
+                android:fillAlpha="0.0"
+                android:fillColor="#FFFFFF"
+                android:pathData="M 262,20 m -3.5,0 a 3.5,3.5 0 1,0 7.0,0 a 3.5,3.5 0 1,0 -7.0,0" />
+
+            <path
+                android:name="sky_glow_2"
+                android:fillAlpha="0.0"
+                android:fillColor="#FFFFFF"
+                android:pathData="M 310,30 m -2.8,0 a 2.8,2.8 0 1,0 5.6,0 a 2.8,2.8 0 1,0 -5.6,0" />
+
+            <path
+                android:name="top_rim_laser"
+                android:fillColor="#00000000"
+                android:pathData="M 18,1.6 L 342,1.6"
+                android:strokeAlpha="0.55"
+                android:strokeColor="#FFFFFF"
+                android:strokeLineCap="round"
+                android:strokeWidth="1.5"
+                android:trimPathEnd="0.0"
+                android:trimPathStart="0.0" />
+
+        </vector>
+    </aapt:attr>
+
+    <target android:name="wave_group">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2400"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:valueFrom="-180"
+                android:valueTo="480"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="sky_glow_1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1400"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="0.0"
+                android:valueTo="0.45"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="sky_glow_2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1400"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:startOffset="650"
+                android:valueFrom="0.0"
+                android:valueTo="0.45"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="top_rim_laser">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1500"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathEnd"
+                    android:repeatCount="infinite"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1500"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="trimPathStart"
+                    android:repeatCount="infinite"
+                    android:startOffset="240"
+                    android:valueFrom="0.0"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+</animated-vector>

@@ -1,6 +1,7 @@
 package com.dynamiccore.app
 
 import android.app.Activity
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -114,7 +115,9 @@ import com.dynamiccore.water.WaterReminderScheduler
 import com.dynamiccore.water.WaterSettings
 import com.livematch.island.AppPreferences as FootballPreferences
 import com.livematch.island.TargetFps as FootballTargetFps
+import com.livematch.island.engine.MatchSimulator
 import com.livematch.island.engine.MatchStateRepository
+import com.livematch.island.engine.SimulatorConfig
 import com.livematch.island.island.MatchIslandForegroundService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -127,6 +130,15 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private val SettingsActiveChipTint = Color(0x4038BDF8)
+private val SettingsInactiveChipTint = Color.White.copy(alpha = 0.08f)
+private val SettingsSwitchChecked = Color(0xFF34C759)
+private val SettingsSwitchUnchecked = Color(0xFF26334D)
+
+// GUIDA FUTURI MODULI (Impostazioni):
+// 1. Aggiungi una nuova voce a IOSSettingsRoute e mappala in initialRouteForSection() e nell'AnimatedContent.
+// 2. Inserisci la riga di accesso in IOSSettingsRootPage() e includi `item { IOSPillDurationSection(moduleId) }`
+//    nella sottopagina del modulo per ereditare automaticamente la scelta 1s..10s / Mai / Automatico.
 private enum class IOSSettingsRoute(val title: String) {
     ROOT("Impostazioni"),
     SYSTEM("Sistema & Permessi"),
@@ -134,14 +146,20 @@ private enum class IOSSettingsRoute(val title: String) {
     MUSIC("Musica & Testi"),
     FOOTBALL("Partita & Live Island"),
     LOCATION("Luoghi & Cerchia"),
-    WATER("Acqua & Promemoria")
+    WEATHER("Meteo & Nowcast"),
+    WATER("Acqua & Promemoria"),
+    TRACKER("Tracker / Contatore"),
+    ANTI_REELS("Anti-Reels & Shorts")
 }
 
 private fun initialRouteForSection(section: String): IOSSettingsRoute = when (section) {
     "Musica" -> IOSSettingsRoute.MUSIC
     "Partita" -> IOSSettingsRoute.FOOTBALL
     "Luoghi" -> IOSSettingsRoute.LOCATION
+    "Meteo" -> IOSSettingsRoute.WEATHER
     "Acqua" -> IOSSettingsRoute.WATER
+    "Tracker" -> IOSSettingsRoute.TRACKER
+    "Anti-Reels" -> IOSSettingsRoute.ANTI_REELS
     else -> IOSSettingsRoute.ROOT
 }
 
@@ -304,7 +322,10 @@ fun SettingsSheet(
                                             route = IOSSettingsRoute.ROOT
                                         }
                                     )
+                                    IOSSettingsRoute.WEATHER -> IOSWeatherSettingsPage()
                                     IOSSettingsRoute.WATER -> IOSWaterSettingsPage()
+                                    IOSSettingsRoute.TRACKER -> IOSTrackerSettingsPage()
+                                    IOSSettingsRoute.ANTI_REELS -> IOSAntiReelsSettingsPage()
                                 }
                             }
 
@@ -356,50 +377,6 @@ private fun IOSNavigationHeader(
                 .fillMaxWidth()
                 .height(42.dp)
         ) {
-            if (showBack) {
-                LiquidGlassSurface(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .height(34.dp),
-                    token = LiquidGlassTokens.ClearGlass,
-                    shape = CircleShape,
-                    pressedScale = 0.94f,
-                    onClick = onBack
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "‹",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFF60A5FA),
-                            modifier = Modifier.offset(y = (-1).dp)
-                        )
-                        Text(
-                            text = "Impostazioni",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = (-0.2).sp,
-                            color = Color(0xFF60A5FA)
-                        )
-                    }
-                }
-            }
-
-            Text(
-                text = title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = (-0.35).sp,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.Center)
-            )
-
             LiquidGlassSurface(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -416,6 +393,58 @@ private fun IOSNavigationHeader(
                     letterSpacing = (-0.2).sp,
                     color = Color.White,
                     modifier = Modifier.padding(horizontal = 14.dp)
+                )
+            }
+
+            if (showBack) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxWidth()
+                        .padding(end = 68.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onBack
+                            )
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "‹ Impostazioni",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF60A5FA),
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        text = title,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.3).sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                Text(
+                    text = title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.35).sp,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.Center)
                 )
             }
         }
@@ -440,6 +469,7 @@ private fun IOSSettingsRootPage(
     val currentWater = persistedWater ?: remember(context) { WaterPreferences(context).snapshot() }
     val enabledModules by DynamicCoreControlStore.enabledModules.collectAsState()
     val automations by DynamicCoreControlStore.automations.collectAsState()
+    val antiReelsState by AntiReelsPreferences.state.collectAsState()
 
     var resumeTick by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
@@ -574,11 +604,50 @@ private fun IOSSettingsRootPage(
                 )
                 IOSInsetDivider()
                 IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF06B6D4), Color(0xFFF59E0B))),
+                    icon = { Text("☀", fontSize = 15.sp, color = Color.White) },
+                    title = "Meteo & Nowcast",
+                    value = if ("weather" in enabledModules) "Attivo" else "Disattivato",
+                    valueColor = if ("weather" in enabledModules) Color(0xFF86EFAC) else Color.White.copy(alpha = 0.55f),
+                    onClick = { onNavigate(IOSSettingsRoute.WEATHER) }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
                     iconBg = Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF38BDF8))),
                     icon = { Text("💧", fontSize = 14.sp) },
                     title = "Acqua",
                     value = if (currentWater.remindersEnabled) "${currentWater.goalMl} ml" else "In pausa",
                     onClick = { onNavigate(IOSSettingsRoute.WATER) }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFA78BFA), Color(0xFF38BDF8))),
+                    icon = { Text("✦", fontSize = 14.sp, color = Color.White) },
+                    title = "Tracker / Contatore",
+                    value = if ("tracker" in enabledModules) "Attivo" else "Disattivato",
+                    valueColor = if ("tracker" in enabledModules) Color(0xFF86EFAC) else Color.White.copy(alpha = 0.55f),
+                    onClick = { onNavigate(IOSSettingsRoute.TRACKER) }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFFB7185), Color(0xFF9333EA))),
+                    icon = { Text("◉", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Anti-Reels & Shorts",
+                    value = when {
+                        "anti-reels" !in enabledModules -> "Disattivato"
+                        !antiReelsState.isBlockingEnabled -> "Spento"
+                        antiReelsState.isPaused -> "Pausa"
+                        antiReelsState.isServiceRunning -> "Attivo"
+                        else -> "Setup"
+                    },
+                    valueColor = when {
+                        "anti-reels" !in enabledModules -> Color.White.copy(alpha = 0.55f)
+                        !antiReelsState.isBlockingEnabled -> Color.White.copy(alpha = 0.55f)
+                        antiReelsState.isPaused -> Color(0xFFFCD34D)
+                        antiReelsState.isServiceRunning -> Color(0xFF86EFAC)
+                        else -> Color(0xFFFCA5A5)
+                    },
+                    onClick = { onNavigate(IOSSettingsRoute.ANTI_REELS) }
                 )
             }
         }
@@ -710,7 +779,10 @@ private fun IOSSettingsRootPage(
                     Triple("lyrics", "Musica", Brush.linearGradient(listOf(Color(0xFFFF375F), Color(0xFFEC4899))) to "♫"),
                     Triple("football", "Partita", Brush.linearGradient(listOf(Color(0xFF30D158), Color(0xFF059669))) to "⚽"),
                     Triple("location", "Luoghi", Brush.linearGradient(listOf(Color(0xFF5E5CE6), Color(0xFF3B82F6))) to "⌖"),
-                    Triple("water", "Acqua", Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF38BDF8))) to "💧")
+                    Triple("weather", "Meteo & Nowcast", Brush.linearGradient(listOf(Color(0xFF06B6D4), Color(0xFFF59E0B))) to "☀"),
+                    Triple("water", "Acqua", Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF38BDF8))) to "💧"),
+                    Triple("tracker", "Tracker / Contatore", Brush.linearGradient(listOf(Color(0xFFA78BFA), Color(0xFF38BDF8))) to "✦"),
+                    Triple("anti-reels", "Anti-Reels & Shorts", Brush.linearGradient(listOf(Color(0xFFFB7185), Color(0xFF9333EA))) to "◉")
                 )
                 modules.forEachIndexed { index, (moduleId, label, badge) ->
                     if (index > 0) IOSInsetDivider()
@@ -1058,6 +1130,22 @@ private fun IOSDiagnosticsPage() {
                         else -> Color.White.copy(alpha = 0.65f)
                     }
                 )
+                IOSInsetDivider(startPadding = 16.dp)
+                val antiReelsDiagState by AntiReelsPreferences.state.collectAsState()
+                IOSStatRow(
+                    label = "Anti-Reels (Accessibilità / FGS)",
+                    value = when {
+                        "anti-reels" !in enabledModules -> "Disattivato"
+                        antiReelsDiagState.isServiceRunning && AntiReelsForegroundService.isRunning -> "Attivo"
+                        antiReelsDiagState.isServiceRunning -> "Accessibilità attiva"
+                        else -> "Accessibilità off"
+                    },
+                    valueColor = when {
+                        "anti-reels" !in enabledModules -> Color(0xFFFCA5A5)
+                        antiReelsDiagState.isServiceRunning -> Color(0xFF86EFAC)
+                        else -> Color(0xFFFCD34D)
+                    }
+                )
             }
         }
 
@@ -1166,6 +1254,8 @@ private fun IOSSwitchRow(
         }
         LiquidGlassSwitch(
             checked = checked,
+            checkedTrackColor = SettingsSwitchChecked,
+            uncheckedTrackColor = SettingsSwitchUnchecked,
             onCheckedChange = onCheckedChange
         )
     }
@@ -1178,15 +1268,82 @@ private fun IOSSwitchRow(
 private fun IOSMusicSettingsPage() {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    remember(context) { LyricsPreferences.init(context) }
     val player by LyricsPreferences.preferredPlayer.collectAsState()
     val offsetMs by LyricsPreferences.defaultSyncOffsetMs.collectAsState()
-    val fps by LyricsPreferences.targetFps.collectAsState()
+    val showAudioQuality by LyricsPreferences.showAudioQualityOnPill.collectAsState()
+    val showLyrics by LyricsPreferences.showLyricsOnPill.collectAsState()
+    val enabledModules by DynamicCoreControlStore.enabledModules.collectAsState()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().clipToBounds(),
         contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        item {
+            IOSSectionColumn(
+                header = "CONTENUTI SULLA PILLOLA",
+                footer = "Le modifiche vengono sincronizzate con il player attivo."
+            ) {
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF2563EB))),
+                    icon = { Text("♫", fontSize = 14.sp, color = Color.White) },
+                    title = "Mostra qualità audio",
+                    subtitle = "Visualizza codec e bitrate quando disponibili",
+                    checked = showAudioQuality,
+                    onCheckedChange = {
+                        LyricsPreferences.setShowAudioQualityOnPill(context, it)
+                        BitChordListenerService.ensureConnected(context, forceRepublish = true)
+                    }
+                )
+                IOSInsetDivider()
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF8B5CF6), Color(0xFF6366F1))),
+                    icon = { Text("≡", fontSize = 15.sp, color = Color.White) },
+                    title = "Mostra testi sincronizzati",
+                    subtitle = "Nascondi o mostra le righe del testo sulla pillola",
+                    checked = showLyrics,
+                    onCheckedChange = {
+                        LyricsPreferences.setShowLyricsOnPill(context, it)
+                        BitChordListenerService.ensureConnected(context, forceRepublish = true)
+                    }
+                )
+            }
+        }
+
+        item {
+            IOSSectionColumn(
+                header = "MODULO MUSICA & TESTI",
+                footer = "Il player selezionato viene usato quando apri la pillola musicale."
+            ) {
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFFF375F), Color(0xFFEC4899))),
+                    icon = { Text("♫", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Abilita Musica & Testi",
+                    subtitle = if ("lyrics" in enabledModules) "Attivo in Hub e pillola" else "Disattivato",
+                    checked = "lyrics" in enabledModules,
+                    onCheckedChange = { enabled ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        ModuleLifecycleManager.setModuleEnabled(context, "lyrics", enabled)
+                    }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF2563EB))),
+                    icon = { Text("↻", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Risincronizza player e pillola",
+                    value = "Aggiorna",
+                    valueColor = Color(0xFF60A5FA),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        BitChordListenerService.ensureConnected(context, forceRepublish = true)
+                    }
+                )
+            }
+        }
+
+        item { IOSPillDurationSection(moduleId = "lyrics") }
+
         item {
             IOSSectionColumn(
                 header = "PLAYER PREDEFINITO",
@@ -1283,25 +1440,6 @@ private fun IOSMusicSettingsPage() {
                 }
             }
         }
-
-        item {
-            IOSSectionColumn(header = "FREQUENZA ANIMAZIONI TESTI") {
-                Box(modifier = Modifier.padding(14.dp)) {
-                    LiquidGlassSegmentedControl(
-                        options = LyricsTargetFps.entries.map { it.label },
-                        selectedIndex = LyricsTargetFps.entries.indexOf(fps).coerceAtLeast(0),
-                        onSelect = { idx ->
-                            val chosen = LyricsTargetFps.entries[idx]
-                            LyricsPreferences.setTargetFps(context, chosen)
-                            FootballPreferences.setTargetFps(
-                                context,
-                                FootballTargetFps.fromFps(chosen.fps)
-                            )
-                        }
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -1311,15 +1449,122 @@ private fun IOSMusicSettingsPage() {
 @Composable
 private fun IOSFootballSettingsPage() {
     val context = LocalContext.current
-    val fps by FootballPreferences.targetFps.collectAsState()
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val enabledModules by DynamicCoreControlStore.enabledModules.collectAsState()
     val goalSeconds by FootballPreferences.goalHighlightSeconds.collectAsState()
+    val silenceDuplicate by FootballPreferences.silenceDuplicate.collectAsState()
+    val refreshSeconds by FootballPreferences.scoreboardRefreshSeconds.collectAsState()
     val rawLogs by MatchStateRepository.rawLogs.collectAsState()
+    var selectedTestClubIndex by rememberSaveable { mutableIntStateOf(0) }
+    val testClubPresets = remember {
+        listOf(
+            "Barça" to SimulatorConfig(
+                homeTeam = "Barcellona",
+                awayTeam = "Real Madrid",
+                competitionName = "La Liga",
+                matchdayOrRound = "Giornata 26",
+                homeRank = 1,
+                awayRank = 2
+            ),
+            "Real" to SimulatorConfig(
+                homeTeam = "Real Madrid",
+                awayTeam = "Barcellona",
+                competitionName = "La Liga",
+                matchdayOrRound = "Giornata 26",
+                homeRank = 1,
+                awayRank = 2
+            ),
+            "Roma" to SimulatorConfig(
+                homeTeam = "Roma",
+                awayTeam = "Lazio",
+                competitionName = "Serie A",
+                matchdayOrRound = "Giornata 28",
+                homeRank = 4,
+                awayRank = 6
+            ),
+            "Lazio" to SimulatorConfig(
+                homeTeam = "Lazio",
+                awayTeam = "Barcellona",
+                competitionName = "Champions League",
+                matchdayOrRound = "Ottavi",
+                homeRank = null,
+                awayRank = null
+            )
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().clipToBounds(),
         contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        item {
+            IOSSectionColumn(header = "MODULO PARTITA & LIVE ISLAND") {
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF30D158), Color(0xFF059669))),
+                    icon = { Text("⚽", fontSize = 14.sp, color = Color.White) },
+                    title = "Abilita Partita & Live Island",
+                    subtitle = if ("football" in enabledModules) "Attivo in Hub e pillola" else "Disattivato",
+                    checked = "football" in enabledModules,
+                    onCheckedChange = { enabled ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        ModuleLifecycleManager.setModuleEnabled(context, "football", enabled)
+                    }
+                )
+                IOSInsetDivider()
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFF97316), Color(0xFFDC2626))),
+                    icon = { Text("!", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Silenzia notifiche duplicate",
+                    subtitle = "Evita avvisi ripetuti per lo stesso evento",
+                    checked = silenceDuplicate,
+                    onCheckedChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        FootballPreferences.setSilenceDuplicate(context, it)
+                    }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF2563EB))),
+                    icon = { Text("↻", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Aggiorna dati partita",
+                    value = "Aggiorna",
+                    valueColor = Color(0xFF60A5FA),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        MatchIslandForegroundService.refreshScoreboardNow(context)
+                    }
+                )
+                IOSInsetDivider()
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Reattività aggiornamento", fontSize = 15.sp, color = Color.White)
+                        Text("$refreshSeconds s", fontSize = 14.sp, color = Color(0xFF86EFAC))
+                    }
+                    LiquidGlassSegmentedControl(
+                        options = FootballPreferences.SCOREBOARD_REFRESH_OPTIONS_SECONDS.map { "${it}s" },
+                        selectedIndex = FootballPreferences.SCOREBOARD_REFRESH_OPTIONS_SECONDS
+                            .indexOf(refreshSeconds).coerceAtLeast(0),
+                        onSelect = { index ->
+                            val seconds = FootballPreferences.SCOREBOARD_REFRESH_OPTIONS_SECONDS[index]
+                            FootballPreferences.setScoreboardRefreshSeconds(context, seconds)
+                            MatchIslandForegroundService.refreshScoreboardNow(context)
+                        }
+                    )
+                }
+            }
+        }
+
+        item { IOSPillDurationSection(moduleId = "football") }
+
         item {
             IOSSectionColumn(
                 header = "AVVISI GOAL HYPERISLAND",
@@ -1362,26 +1607,59 @@ private fun IOSFootballSettingsPage() {
         }
 
         item {
-            IOSSectionColumn(header = "FREQUENZA INTERFACCIA") {
-                Box(modifier = Modifier.padding(14.dp)) {
+            IOSSectionColumn(
+                header = "TEST ANIMAZIONE GOL (BROADCAST PRO)",
+                footer = "Simula subito un gol reale su HyperIsland (~4.8s) con il club selezionato e rientra automaticamente alla card partita."
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Club con artwork goal_art_*",
+                        fontSize = 13.5.sp,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
                     LiquidGlassSegmentedControl(
-                        options = FootballTargetFps.entries.map { it.label },
-                        selectedIndex = FootballTargetFps.entries.indexOf(fps).coerceAtLeast(0),
-                        onSelect = { idx ->
-                            val chosen = FootballTargetFps.entries[idx]
-                            FootballPreferences.setTargetFps(context, chosen)
-                            LyricsPreferences.setTargetFps(
-                                context,
-                                LyricsTargetFps.fromFps(chosen.fps)
-                            )
+                        options = testClubPresets.map { it.first },
+                        selectedIndex = selectedTestClubIndex.coerceIn(0, testClubPresets.lastIndex),
+                        onSelect = { index ->
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedTestClubIndex = index
                         }
                     )
                 }
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFF59E0B), Color(0xFFEF4444))),
+                    icon = { Text("⚽", fontSize = 14.sp, color = Color.White) },
+                    title = "Test Animazione Gol (HyperIsland)",
+                    value = "Avvia",
+                    valueColor = Color(0xFFFDE047),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val preset = testClubPresets[selectedTestClubIndex.coerceIn(0, testClubPresets.lastIndex)]
+                        MatchSimulator.simulateGoalTestAnimation(context, scope, preset.second)
+                    }
+                )
             }
         }
 
         item {
             IOSSectionColumn(header = "LOG NOTIFICHE DIRETTA / FLASHSCORE") {
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFEF4444), Color(0xFF991B1B))),
+                    icon = { Text("⌫", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Pulisci log",
+                    value = "${rawLogs.size} eventi",
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        MatchStateRepository.clearRawNotificationLogs()
+                    }
+                )
+                IOSInsetDivider()
                 if (rawLogs.isEmpty()) {
                     Box(
                         modifier = Modifier
@@ -1443,9 +1721,804 @@ private fun IOSFootballSettingsPage() {
 // Sottopagina 4: Acqua & Promemoria
 // ------------------------------------------------------------
 @Composable
+private fun IOSWeatherSettingsPage() {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val enabledModules by DynamicCoreControlStore.enabledModules.collectAsState()
+    val weatherEnabled = "weather" in enabledModules
+    val weatherState by com.dynamiccore.weather.data.weather.WeatherRepository.state.collectAsState()
+    val isLoading by com.dynamiccore.weather.data.weather.WeatherRepository.isLoading.collectAsState()
+    val weatherError by com.dynamiccore.weather.data.weather.WeatherRepository.error.collectAsState()
+    val prefs = remember(context) {
+        context.applicationContext.getSharedPreferences(
+            com.dynamiccore.weather.data.weather.WeatherLocationProvider.PREFS_NAME,
+            android.content.Context.MODE_PRIVATE
+        )
+    }
+    var rainAlertEnabled by remember {
+        mutableStateOf(
+            prefs.getBoolean(
+                com.dynamiccore.weather.data.weather.WeatherLocationProvider.KEY_RAIN_ALERT_ENABLED,
+                true
+            )
+        )
+    }
+    var useGpsLocation by remember {
+        mutableStateOf(
+            prefs.getBoolean(com.dynamiccore.weather.data.weather.WeatherLocationProvider.KEY_USE_GPS, true)
+        )
+    }
+    var hasLocationPermission by remember {
+        mutableStateOf(com.dynamiccore.weather.data.weather.WeatherLocationProvider.hasLocationPermission(context))
+    }
+    var weatherModel by remember {
+        mutableStateOf(
+            prefs.getString(
+                com.dynamiccore.weather.data.weather.WeatherLocationProvider.KEY_MODEL,
+                com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODEL_BEST_MATCH
+            ) ?: com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODEL_BEST_MATCH
+        )
+    }
+    var detailMode by remember {
+        mutableStateOf(
+            prefs.getString(
+                com.dynamiccore.weather.data.weather.WeatherLocationProvider.KEY_DETAIL_MODE,
+                com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODE_AUTO_NEIGHBORHOOD
+            ) ?: com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODE_AUTO_NEIGHBORHOOD
+        )
+    }
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        hasLocationPermission = permissions.values.any { it }
+        if (weatherEnabled) {
+            scope.launch {
+                com.dynamiccore.weather.data.weather.WeatherRepository.refresh(context, force = true)
+            }
+        }
+    }
+
+    LaunchedEffect(useGpsLocation, hasLocationPermission) {
+        if (useGpsLocation && !hasLocationPermission) {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                    android.Manifest.permission.ACCESS_FINE_LOCATION
+                )
+            )
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        item {
+            IOSSectionColumn(
+                header = "MODULO METEO & NOWCAST",
+                footer = "Il modulo abilitato resta disponibile nell'Hub e nella HyperIsland."
+            ) {
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF06B6D4), Color(0xFFF59E0B))),
+                    icon = { Text("☀", fontSize = 14.sp, color = Color.White) },
+                    title = "Abilita Meteo & Nowcast",
+                    subtitle = if (weatherEnabled) "Attivo in Hub e pillola" else "Disattivato",
+                    checked = weatherEnabled,
+                    onCheckedChange = { checked ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        ModuleLifecycleManager.setModuleEnabled(context, "weather", checked)
+                    }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF2563EB))),
+                    icon = { Text("↻", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Aggiornamento manuale",
+                    value = if (isLoading) "In corso…" else "Aggiorna ora",
+                    valueColor = Color(0xFF60A5FA),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        scope.launch { com.dynamiccore.weather.data.weather.WeatherRepository.refresh(context, force = true) }
+                    }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFF6366F1))),
+                    icon = { Text("◉", fontSize = 14.sp, color = Color.White) },
+                    title = "Mostra su pillola",
+                    value = "Sincronizza",
+                    valueColor = Color(0xFF60A5FA),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val cached = com.dynamiccore.weather.data.weather.WeatherRepository.state.value
+                        if (cached == null) {
+                            scope.launch {
+                                val refreshed = com.dynamiccore.weather.data.weather.WeatherRepository.refresh(context)
+                                if (refreshed != null) {
+                                    com.dynamiccore.weather.ui.weather.WeatherIslandNotifier(context).publishWeather(refreshed)
+                                    com.dynamiccore.core.HyperIslandNotificationRouter.shared.switchToModule("weather")
+                                }
+                            }
+                        } else {
+                            com.dynamiccore.weather.ui.weather.WeatherIslandNotifier(context).publishWeather(cached)
+                            com.dynamiccore.core.HyperIslandNotificationRouter.shared.switchToModule("weather")
+                        }
+                    }
+                )
+                weatherError?.takeIf(String::isNotBlank)?.let { error ->
+                    Text(
+                        text = error,
+                        fontSize = 12.5.sp,
+                        color = Color(0xFFFCA5A5),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        item { IOSPillDurationSection(moduleId = "weather") }
+
+        item {
+            IOSSectionColumn(
+                header = "LOCALITÀ & NOWCAST",
+                footer = "Usa la posizione GPS o di rete quando concessa, con cache locale e fallback su Roma solo se non c'è alcun rilevamento disponibile."
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Modello Open-Meteo",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = if (weatherModel == com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODEL_ITALIA_METEO) {
+                            "ItaliaMeteo ICON-2i · fallback automatico"
+                        } else {
+                            "Automatico (Best Match)"
+                        },
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.58f)
+                    )
+                    LiquidGlassSegmentedControl(
+                        options = listOf("Automatico", "ItaliaMeteo"),
+                        selectedIndex = if (
+                            weatherModel == com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODEL_ITALIA_METEO
+                        ) 1 else 0,
+                        onSelect = { index ->
+                            val nextModel = if (index == 1) {
+                                com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODEL_ITALIA_METEO
+                            } else {
+                                com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODEL_BEST_MATCH
+                            }
+                            weatherModel = nextModel
+                            prefs.edit().putString(
+                                com.dynamiccore.weather.data.weather.WeatherLocationProvider.KEY_MODEL,
+                                nextModel
+                            ).apply()
+                            if (weatherEnabled) {
+                                com.dynamiccore.weather.data.weather.WeatherRepository.refreshAsync(context)
+                            }
+                        }
+                    )
+                }
+                IOSInsetDivider()
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF3B82F6), Color(0xFF38BDF8))),
+                    icon = { Text("⌖", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Posizione automatica (GPS)",
+                    subtitle = weatherState?.locationLabel
+                        ?: com.dynamiccore.weather.data.weather.WeatherLocationProvider.getCachedLabel(context)
+                        ?: if (hasLocationPermission) "Rilevamento in corso…" else "Consenti posizione · fallback Roma",
+                    checked = useGpsLocation,
+                    onCheckedChange = { checked ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        useGpsLocation = checked
+                        prefs.edit().putBoolean(
+                            com.dynamiccore.weather.data.weather.WeatherLocationProvider.KEY_USE_GPS,
+                            checked
+                        ).apply()
+                        if (weatherEnabled && (!checked || hasLocationPermission)) {
+                            com.dynamiccore.weather.data.weather.WeatherRepository.refreshAsync(context, force = true)
+                        }
+                    }
+                )
+                IOSInsetDivider()
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF06B6D4), Color(0xFF38BDF8))),
+                    icon = { Text("🏘", fontSize = 14.sp) },
+                    title = "Quartiere & Località",
+                    subtitle = if (detailMode == com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODE_AUTO_NEIGHBORHOOD) {
+                        "Automatico (es. Tufello, Fonte Nuova)"
+                    } else {
+                        "Solo Città / Comune (es. Roma)"
+                    },
+                    checked = detailMode == com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODE_AUTO_NEIGHBORHOOD,
+                    onCheckedChange = { preferNeighborhood ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val nextMode = if (preferNeighborhood) {
+                            com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODE_AUTO_NEIGHBORHOOD
+                        } else {
+                            com.dynamiccore.weather.data.weather.WeatherLocationProvider.MODE_CITY_ONLY
+                        }
+                        detailMode = nextMode
+                        prefs.edit().putString(
+                            com.dynamiccore.weather.data.weather.WeatherLocationProvider.KEY_DETAIL_MODE,
+                            nextMode
+                        ).apply()
+                        if (weatherEnabled) {
+                            com.dynamiccore.weather.data.weather.WeatherRepository.refreshAsync(context, force = true)
+                        }
+                    }
+                )
+                IOSInsetDivider()
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF1D4ED8))),
+                    icon = { Text("🌧", fontSize = 14.sp) },
+                    title = "Avviso pioggia imminente",
+                    subtitle = "Mostra Nowcast prioritario se piove entro 30–60 min",
+                    checked = rainAlertEnabled,
+                    onCheckedChange = { checked ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        rainAlertEnabled = checked
+                        prefs.edit().putBoolean(
+                            com.dynamiccore.weather.data.weather.WeatherLocationProvider.KEY_RAIN_ALERT_ENABLED,
+                            checked
+                        ).apply()
+                        weatherState?.let {
+                            com.dynamiccore.weather.ui.weather.WeatherIslandNotifier(context).publishWeather(it)
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IOSTrackerSettingsPage() {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val enabledModules by DynamicCoreControlStore.enabledModules.collectAsState()
+    val trackerEnabled = "tracker" in enabledModules
+    val trackerState by com.dynamiccore.tracker.data.tracker.TrackerPreferences.state.collectAsState()
+    var editingTrackerId by remember { mutableStateOf<String?>(null) }
+    var trackerLabelDraft by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        com.dynamiccore.tracker.data.tracker.TrackerPreferences.init(context)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        item {
+            IOSSectionColumn(
+                header = "MODULO TRACKER",
+                footer = "Il conteggio non si azzera mai automaticamente: puoi resettarlo solo manualmente."
+            ) {
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFA78BFA), Color(0xFF38BDF8))),
+                    icon = { Text("✦", fontSize = 14.sp, color = Color.White) },
+                    title = "Abilita Tracker / Contatore",
+                    subtitle = if (trackerEnabled) "Attivo in Hub e pillola" else "Disattivato",
+                    checked = trackerEnabled,
+                    onCheckedChange = { checked ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        ModuleLifecycleManager.setModuleEnabled(context, "tracker", checked)
+                    }
+                )
+            }
+        }
+
+        item { IOSPillDurationSection(moduleId = "tracker") }
+
+        item {
+            IOSSectionColumn(
+                header = "CONTATORI SULLA PILLOLA (MAX 2)",
+                footer = "Scegli i contatori da mostrare, rinominali o azzera i valori singolarmente."
+            ) {
+                trackerState.items.forEachIndexed { idx, item ->
+                    if (idx > 0) IOSInsetDivider()
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            IOSIconBadge(Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF38BDF8)))) {
+                                Text(
+                                    com.dynamiccore.tracker.data.tracker.TrackerCatalog.glyphFor(item.iconKey),
+                                    fontSize = 14.sp,
+                                    color = Color.White
+                                )
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(item.label, fontSize = 15.5.sp, color = Color.White)
+                                Text(
+                                    "Valore: ${item.expandedValueText} · Passo +${item.step}",
+                                    fontSize = 12.sp,
+                                    color = Color.White.copy(alpha = 0.56f)
+                                )
+                            }
+                            LiquidGlassSwitch(
+                                checked = item.pinnedToPill,
+                                checkedTrackColor = SettingsSwitchChecked,
+                                uncheckedTrackColor = SettingsSwitchUnchecked,
+                                onCheckedChange = { checked ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val updated = com.dynamiccore.tracker.data.tracker.TrackerPreferences
+                                        .setPinnedToPill(context, item.id, checked)
+                                    com.dynamiccore.tracker.ui.tracker.TrackerIslandNotifier(context).publishTracker(updated)
+                                }
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LiquidGlassSurface(
+                                token = LiquidGlassTokens.ClearGlass,
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = {
+                                    trackerLabelDraft = item.label
+                                    editingTrackerId = if (editingTrackerId == item.id) null else item.id
+                                }
+                            ) {
+                                Text(
+                                    "Rinomina",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF7DD3FC),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                            LiquidGlassSurface(
+                                token = LiquidGlassTokens.ClearGlass,
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val updated = com.dynamiccore.tracker.data.tracker.TrackerPreferences.reset(context, item.id)
+                                    com.dynamiccore.tracker.ui.tracker.TrackerIslandNotifier(context).publishTracker(updated)
+                                }
+                            ) {
+                                Text(
+                                    "Azzera",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFFCA5A5),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                        if (editingTrackerId == item.id) {
+                            IOSWaterTextField(
+                                value = trackerLabelDraft,
+                                onValueChange = { trackerLabelDraft = it.take(24) },
+                                placeholder = "Nome contatore"
+                            )
+                            LiquidGlassSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                token = LiquidGlassTokens.ClearGlass,
+                                shape = CircleShape,
+                                onClick = {
+                                    val updated = com.dynamiccore.tracker.data.tracker.TrackerPreferences.updateConfig(
+                                        context,
+                                        itemId = item.id,
+                                        label = trackerLabelDraft
+                                    )
+                                    com.dynamiccore.tracker.ui.tracker.TrackerIslandNotifier(context).publishTracker(updated)
+                                    editingTrackerId = null
+                                }
+                            ) {
+                                Text(
+                                    "Salva nome",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                IOSInsetDivider(startPadding = 16.dp)
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFEF4444), Color(0xFF991B1B))),
+                    icon = { Text("↺", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Azzera tutti i contatori",
+                    value = "Reset",
+                    valueColor = Color(0xFFFCA5A5),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val preferences = com.dynamiccore.tracker.data.tracker.TrackerPreferences
+                        trackerState.items.forEach { preferences.reset(context, it.id) }
+                        com.dynamiccore.tracker.ui.tracker.TrackerIslandNotifier(context)
+                            .publishTracker(preferences.init(context))
+                    }
+                )
+            }
+        }
+
+        item {
+            IOSSectionColumn(
+                header = "AGGIUNGI DA PRESET",
+                footer = "Crea rapidamente nuovi contatori salvati nell'app."
+            ) {
+                com.dynamiccore.tracker.data.tracker.TrackerCatalog.presets.forEachIndexed { idx, preset ->
+                    if (idx > 0) IOSInsetDivider()
+                    IOSNavRow(
+                        iconBg = Brush.linearGradient(listOf(Color(0xFF8B5CF6), Color(0xFF38BDF8))),
+                        icon = {
+                            Text(
+                                com.dynamiccore.tracker.data.tracker.TrackerCatalog.glyphFor(preset.iconKey),
+                                fontSize = 14.sp,
+                                color = Color.White
+                            )
+                        },
+                        title = "Nuovo: ${preset.name}",
+                        value = preset.target?.let { "Target $it" } ?: "Libero",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val updated = com.dynamiccore.tracker.data.tracker.TrackerPreferences.addItem(
+                                context = context,
+                                label = preset.label,
+                                step = preset.step,
+                                target = preset.target,
+                                accentColorHex = preset.accentColorHex,
+                                iconKey = preset.iconKey,
+                                pinToPill = true
+                            )
+                            com.dynamiccore.tracker.ui.tracker.TrackerIslandNotifier(context).publishTracker(updated)
+                        }
+                    )
+                }
+            }
+        }
+
+        item {
+            IOSSectionColumn(
+                header = "PASSO PREDEFINITO (${trackerState.label.uppercase()})",
+                footer = "Imposta l'incremento applicato ad ogni tocco sui pulsanti della pillola."
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    com.dynamiccore.tracker.data.tracker.TrackerCatalog.stepOptions.forEach { stepOption ->
+                        val selected = trackerState.step == stepOption
+                        LiquidGlassSurface(
+                            modifier = Modifier.weight(1f),
+                            token = LiquidGlassTokens.ClearGlass,
+                            tintColor = if (selected) SettingsActiveChipTint else SettingsInactiveChipTint,
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val updated = com.dynamiccore.tracker.data.tracker.TrackerPreferences
+                                    .updateConfig(context, step = stepOption)
+                                com.dynamiccore.tracker.ui.tracker.TrackerIslandNotifier(context).publishTracker(updated)
+                            }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "+$stepOption",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IOSAntiReelsSettingsPage() {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val enabledModules by DynamicCoreControlStore.enabledModules.collectAsState()
+    val moduleEnabled = "anti-reels" in enabledModules
+    val state by AntiReelsPreferences.state.collectAsState()
+    var statsResetFeedback by remember { mutableStateOf(false) }
+
+    remember(context) { AntiReelsPreferences.init(context) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                AntiReelsPreferences.refreshServiceStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(statsResetFeedback) {
+        if (statsResetFeedback) {
+            delay(2_200L)
+            statsResetFeedback = false
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        item {
+            IOSSectionColumn(
+                header = "MODULO ANTI-REELS",
+                footer = "Quando disattivato, il modulo viene nascosto da Hub, barra inferiore e ciclo ⇄."
+            ) {
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFFB7185), Color(0xFF9333EA))),
+                    icon = { Text("◉", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Abilita Anti-Reels & Shorts",
+                    subtitle = if (moduleEnabled) "Attivo in Hub e pillola" else "Disattivato",
+                    checked = moduleEnabled,
+                    onCheckedChange = { checked ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        ModuleLifecycleManager.setModuleEnabled(context, AntiReelsIslandNotifier.MODULE_ID, checked)
+                    }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFEC4899), Color(0xFF8B5CF6))),
+                    icon = { Text("✦", fontSize = 14.sp, color = Color.White) },
+                    title = "Mostra su pillola",
+                    value = "Sincronizza",
+                    valueColor = Color(0xFF38BDF8),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        AntiReelsPreferences.refreshServiceStatus(context)
+                        AntiReelsIslandNotifier(context).publishState(
+                            state = AntiReelsPreferences.state.value,
+                            forceSelect = true
+                        )
+                        AntiReelsForegroundService.syncNow(context, forceSelect = true)
+                    }
+                )
+            }
+        }
+
+        item { IOSPillDurationSection(moduleId = AntiReelsIslandNotifier.MODULE_ID) }
+
+        item {
+            IOSSectionColumn(header = "STATO & PROTEZIONE") {
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFFBE123C))),
+                    icon = { Text("⊘", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Blocco generale",
+                    subtitle = when {
+                        !state.isBlockingEnabled -> "Blocco disattivato"
+                        state.isPaused -> "In pausa · riprende tra ${state.remainingPauseMinutes()} min"
+                        state.isServiceRunning -> "Protezione attiva"
+                        else -> "Attiva il servizio Accessibilità"
+                    },
+                    checked = state.isBlockingEnabled,
+                    onCheckedChange = { checked ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        AntiReelsPreferences.setBlockingEnabled(context, checked)
+                    }
+                )
+                IOSInsetDivider(startPadding = 16.dp)
+                IOSStatRow(
+                    label = "Blocchi di oggi",
+                    value = "${state.blockedCount}",
+                    valueColor = Color(0xFFFB7185)
+                )
+                IOSInsetDivider(startPadding = 16.dp)
+                IOSStatRow(
+                    label = "Ultimo blocco",
+                    value = state.lastBlockedApp.takeIf(String::isNotBlank)
+                        ?.let(AntiReelsPreferences::appLabel)
+                        ?: "Nessuno oggi"
+                )
+            }
+        }
+
+        item {
+            IOSSectionColumn(header = "APP MONITORATE") {
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFEC4899), Color(0xFFF59E0B))),
+                    icon = { Text("IG", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Instagram",
+                    subtitle = "Reels · pulsante e feed",
+                    checked = state.instagramEnabled,
+                    onCheckedChange = { AntiReelsPreferences.setInstagramEnabled(context, it) }
+                )
+                IOSInsetDivider()
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFEF4444), Color(0xFFB91C1C))),
+                    icon = { Text("YT", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "YouTube",
+                    subtitle = "Shorts · tab e player",
+                    checked = state.youtubeEnabled,
+                    onCheckedChange = { AntiReelsPreferences.setYouTubeEnabled(context, it) }
+                )
+                IOSInsetDivider()
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF3B82F6), Color(0xFF1D4ED8))),
+                    icon = { Text("FB", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Facebook",
+                    subtitle = "Reels e scheda Video",
+                    checked = state.facebookEnabled,
+                    onCheckedChange = { AntiReelsPreferences.setFacebookEnabled(context, it) }
+                )
+                IOSInsetDivider()
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF14B8A6), Color(0xFF0F172A))),
+                    icon = { Text("TT", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "TikTok",
+                    subtitle = "Per Te · feed e sezione video",
+                    checked = state.tikTokEnabled,
+                    onCheckedChange = { AntiReelsPreferences.setTikTokEnabled(context, it) }
+                )
+            }
+        }
+
+        item {
+            IOSSectionColumn(
+                header = "PAUSA TEMPORANEA",
+                footer = if (state.isPaused) {
+                    "Blocco sospeso: riprenderà automaticamente tra ${state.remainingPauseMinutes()} min."
+                } else {
+                    "Sospende temporaneamente il blocco con riattivazione automatica."
+                }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        Triple("5 min", !state.isPaused) { AntiReelsPreferences.pauseFor(context, 5 * 60_000L) },
+                        Triple("15 min", !state.isPaused) { AntiReelsPreferences.pauseFor(context, 15 * 60_000L) },
+                        Triple("Riprendi", state.isPaused) { AntiReelsPreferences.resume(context) }
+                    ).forEach { (label, active, action) ->
+                        LiquidGlassSurface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .graphicsLayer { alpha = if (active) 1f else 0.72f },
+                            token = LiquidGlassTokens.ClearGlass,
+                            tintColor = if (active) SettingsActiveChipTint else SettingsInactiveChipTint,
+                            shape = RoundedCornerShape(12.dp),
+                            enabled = active,
+                            backdropEffectsEnabled = false,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                action()
+                            }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            IOSSectionColumn(
+                header = "VISTA PULITA / LITE",
+                footer = "Apre una versione web essenziale con i collegamenti a Reels e Shorts nascosti."
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "Instagram Lite" to AntiReelsLiteActivity.SITE_INSTAGRAM,
+                        "YouTube Lite" to AntiReelsLiteActivity.SITE_YOUTUBE
+                    ).forEach { (label, site) ->
+                        LiquidGlassSurface(
+                            modifier = Modifier.weight(1f),
+                            token = LiquidGlassTokens.ClearGlass,
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                context.startActivity(
+                                    Intent(context, AntiReelsLiteActivity::class.java)
+                                        .putExtra(AntiReelsLiteActivity.EXTRA_SITE, site)
+                                )
+                            }
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF7DD3FC),
+                                modifier = Modifier.padding(vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            IOSSectionColumn(header = "COMPORTAMENTO & ACCESSIBILITÀ") {
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF4F46E5))),
+                    icon = { Text("⇥", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Blocco tab e pulsanti",
+                    subtitle = "Intercetta l'accesso alle sezioni brevi",
+                    checked = state.blockNavigationControls,
+                    onCheckedChange = { AntiReelsPreferences.setBlockNavigationControls(context, it) }
+                )
+                IOSInsetDivider()
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF2563EB))),
+                    icon = { Text("💬", fontSize = 13.sp) },
+                    title = "Avviso dopo il blocco",
+                    subtitle = "Mostra una conferma quando torni indietro",
+                    checked = state.showBlockNotice,
+                    onCheckedChange = { AntiReelsPreferences.setShowBlockNotice(context, it) }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(
+                        if (state.isServiceRunning) listOf(Color(0xFF34C759), Color(0xFF16A34A))
+                        else listOf(Color(0xFFF59E0B), Color(0xFFD97706))
+                    ),
+                    icon = {
+                        if (state.isServiceRunning) IOSCheckGlyph()
+                        else Text("!", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    },
+                    title = "Servizio Accessibilità",
+                    value = if (state.isServiceRunning) "Attivo" else "Attiva",
+                    valueColor = if (state.isServiceRunning) Color(0xFF86EFAC) else Color(0xFFFCD34D),
+                    onClick = { openAccessibilitySettings(context) }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFEF4444), Color(0xFF991B1B))),
+                    icon = { Text("↺", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Azzera statistiche",
+                    value = if (statsResetFeedback) "Azzerate ✓" else "${state.blockedCount} oggi",
+                    valueColor = if (statsResetFeedback) Color(0xFF86EFAC) else Color.White.copy(alpha = 0.55f),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        AntiReelsPreferences.resetStatistics(context)
+                        statsResetFeedback = true
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun IOSWaterSettingsPage() {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val enabledModules by DynamicCoreControlStore.enabledModules.collectAsState()
     val preferences = remember(context) { WaterPreferences(context) }
     val persistedSnapshot by WaterPreferences.snapshots.collectAsState()
     val initialSnapshot = remember(context) { persistedSnapshot ?: preferences.snapshot() }
@@ -1477,6 +2550,24 @@ private fun IOSWaterSettingsPage() {
         contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        item(key = "water_module") {
+            IOSSectionColumn(header = "MODULO ACQUA") {
+                IOSSwitchRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF38BDF8))),
+                    icon = { Text("💧", fontSize = 14.sp, color = Color.White) },
+                    title = "Abilita Acqua & Promemoria",
+                    subtitle = if ("water" in enabledModules) "Attivo in Hub e pillola" else "Disattivato",
+                    checked = "water" in enabledModules,
+                    onCheckedChange = { enabled ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        ModuleLifecycleManager.setModuleEnabled(context, "water", enabled)
+                    }
+                )
+            }
+        }
+
+        item(key = "water_pill_duration") { IOSPillDurationSection(moduleId = "water") }
+
         item(key = "water_goal") {
             IOSSectionColumn(
                 header = "OBIETTIVO GIORNALIERO",
@@ -1677,7 +2768,8 @@ private fun IOSWaterSettingsPage() {
                     }
                     LiquidGlassSwitch(
                         checked = remindersEnabled,
-                        checkedTrackColor = Color(0xFF38BDF8),
+                        checkedTrackColor = SettingsSwitchChecked,
+                        uncheckedTrackColor = SettingsSwitchUnchecked,
                         onCheckedChange = {
                             remindersEnabled = it
                             validationMessage = null
@@ -1685,6 +2777,59 @@ private fun IOSWaterSettingsPage() {
                         }
                     )
                 }
+            }
+        }
+
+        item(key = "water_quick_actions") {
+            IOSSectionColumn(
+                header = "AGGIUNTA RAPIDA & RESET",
+                footer = "Le aggiunte aggiornano subito il totale di oggi."
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(150, 250, 350).forEach { amount ->
+                        LiquidGlassSurface(
+                            modifier = Modifier.weight(1f),
+                            token = LiquidGlassTokens.ClearGlass,
+                            shape = RoundedCornerShape(12.dp),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val updated = preferences.addIntake(amount)
+                                val notifier = WaterIslandNotifier(context)
+                                if (notifier.hasActiveReminder()) {
+                                    notifier.completeReminderAndAutoDismiss(updated, amount)
+                                } else {
+                                    notifier.cancelReminder()
+                                }
+                                WaterReminderScheduler.reschedule(context)
+                            }
+                        ) {
+                            Text(
+                                "+$amount ml",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF7DD3FC),
+                                modifier = Modifier.padding(vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+                IOSInsetDivider(startPadding = 16.dp)
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFEF4444), Color(0xFF991B1B))),
+                    icon = { Text("↺", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Azzera acqua di oggi",
+                    value = "${(persistedSnapshot ?: initialSnapshot).intakeMl} ml",
+                    valueColor = Color(0xFFFCA5A5),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        preferences.resetTodayIntake()
+                        WaterIslandNotifier(context).cancelReminder()
+                        WaterReminderScheduler.reschedule(context)
+                    }
+                )
             }
         }
 
@@ -1801,6 +2946,114 @@ private fun IOSWaterTextField(
 // Componenti UI puri stile Apple iOS 26
 // ------------------------------------------------------------
 @Composable
+private fun IOSPillDurationSection(moduleId: String) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val durations by DynamicCoreControlStore.pillDurations.collectAsState()
+    val selected = durations[moduleId] ?: com.dynamiccore.core.IslandPillDuration.AUTO
+
+    val timedOptions = listOf(
+        com.dynamiccore.core.IslandPillDuration.SEC_1,
+        com.dynamiccore.core.IslandPillDuration.SEC_2,
+        com.dynamiccore.core.IslandPillDuration.SEC_3,
+        com.dynamiccore.core.IslandPillDuration.SEC_5,
+        com.dynamiccore.core.IslandPillDuration.SEC_10
+    )
+    val modeOptions = listOf(
+        com.dynamiccore.core.IslandPillDuration.AUTO,
+        com.dynamiccore.core.IslandPillDuration.NEVER
+    )
+
+    IOSSectionColumn(
+        header = "DURATA SULLA PILLOLA",
+        footer = when (selected) {
+            com.dynamiccore.core.IslandPillDuration.AUTO ->
+                "Automatico: dà priorità a moduli live (Partita, Musica) rispetto a moduli di routine."
+            com.dynamiccore.core.IslandPillDuration.NEVER ->
+                "Mai: resta fissato sulla pillola finché non cambi con ⇄ o disattivi il modulo."
+            else ->
+                "Resta visibile per ${selected.label} poi passa al modulo attivo più rilevante."
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                timedOptions.forEach { option ->
+                    val isSelected = selected == option
+                    LiquidGlassSurface(
+                        modifier = Modifier.weight(1f),
+                        token = LiquidGlassTokens.ClearGlass,
+                        tintColor = if (isSelected) SettingsActiveChipTint else SettingsInactiveChipTint,
+                        shape = RoundedCornerShape(12.dp),
+                        backdropEffectsEnabled = false,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            DynamicCoreControlStore.setPillDuration(context, moduleId, option)
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = option.label,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.78f),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                modeOptions.forEach { option ->
+                    val isSelected = selected == option
+                    LiquidGlassSurface(
+                        modifier = Modifier.weight(1f),
+                        token = LiquidGlassTokens.ClearGlass,
+                        tintColor = if (isSelected) SettingsActiveChipTint else SettingsInactiveChipTint,
+                        shape = RoundedCornerShape(12.dp),
+                        backdropEffectsEnabled = false,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            DynamicCoreControlStore.setPillDuration(context, moduleId, option)
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = option.label,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.78f),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun IOSSectionColumn(
     header: String,
     footer: String? = null,
@@ -1836,6 +3089,7 @@ private fun IOSInsetGroup(
     LiquidGlassSurface(
         modifier = modifier.fillMaxWidth(),
         token = LiquidGlassTokens.RegularGlass,
+        tintColor = Color(0xFF1C1C1E),
         shape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 16.dp),
         contentAlignment = Alignment.TopStart,
         backdropEffectsEnabled = false

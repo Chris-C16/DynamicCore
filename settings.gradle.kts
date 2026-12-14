@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "DynamicCore"
-include(":app", ":core", ":onboarding", ":features:lyrics", ":features:football", ":features:location", ":features:water", ":wear")
+include(":app", ":core", ":onboarding", ":features:lyrics", ":features:football", ":features:location", ":features:water", ":features:weather", ":features:tracker", ":wear")

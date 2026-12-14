@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.dynamiccore.core.DynamicCoreControlStore
 import com.dynamiccore.core.HyperIslandCoordinator
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,7 +28,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class LocationPollingService : Service() {
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serviceScope = CoroutineScope(
+        SupervisorJob() +
+            Dispatchers.IO +
+            CoroutineExceptionHandler { _, t ->
+                Log.e("LocationPollingService", "Eccezione non gestita in LocationPollingService", t)
+            }
+    )
     private var pollingJob: Job? = null
     private lateinit var repository: Life360Repository
 

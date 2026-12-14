@@ -3,10 +3,19 @@ package com.dynamiccore.core
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
@@ -28,38 +37,186 @@ class HyperIslandNotificationRouter(
     private val dismissedEventKeySet = mutableSetOf<String>()
     private val moduleRefreshHandlers = mutableMapOf<String, () -> Unit>()
     private var notificationManager: NotificationManager? = null
+    private var appContext: Context? = null
     private var collectorScope: CoroutineScope? = null
     private var lastRenderedNotification: Notification? = null
     private var lastRenderedModuleId: String? = null
     private var lastRenderedAlertId: String? = null
+    private var lastSyncAtMs: Long = 0L
+    private var activeDurationJob: Job? = null
+    private var activeDurationModuleId: String? = null
+    private var manualPinnedModuleId: String? = null
+    private val expiredFixedDurationModules = mutableSetOf<String>()
+    private var renderGeneration: Long = 0L
+    private var borderSettlementJob: Job? = null
+    private val lastRefreshDispatchedAtMs = mutableMapOf<String, Long>()
+    private val notifyExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "HyperIslandNotifyWorker").apply { isDaemon = true }
+    }
+    private val refreshExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "HyperIslandRefreshWorker").apply { isDaemon = true }
+    }
+
+    private sealed interface DispatchOp {
+        data class Notify(val notification: Notification, val moduleLabel: String, val isAlert: Boolean) : DispatchOp
+        data class Cancel(val moduleId: String) : DispatchOp
+    }
+
+    private val _isNotificationPosted = MutableStateFlow(false)
+    val isNotificationPosted: StateFlow<Boolean> = _isNotificationPosted.asStateFlow()
+
+    fun isIslandNotificationPosted(context: Context): Boolean {
+        val manager = notificationManager
+            ?: context.applicationContext.getSystemService(NotificationManager::class.java)
+            ?: return false
+        return runCatching {
+            manager.activeNotifications.any { it.id == HyperIslandCoordinator.NOTIFICATION_ID }
+        }.getOrDefault(false)
+    }
+
+    fun syncActiveIslandAsync(context: Context, forceRepublish: Boolean = false) {
+        val appCtx = context.applicationContext
+        refreshExecutor.execute {
+            runCatching { syncActiveIsland(appCtx, forceRepublish) }.onFailure { err ->
+                Log.e(TAG, "Errore syncActiveIslandAsync", err)
+            }
+        }
+    }
+
+    fun syncActiveIsland(context: Context, forceRepublish: Boolean = false) {
+        val appCtx = context.applicationContext
+        val actuallyPosted = isIslandNotificationPosted(appCtx)
+        val shouldForce = forceRepublish || !actuallyPosted
+        val nowMs = SystemClock.elapsedRealtime()
+
+        val refreshPair: Pair<String, () -> Unit>? = synchronized(lock) {
+            _isNotificationPosted.value = actuallyPosted
+            if (!shouldForce && actuallyPosted) {
+                return@synchronized null
+            }
+            if (forceRepublish && actuallyPosted && nowMs - lastSyncAtMs < SYNC_DEBOUNCE_MS) {
+                return@synchronized null
+            }
+            lastSyncAtMs = nowMs
+
+            val currentState = coordinator.state.value
+            val lastSelected = DynamicCoreControlStore.getLastSelectedModule(appCtx)
+            val livePriorityModule = pickLiveColdStartModuleLocked(currentState, lastSelected)
+
+            val targetModule = livePriorityModule
+                ?: currentState.selectedModuleId.takeIf { it in enabledModules && it in currentState.modules }
+                ?: lastSelected?.takeIf { it in enabledModules && it in moduleRefreshHandlers }
+                ?: availableSwitchModulesLocked().firstOrNull()
+                ?: MODULE_ORDER.firstOrNull { it in enabledModules && it in moduleRefreshHandlers }
+                ?: return@synchronized null
+
+            if (livePriorityModule != null && currentState.selectedModuleId != livePriorityModule) {
+                if (!actuallyPosted || currentState.selectedModuleId == MODULE_WATER || currentState.selectedModuleId == "weather") {
+                    coordinator.setModuleAvailable(livePriorityModule, true)
+                    coordinator.selectCompactModule(livePriorityModule, manualOverride = false)
+                    coordinator.selectExpandedModule(livePriorityModule)
+                }
+            }
+
+            // Bypass deduplica su cold start / forceRepublish
+            lastRenderedNotification = null
+            lastRenderedModuleId = null
+            lastRenderedAlertId = null
+
+            val hasActiveAlert = currentState.activeAlert != null &&
+                alertNotifications.containsKey(currentState.activeAlert?.id)
+            if (hasActiveAlert) {
+                render(forceNotify = true)
+                return@synchronized null
+            }
+
+            val hasBase = targetModule in baseNotifications && targetModule !in deferredBaseModules
+            if (hasBase) {
+                pendingModuleIds.remove(targetModule)
+                render(forceNotify = true)
+                moduleRefreshHandlers[targetModule]?.let { targetModule to it }
+            } else if (targetModule == "lyrics" && lastSelected == "lyrics") {
+                // Keep MUSIC selected while BitChordListenerService binds; do not fall back to WATER.
+                pendingModuleIds.add("lyrics")
+                coordinator.setModuleAvailable("lyrics", true)
+                coordinator.selectCompactModule("lyrics", manualOverride = false)
+                coordinator.selectExpandedModule("lyrics")
+                moduleRefreshHandlers["lyrics"]?.let { "lyrics" to it }
+            } else {
+                pendingModuleIds.remove(targetModule)
+                moduleRefreshHandlers[targetModule]?.let { targetModule to it }
+            }
+        }
+        if (refreshPair != null) {
+            dispatchRefresh(refreshPair.first, refreshPair.second, force = true)
+        }
+    }
+
+    private fun pickLiveColdStartModuleLocked(state: HyperIslandState, lastSelected: String? = null): String? {
+        val lyricsContent = state.moduleContent["lyrics"] as? IslandContent.Music
+        val hasLyricsBase = "lyrics" in baseNotifications && "lyrics" !in deferredBaseModules
+        if ("lyrics" in enabledModules && (lyricsContent?.isPlaying == true || hasLyricsBase)) {
+            return "lyrics"
+        }
+        if ("football" in enabledModules &&
+            (state.moduleContent.containsKey("football") || ("football" in baseNotifications && "football" !in deferredBaseModules))
+        ) {
+            return "football"
+        }
+        if ("location" in enabledModules && "location" in baseNotifications && "location" !in deferredBaseModules) {
+            return "location"
+        }
+        if ("anti-reels" in enabledModules && "anti-reels" in baseNotifications && "anti-reels" !in deferredBaseModules) {
+            return "anti-reels"
+        }
+        if ("lyrics" in enabledModules && lastSelected == "lyrics") {
+            return "lyrics"
+        }
+        return null
+    }
 
     fun initialize(context: Context) {
         synchronized(lock) {
-            notificationManager = context.applicationContext
+            appContext = context.applicationContext
+            val nm = context.applicationContext
                 .getSystemService(NotificationManager::class.java)
-                ?: error("NotificationManager non disponibile")
+            if (nm == null) {
+                Log.w(TAG, "NotificationManager non disponibile durante initialize")
+                return
+            }
+            notificationManager = nm
             collectorScope?.cancel()
-            collectorScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scope ->
+            val errorHandler = CoroutineExceptionHandler { _, throwable ->
+                Log.e(TAG, "Errore nel collector dello stato HyperIsland", throwable)
+            }
+            collectorScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + errorHandler).also { scope ->
                 scope.launch {
                     var previousModules: List<String>? = null
                     coordinator.state.collect { state ->
-                        val refreshHandler = synchronized(lock) {
+                        val refreshPair = synchronized(lock) {
                             val modulesChanged = previousModules != null &&
                                 previousModules != state.modules
                             previousModules = state.modules
+                            if (state.activeAlert == null && alertNotifications.isNotEmpty()) {
+                                alertNotifications.clear()
+                                eventKeyByAlertId.clear()
+                                notificationByEventKey.clear()
+                            }
                             render()
-                            val activeModuleId = coordinator.state.value.selectedModuleId
+                            val activeModuleId = state.selectedModuleId
                             if (modulesChanged &&
                                 activeModuleId in baseNotifications &&
                                 activeModuleId !in deferredBaseModules &&
                                 activeModuleId !in pendingModuleIds
                             ) {
-                                moduleRefreshHandlers[activeModuleId]
+                                moduleRefreshHandlers[activeModuleId]?.let { activeModuleId to it }
                             } else {
                                 null
                             }
                         }
-                        refreshHandler?.invoke()
+                        if (refreshPair != null) {
+                            dispatchRefresh(refreshPair.first, refreshPair.second, force = false)
+                        }
                     }
                 }
             }
@@ -68,17 +225,30 @@ class HyperIslandNotificationRouter(
 
     fun setModuleEnabled(moduleId: String, enabled: Boolean) {
         if (moduleId !in MODULE_IDS) return
-        val refreshHandler = synchronized(lock) {
+        val refreshPair: Pair<String, () -> Unit>? = synchronized(lock) {
             if (enabled) {
                 enabledModules.add(moduleId)
-                val shouldBeAvailable = moduleId in baseNotifications || moduleId == MODULE_WATER
+                val lastSelected = appContext?.let { DynamicCoreControlStore.getLastSelectedModule(it) }
+                val shouldBeAvailable = moduleId in baseNotifications ||
+                    (moduleId == MODULE_WATER && lastSelected == MODULE_WATER)
                 coordinator.setModuleAvailable(moduleId, shouldBeAvailable)
-                if (moduleId != MODULE_WATER) moduleRefreshHandlers[moduleId] else null
+                if (moduleId != MODULE_WATER) {
+                    moduleRefreshHandlers[moduleId]?.let { moduleId to it }
+                } else {
+                    null
+                }
             } else {
                 enabledModules.remove(moduleId)
                 baseNotifications.remove(moduleId)
                 deferredBaseModules.remove(moduleId)
                 pendingModuleIds.remove(moduleId)
+                expiredFixedDurationModules.remove(moduleId)
+                if (manualPinnedModuleId == moduleId) manualPinnedModuleId = null
+                if (activeDurationModuleId == moduleId) {
+                    activeDurationJob?.cancel()
+                    activeDurationJob = null
+                    activeDurationModuleId = null
+                }
                 if (coordinator.state.value.activeAlert?.content?.moduleId == moduleId) {
                     coordinator.dismissActiveAlert()
                 }
@@ -87,7 +257,26 @@ class HyperIslandNotificationRouter(
                 null
             }
         }
-        refreshHandler?.invoke()
+        if (refreshPair != null) {
+            dispatchRefresh(refreshPair.first, refreshPair.second, force = true)
+        }
+    }
+
+    fun onModuleDurationChanged(moduleId: String, duration: IslandPillDuration) {
+        synchronized(lock) {
+            expiredFixedDurationModules.remove(moduleId)
+            if (coordinator.state.value.selectedModuleId == moduleId && coordinator.state.value.activeAlert == null) {
+                activeDurationModuleId = null
+                activeDurationJob?.cancel()
+                activeDurationJob = null
+                if (duration == IslandPillDuration.NEVER) {
+                    manualPinnedModuleId = moduleId
+                } else if (manualPinnedModuleId == moduleId && duration == IslandPillDuration.AUTO) {
+                    manualPinnedModuleId = null
+                }
+                scheduleModuleDurationLocked(moduleId)
+            }
+        }
     }
 
     fun isModuleEnabled(moduleId: String): Boolean = synchronized(lock) {
@@ -121,13 +310,41 @@ class HyperIslandNotificationRouter(
             coordinator.setModuleAvailable(moduleId, true)
 
             var activeModuleId = coordinator.state.value.selectedModuleId
-            if (activeModuleId in deferredBaseModules) {
-                val fallbackModuleId = availableSwitchModulesLocked()
-                    .firstOrNull { it !in deferredBaseModules }
-                if (fallbackModuleId != null) {
-                    coordinator.selectCompactModule(fallbackModuleId)
-                    activeModuleId = fallbackModuleId
-                }
+            val activeMissingBase = activeModuleId !in baseNotifications && activeModuleId !in pendingModuleIds
+            val activeDuration = appContext?.let {
+                if (activeModuleId.isNotBlank()) DynamicCoreControlStore.getPillDuration(it, activeModuleId)
+                else IslandPillDuration.AUTO
+            } ?: IslandPillDuration.AUTO
+            val activeIsPinned = activeDuration == IslandPillDuration.NEVER ||
+                activeDuration.durationMs != null ||
+                (activeModuleId == manualPinnedModuleId && activeModuleId.isNotBlank())
+
+            val incomingDuration = appContext?.let {
+                DynamicCoreControlStore.getPillDuration(it, moduleId)
+            } ?: IslandPillDuration.AUTO
+            val stateNow = coordinator.state.value
+            val incomingAutoScore = autoPriorityScoreLocked(moduleId, stateNow)
+            val activeAutoScore = autoPriorityScoreLocked(activeModuleId, stateNow)
+            val canPreemptAuto = !activeIsPinned &&
+                activeModuleId != moduleId &&
+                incomingDuration == IslandPillDuration.AUTO &&
+                moduleId !in expiredFixedDurationModules &&
+                !coordinator.shouldSuppressBaseNotificationUpdatesFor(moduleId) &&
+                incomingAutoScore > activeAutoScore &&
+                moduleId !in deferredBaseModules
+
+            if (canPreemptAuto) {
+                coordinator.setModuleAvailable(moduleId, true)
+                coordinator.selectCompactModule(moduleId, manualOverride = false)
+                coordinator.selectExpandedModule(moduleId)
+                activeModuleId = moduleId
+            } else if ((activeModuleId in deferredBaseModules || activeMissingBase) && moduleId !in deferredBaseModules) {
+                val fallbackModuleId = pickBestAutoModuleLocked(stateNow, excludeModuleId = null)
+                    ?: availableSwitchModulesLocked()
+                        .firstOrNull { it !in deferredBaseModules && it in baseNotifications }
+                    ?: moduleId
+                coordinator.selectCompactModule(fallbackModuleId)
+                activeModuleId = fallbackModuleId
             }
 
             val shouldRender = activeModuleId == moduleId &&
@@ -257,23 +474,33 @@ class HyperIslandNotificationRouter(
             val hasBaseNotification = moduleId in baseNotifications
             val refreshHandler = moduleRefreshHandlers[moduleId]
             if (!hasBaseNotification) {
-                checkNotNull(refreshHandler) {
-                    "No refresh handler registered for module: $moduleId"
+                if (refreshHandler == null) {
+                    Log.w(TAG, "Nessun refresh handler registrato per il modulo $moduleId")
+                    return
                 }
                 pendingModuleIds.add(moduleId)
             } else {
                 pendingModuleIds.remove(moduleId)
             }
             deferredBaseModules.remove(moduleId)
+            expiredFixedDurationModules.remove(moduleId)
+            manualPinnedModuleId = moduleId
+            coordinator.autoRevertManualLock = false
+            activeDurationModuleId = null
+            activeDurationJob?.cancel()
+            activeDurationJob = null
             coordinator.setModuleAvailable(moduleId, true)
             coordinator.selectCompactModule(moduleId, manualOverride = true)
             coordinator.selectExpandedModule(moduleId)
+            appContext?.let { DynamicCoreControlStore.setLastSelectedModule(it, moduleId) }
             if (hasBaseNotification) {
                 render(forceNotify = true)
             }
             refreshHandler
         }
-        refreshHandler?.invoke()
+        if (refreshHandler != null) {
+            dispatchRefresh(moduleId, refreshHandler, force = true)
+        }
     }
 
     private fun markEventDismissedLocked(eventKey: String) {
@@ -294,16 +521,181 @@ class HyperIslandNotificationRouter(
         }
     }
 
+    /**
+     * Punteggio di priorità per la modalità "Automatico":
+     * 1. Moduli live ad alta dinamicità (Partita live = 100, Musica in play = 95)
+     * 2. Moduli contestuali con stato/eventi rilevanti (Meteo pioggia = 70 / Meteo = 50, Anti-Reels attivo = 60 / pausa = 35)
+     * 3. Moduli di routine (Luoghi = 30/20, Acqua = 25/15, Tracker = 20)
+     * I moduli spenti ottengono 0 e non entrano mai in rotazione.
+     */
+    private fun autoPriorityScoreLocked(moduleId: String, state: HyperIslandState): Int =
+        if (moduleId !in enabledModules) 0
+        else computeAutoPriorityScore(moduleId, state, hasBaseNotification = moduleId in baseNotifications)
+
+    private fun pickBestAutoModuleLocked(
+        state: HyperIslandState,
+        excludeModuleId: String?
+    ): String? {
+        val candidates = availableSwitchModulesLocked().filter { id ->
+            id != excludeModuleId && id in baseNotifications && id !in deferredBaseModules
+        }
+        return candidates.maxByOrNull { autoPriorityScoreLocked(it, state) }
+    }
+
+    private fun scheduleModuleDurationLocked(moduleId: String) {
+        val ctx = appContext ?: return
+        val duration = DynamicCoreControlStore.getPillDuration(ctx, moduleId)
+        val durationMs = duration.durationMs
+        if (durationMs == null || duration == IslandPillDuration.NEVER) {
+            activeDurationJob?.cancel()
+            activeDurationJob = null
+            activeDurationModuleId = null
+            return
+        }
+        if (activeDurationModuleId == moduleId && activeDurationJob?.isActive == true) {
+            return
+        }
+        activeDurationJob?.cancel()
+        activeDurationModuleId = moduleId
+        activeDurationJob = collectorScope?.launch {
+            delay(durationMs)
+            onDurationExpired(moduleId)
+        }
+    }
+
+    private fun onDurationExpired(moduleId: String) {
+        val refreshPair: Pair<String, () -> Unit>? = synchronized(lock) {
+            if (activeDurationModuleId != moduleId) return@synchronized null
+            activeDurationModuleId = null
+            activeDurationJob = null
+            val currentState = coordinator.state.value
+            if (currentState.selectedModuleId != moduleId || currentState.activeAlert != null) return@synchronized null
+            if (manualPinnedModuleId == moduleId) manualPinnedModuleId = null
+            expiredFixedDurationModules.add(moduleId)
+
+            val nextModuleId = pickBestAutoModuleLocked(currentState, excludeModuleId = moduleId)
+            if (nextModuleId != null) {
+                deferredBaseModules.remove(nextModuleId)
+                coordinator.setModuleAvailable(nextModuleId, true)
+                coordinator.selectCompactModule(nextModuleId, manualOverride = false)
+                coordinator.selectExpandedModule(nextModuleId)
+                appContext?.let { DynamicCoreControlStore.setLastSelectedModule(it, nextModuleId) }
+                render(forceNotify = true)
+                moduleRefreshHandlers[nextModuleId]?.let { nextModuleId to it }
+            } else {
+                // Nessun altro modulo attivo: rimuovi la notifica temporanea dalla pillola
+                // mantenendo il modulo disponibile in Hub e Impostazioni.
+                baseNotifications.remove(moduleId)
+                deferredBaseModules.remove(moduleId)
+                pendingModuleIds.remove(moduleId)
+                render(forceNotify = true)
+                null
+            }
+        }
+        if (refreshPair != null) {
+            dispatchRefresh(refreshPair.first, refreshPair.second, force = true)
+        }
+    }
+
+    private fun dispatchRefresh(moduleId: String, handler: () -> Unit, force: Boolean) {
+        val nowMs = SystemClock.elapsedRealtime()
+        val shouldRun = synchronized(lock) {
+            val prev = lastRefreshDispatchedAtMs[moduleId] ?: 0L
+            if (!force && nowMs - prev < REFRESH_COOLDOWN_MS) {
+                false
+            } else {
+                lastRefreshDispatchedAtMs[moduleId] = nowMs
+                true
+            }
+        }
+        if (!shouldRun) return
+        refreshExecutor.execute {
+            runCatching { handler.invoke() }.onFailure { err ->
+                Log.e(TAG, "Errore refresh asincrono per modulo=$moduleId", err)
+            }
+        }
+    }
+
+    private fun enqueueNotificationDispatch(manager: NotificationManager, op: DispatchOp) {
+        notifyExecutor.execute {
+            when (op) {
+                is DispatchOp.Notify -> runCatching {
+                    manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, op.notification)
+                }.onFailure { err ->
+                    Log.e(
+                        TAG,
+                        if (op.isAlert) "Impossibile pubblicare alert ${op.moduleLabel}" else "Impossibile pubblicare notifica base per modulo=${op.moduleLabel}",
+                        err
+                    )
+                }
+                is DispatchOp.Cancel -> runCatching {
+                    manager.cancel(HyperIslandCoordinator.NOTIFICATION_ID)
+                }.onFailure { err ->
+                    Log.w(TAG, "Impossibile cancellare notifica isola per ${op.moduleId}", err)
+                }
+            }
+        }
+    }
+
+    /**
+     * Su HyperOS 4 la prima pubblicazione o il cambio canale/modulo in-place su NOTIFICATION_ID
+     * viene spesso finalizzato meglio con un ri-applica immediato sul container Focus già espanso/agganciato
+     * (equivalente automatico del tap su un pulsante della pillola, senza bisogno di click manuali).
+     */
+    private fun scheduleAutoBorderSettlementLocked(moduleId: String?, expectedGeneration: Long) {
+        borderSettlementJob?.cancel()
+        if (moduleId.isNullOrBlank()) {
+            borderSettlementJob = null
+            return
+        }
+        val scope = collectorScope ?: return
+        borderSettlementJob = scope.launch {
+            delay(AUTO_BORDER_SETTLEMENT_DELAY_MS)
+            var handlerToInvoke: (() -> Unit)? = null
+            val manager = notificationManager ?: return@launch
+            val notifToRepublish = synchronized(lock) {
+                val currentState = coordinator.state.value
+                if (currentState.activeAlert != null || currentState.selectedModuleId != moduleId) {
+                    return@launch
+                }
+                handlerToInvoke = if (moduleId == "lyrics") null else moduleRefreshHandlers[moduleId]
+                baseNotifications[moduleId]
+            }
+            if (notifToRepublish != null) {
+                // Ri-applica subito la notifica sul container Focus già attivo per fissare il bordo traslucido su HyperOS 4
+                enqueueNotificationDispatch(
+                    manager,
+                    DispatchOp.Notify(notifToRepublish, moduleId, isAlert = false)
+                )
+            }
+            if (handlerToInvoke != null) {
+                dispatchRefresh(moduleId, handlerToInvoke!!, force = true)
+            }
+        }
+    }
+
     private fun render(forceNotify: Boolean = false) {
         val manager = notificationManager ?: return
         val currentState = coordinator.state.value
         val activeAlert = currentState.activeAlert
         if (activeAlert != null) {
             val notification = alertNotifications[activeAlert.id] ?: return
-            if (forceNotify || notification !== lastRenderedNotification) {
-                manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, notification)
+            val channelChanged = lastRenderedNotification?.channelId != notification.channelId
+            val alertChanged = lastRenderedAlertId != activeAlert.id
+            if (forceNotify || channelChanged || notification !== lastRenderedNotification) {
+                renderGeneration++
                 lastRenderedNotification = notification
+                // Aggiorna in-place sullo stesso NOTIFICATION_ID su worker ordinato senza bloccare lock/MainThread
+                enqueueNotificationDispatch(
+                    manager,
+                    DispatchOp.Notify(notification, activeAlert.id, isAlert = true)
+                )
             }
+            if (alertChanged || channelChanged) {
+                borderSettlementJob?.cancel()
+                borderSettlementJob = null
+            }
+            _isNotificationPosted.value = true
             lastRenderedModuleId = null
             lastRenderedAlertId = activeAlert.id
         } else {
@@ -311,26 +703,88 @@ class HyperIslandNotificationRouter(
             if (moduleId in deferredBaseModules || moduleId in pendingModuleIds) return
             val notification = baseNotifications[moduleId]
             if (notification == null) {
-                manager.cancel(HyperIslandCoordinator.NOTIFICATION_ID)
+                borderSettlementJob?.cancel()
+                borderSettlementJob = null
+                renderGeneration++
+                enqueueNotificationDispatch(manager, DispatchOp.Cancel(moduleId))
+                _isNotificationPosted.value = false
                 lastRenderedNotification = null
                 lastRenderedModuleId = null
                 lastRenderedAlertId = null
                 return
             }
-            if (forceNotify || notification !== lastRenderedNotification) {
-                manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, notification)
+            val channelChanged = lastRenderedNotification?.channelId != notification.channelId
+            val moduleChanged = lastRenderedModuleId != moduleId
+            val needsPublish = forceNotify || channelChanged || notification !== lastRenderedNotification
+            val currentGen = if (needsPublish) {
+                renderGeneration += 1
                 lastRenderedNotification = notification
+                enqueueNotificationDispatch(
+                    manager,
+                    DispatchOp.Notify(notification, moduleId, isAlert = false)
+                )
+                renderGeneration
+            } else {
+                renderGeneration
             }
+            val isFirstOrSwitched = lastRenderedModuleId == null || moduleChanged || channelChanged
+            _isNotificationPosted.value = true
             lastRenderedModuleId = moduleId
             lastRenderedAlertId = null
+            scheduleModuleDurationLocked(moduleId)
+            if (isFirstOrSwitched) {
+                scheduleAutoBorderSettlementLocked(moduleId, currentGen)
+            }
         }
     }
 
     companion object {
+        private const val TAG = "HyperIslandRouter"
         private const val MODULE_WATER = "water"
         private const val MAX_DISMISSED_EVENTS = 32
-        private val MODULE_ORDER = listOf("lyrics", "football", "location", "water")
+        private const val SYNC_DEBOUNCE_MS = 1_500L
+        private const val REFRESH_COOLDOWN_MS = 350L
+        private const val AUTO_BORDER_SETTLEMENT_DELAY_MS = 320L
+        private val MODULE_ORDER = listOf("lyrics", "football", "location", "water", "weather", "tracker", "anti-reels")
         private val MODULE_IDS = MODULE_ORDER.toSet()
-        val shared = HyperIslandNotificationRouter()
+        val shared = HyperIslandNotificationRouter(
+            coordinator = HyperIslandCoordinator.shared.apply {
+                autoRevertManualLock = false
+            }
+        )
+    }
+}
+
+internal fun computeAutoPriorityScore(
+    moduleId: String,
+    state: HyperIslandState,
+    hasBaseNotification: Boolean
+): Int {
+    if (moduleId.isBlank()) return 0
+    val content = state.moduleContent[moduleId]
+    return when (moduleId) {
+        "lyrics" -> when {
+            (content as? IslandContent.Music)?.isPlaying == true -> 110
+            content != null || hasBaseNotification -> 90
+            else -> 10
+        }
+        "football" -> if (content is IslandContent.Match) 85 else 10
+        "weather" -> {
+            val custom = content as? IslandContent.Custom
+            val rain = custom?.details?.any { it.contains("Pioggia prevista", ignoreCase = true) } == true
+            if (rain) 70 else 50
+        }
+        "anti-reels" -> {
+            val custom = content as? IslandContent.Custom
+            val paused = custom?.title?.contains("Pausa", ignoreCase = true) == true
+            if (paused) 35 else 60
+        }
+        "location" -> {
+            val loc = content as? IslandContent.Location
+            if (loc != null && loc.title.contains("attivo", ignoreCase = true)) 30 else 20
+        }
+        "water" -> if (hasBaseNotification) 25 else 15
+        "tracker" -> 20
+        else -> 10
     }
 }

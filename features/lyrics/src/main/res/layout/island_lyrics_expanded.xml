@@ -3,20 +3,26 @@
     android:id="@+id/island_lyrics_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_lyrics_dynamic_glass"
-    android:clipToOutline="true">
+    android:background="@android:color/transparent">
 
-    <ImageView
-        android:id="@+id/iv_expanded_bg"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:clickable="false"
-        android:contentDescription="@null"
-        android:focusable="false"
-        android:layout_margin="1dp"
-        android:alpha="1"
-        android:padding="0dp"
-        android:scaleType="fitXY" />
+        android:background="@drawable/bg_lyrics_dynamic_glass"
+        android:clipToOutline="true">
+
+        <ImageView
+            android:id="@+id/iv_expanded_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:clickable="false"
+            android:contentDescription="@null"
+            android:focusable="false"
+            android:alpha="1"
+            android:padding="0dp"
+            android:scaleType="fitXY" />
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -101,7 +107,7 @@
                     android:lineSpacingMultiplier="0.95"
                     android:maxLines="2"
                     android:singleLine="false"
-                    android:textColor="#8CFFFFFF"
+                    android:textColor="#B3FFFFFF"
                     android:textSize="10.5sp" />
 
                 <TextView
@@ -130,7 +136,7 @@
                     android:lineSpacingMultiplier="0.95"
                     android:maxLines="2"
                     android:singleLine="false"
-                    android:textColor="#8CFFFFFF"
+                    android:textColor="#B3FFFFFF"
                     android:textSize="10.5sp" />
             </LinearLayout>
 
@@ -139,13 +145,13 @@
                 android:layout_height="68dp"
                 android:layout_gravity="center_vertical"
                 android:layout_marginStart="12dp"
-                android:background="@drawable/bg_lyrics_album_cover"
-                android:clipToOutline="true">
+                android:background="@android:color/transparent">
 
                 <ImageView
                     android:id="@+id/iv_disc_cover"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
+                    android:background="@android:color/transparent"
                     android:contentDescription="@null"
                     android:scaleType="fitCenter" />
 
@@ -153,6 +159,7 @@
                     android:id="@+id/vf_disc_spin"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
+                    android:background="@android:color/transparent"
                     android:autoStart="true"
                     android:flipInterval="125"
                     android:visibility="gone">

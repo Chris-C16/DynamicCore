@@ -11,11 +11,14 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import com.livematch.island.AppPreferences
 import com.livematch.island.crests.MatchAutoEnricher
 import com.livematch.island.crests.TeamCrestRepository
 import com.livematch.island.island.MatchIslandForegroundService
+import com.livematch.island.island.MatchIslandNotifier
 import com.livematch.island.model.RawNotificationLogEntry
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -148,7 +151,13 @@ class FootballNotificationHandler {
         }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() +
+            Dispatchers.Default +
+            CoroutineExceptionHandler { _, t ->
+                Log.e("FootballNotifHandler", "Eccezione non gestita in FootballNotificationHandler", t)
+            }
+    )
     private var serviceContext: Context? = null
     private var activeNotificationSnapshot: Array<StatusBarNotification>? = null
     private var cancelNotificationAction: ((String) -> Unit)? = null
@@ -424,6 +433,20 @@ class FootballNotificationHandler {
         }
 
         if (anyChanged) {
+            if (MatchIslandForegroundService.isRunning) {
+                val activeMatch = MatchStateRepository.getActiveMatch()
+                val totalCount = MatchStateRepository.getSnapshotMatches().size
+                if (activeMatch != null) {
+                    val appCtx = context.applicationContext
+                    scope.launch(Dispatchers.IO) {
+                        MatchIslandNotifier(appCtx).notifyInstantSync(
+                            match = activeMatch,
+                            totalMatchCount = totalCount,
+                            nowMs = System.currentTimeMillis()
+                        )
+                    }
+                }
+            }
             MatchIslandForegroundService.syncNow(
                 context = context.applicationContext,
                 forceFloat = false,

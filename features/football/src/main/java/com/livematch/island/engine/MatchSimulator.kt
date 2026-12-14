@@ -370,6 +370,24 @@ object MatchSimulator {
         simulateNotification(context, scope, effectiveConfig, payload)
     }
 
+    /**
+     * Lancia una simulazione gol immediata su HyperIsland (~4.8s, con rientro automatico alla card partita)
+     * per il club configurato in [config], usata dal pulsante "Test Animazione Gol" nelle Impostazioni.
+     */
+    fun simulateGoalTestAnimation(
+        context: Context,
+        scope: CoroutineScope,
+        config: SimulatorConfig
+    ) {
+        val existingExact = MatchStateRepository.getSnapshotMatches().firstOrNull {
+            it.isDemo &&
+                it.homeTeam.equals(config.homeTeam, ignoreCase = true) &&
+                it.awayTeam.equals(config.awayTeam, ignoreCase = true)
+        }
+        val payload = buildEventPayload(MatchEventType.GOAL, existingExact, config, EventSide.HOME)
+        simulateNotification(context, scope, config, payload, highlightDurationMsOverride = 4_800L)
+    }
+
     fun simulateGoalAway(context: Context, scope: CoroutineScope, config: SimulatorConfig = SimulatorConfig()) {
         val current = matchingOrActive(config)
         val effectiveConfig = resolvedConfig(current, config)
@@ -603,14 +621,15 @@ object MatchSimulator {
         context: Context,
         scope: CoroutineScope,
         config: SimulatorConfig,
-        payload: SimulatedPayload
+        payload: SimulatedPayload,
+        highlightDurationMsOverride: Long? = null
     ) {
         val appCtx = context.applicationContext
         AppPreferences.init(appCtx)
         MatchStateRepository.init(appCtx)
 
         val nowMs = System.currentTimeMillis()
-        val highlightDurationMs = AppPreferences.goalHighlightSeconds.value * 1000L
+        val highlightDurationMs = highlightDurationMsOverride ?: (AppPreferences.goalHighlightSeconds.value * 1000L)
         val results = ingestSimulatedPayload(
             payload = payload,
             config = config,

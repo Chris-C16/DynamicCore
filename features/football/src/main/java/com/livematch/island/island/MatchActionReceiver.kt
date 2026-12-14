@@ -11,6 +11,7 @@ class MatchActionReceiver : BroadcastReceiver() {
         const val ACTION_PREV_MATCH = "com.livematch.island.action.PREV_MATCH"
         const val ACTION_NEXT_MATCH = "com.livematch.island.action.NEXT_MATCH"
         const val ACTION_CLOSE_MATCH = "com.livematch.island.action.CLOSE_MATCH"
+        const val ACTION_DISMISS_GOAL = "com.livematch.island.action.DISMISS_GOAL"
         const val EXTRA_MATCH_ID = "extra_match_id"
     }
 
@@ -25,6 +26,12 @@ class MatchActionReceiver : BroadcastReceiver() {
             ACTION_NEXT_MATCH -> {
                 MatchStateRepository.cycleActiveMatch(step = 1)
                 publishCurrentMatch(context)
+            }
+            ACTION_DISMISS_GOAL -> {
+                val matchId = intent.getStringExtra(EXTRA_MATCH_ID)
+                if (MatchStateRepository.dismissActiveAlert(matchId)) {
+                    publishCurrentMatch(context)
+                }
             }
             ACTION_CLOSE_MATCH -> {
                 val matchId = intent.getStringExtra(EXTRA_MATCH_ID)

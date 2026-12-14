@@ -1,0 +1,747 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/island_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@android:color/transparent">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_island_soft_clip"
+        android:clipToOutline="true">
+
+        <ImageView
+            android:id="@+id/iv_match_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@android:color/transparent"
+            android:clickable="false"
+            android:contentDescription="@null"
+            android:focusable="false"
+            android:scaleType="fitXY" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/ll_standard_match_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingTop="13dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="13dp">
+
+    <!-- Riga superiore: Switch modulo + cambio partita | Badge Torneo | Chiudi -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="30dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_marginBottom="4dp">
+
+        <TextView
+            android:id="@+id/btn_switch_island_mode"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center_vertical"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_island_icon_btn"
+            android:clickable="true"
+            android:contentDescription="Modulo successivo"
+            android:focusable="true"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:padding="6dp"
+            android:text="â‡„"
+            android:textColor="#FFFFFFFF"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btn_match_previous"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center_vertical"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_island_icon_btn"
+            android:clickable="true"
+            android:contentDescription="Partita precedente"
+            android:focusable="true"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:padding="6dp"
+            android:text="â€¹"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/ll_competition_header"
+            android:layout_width="0dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center_vertical"
+            android:layout_weight="1"
+            android:background="@drawable/bg_island_comp_pill"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="9dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/iv_competition_icon"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:contentDescription="@null"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_comp_league" />
+
+            <TextView
+                android:id="@+id/tv_competition_header"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="5dp"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="Serie A â€¢ Giornata 14"
+                android:textColor="#FFE2E8F0"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btn_match_next"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center_vertical"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_island_icon_btn"
+            android:clickable="true"
+            android:contentDescription="Partita successiva"
+            android:focusable="true"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:padding="6dp"
+            android:text="â€º"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/btn_close_island"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center_vertical"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_island_icon_btn"
+            android:clickable="true"
+            android:contentDescription="Chiudi"
+            android:focusable="true"
+            android:padding="6dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_island_close" />
+    </LinearLayout>
+
+    <!-- Tabellone centrale Casa vs Trasferta -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp">
+
+        <LinearLayout
+            android:layout_width="62dp"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageView
+                android:id="@+id/iv_home_crest"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:contentDescription="@null"
+                android:padding="4dp"
+                android:scaleType="fitCenter" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tv_home_code"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="HOM"
+                    android:textColor="#FFF8FAFC"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_home_rank"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_island_rank_pill"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:paddingStart="4dp"
+                    android:paddingTop="1dp"
+                    android:paddingEnd="4dp"
+                    android:paddingBottom="1dp"
+                    android:text="1Â°"
+                    android:textColor="#FF94A3B8"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp">
+
+            <TextView
+                android:id="@+id/tv_match_teams"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Home - Away"
+                android:textColor="#B8CBD5E1"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:id="@+id/tv_score"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:fontFamily="sans-serif-black"
+                android:letterSpacing="0.03"
+                android:maxLines="1"
+                android:text="0 - 0"
+                android:textColor="#FFFFFFFF"
+                android:textSize="25sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/ll_minute_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:background="@drawable/bg_island_badge"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="9dp"
+                android:paddingBottom="2dp">
+
+                <ViewFlipper
+                    android:id="@+id/vf_live_dot"
+                    android:layout_width="10dp"
+                    android:layout_height="10dp"
+                    android:layout_marginEnd="4dp"
+                    android:autoStart="true"
+                    android:flipInterval="500">
+
+                    <ImageView
+                        android:id="@+id/iv_live_dot_0"
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:contentDescription="@null" />
+
+                    <ImageView
+                        android:id="@+id/iv_live_dot_1"
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:contentDescription="@null" />
+
+                    <ImageView
+                        android:id="@+id/iv_live_dot_2"
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:contentDescription="@null" />
+
+                    <ImageView
+                        android:id="@+id/iv_live_dot_3"
+                        android:layout_width="10dp"
+                        android:layout_height="10dp"
+                        android:contentDescription="@null" />
+                </ViewFlipper>
+
+                <TextView
+                    android:id="@+id/tv_minute_badge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="1'"
+                    android:textColor="#FF86EFAC"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="62dp"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageView
+                android:id="@+id/iv_away_crest"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:contentDescription="@null"
+                android:padding="4dp"
+                android:scaleType="fitCenter" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tv_away_code"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="AWY"
+                    android:textColor="#FFF8FAFC"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_away_rank"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_island_rank_pill"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:paddingStart="4dp"
+                    android:paddingTop="1dp"
+                    android:paddingEnd="4dp"
+                    android:paddingBottom="1dp"
+                    android:text="4Â°"
+                    android:textColor="#FF94A3B8"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/pb_match_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginBottom="5dp"
+        android:max="90"
+        android:progress="1"
+        android:progressDrawable="@drawable/progress_island_match" />
+
+    <ProgressBar
+        android:id="@+id/pb_match_progress_fulltime"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_marginTop="5dp"
+        android:layout_marginBottom="5dp"
+        android:max="90"
+        android:progress="90"
+        android:progressDrawable="@drawable/progress_island_match_fulltime"
+        android:visibility="gone" />
+
+    <!-- Sezione inferiore compatta: 2 colonne eventi sotto le squadre (1 riga per evento via \n) oppure evento neutro centrato -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="24dp"
+        android:background="@drawable/bg_match_event_container"
+        android:paddingStart="9dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="9dp"
+        android:paddingBottom="6dp">
+
+        <LinearLayout
+            android:id="@+id/ll_team_highlights"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_vertical"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tv_home_events"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="start|center_vertical"
+                android:includeFontPadding="true"
+                android:maxLines="1"
+                android:paddingEnd="6dp"
+                android:textColor="#FFE2E8F0"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_away_events"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="end|center_vertical"
+                android:includeFontPadding="true"
+                android:maxLines="1"
+                android:paddingStart="6dp"
+                android:textColor="#FFE2E8F0"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/ll_neutral_event"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:visibility="visible">
+
+            <ImageView
+                android:id="@+id/iv_event_icon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginEnd="6dp"
+                android:contentDescription="@null"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_event_goal" />
+
+            <TextView
+                android:id="@+id/tv_last_event"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:text="Partita in corso"
+                android:textColor="#FFE2E8F0"
+                android:textSize="11.5sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    </LinearLayout>
+
+    <!-- Scena Gol Full-Pillola: Broadcast Pro + ProgressBar Light-Sweep 60/120fps -->
+    <FrameLayout
+        android:id="@+id/fl_goal_full_pill"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="132dp"
+        android:background="@drawable/bg_island_soft_clip"
+        android:clipToOutline="true"
+        android:visibility="gone">
+
+        <!-- Frame 0: Impatto -->
+        <FrameLayout
+            android:id="@+id/fl_goal_impact_child"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:minHeight="132dp">
+
+            <ImageView
+                android:id="@+id/iv_goal_impact_bg"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="fitXY" />
+
+            <ProgressBar
+                android:id="@+id/pb_goal_impact_light_sweep"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:minWidth="0dp"
+                android:maxWidth="1000dp"
+                android:minHeight="0dp"
+                android:maxHeight="1000dp"
+                android:padding="0dp"
+                android:layout_margin="0dp"
+                android:indeterminate="true"
+                android:indeterminateDrawable="@drawable/avd_goal_anim_stripes"
+                android:indeterminateOnly="false" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp">
+
+                    <ImageView
+                        android:id="@+id/iv_goal_impact_crest"
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter" />
+
+                    <TextView
+                        android:id="@+id/tv_goal_impact_title"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:fontFamily="sans-serif-black"
+                        android:letterSpacing="0.08"
+                        android:maxLines="1"
+                        android:shadowColor="#A6000000"
+                        android:shadowDy="3"
+                        android:shadowRadius="8"
+                        android:text="GOAL!"
+                        android:textAllCaps="true"
+                        android:textColor="#FFFFD54F"
+                        android:textSize="30sp"
+                        android:textStyle="bold|italic" />
+                </LinearLayout>
+            </FrameLayout>
+
+            <!-- Child 1: Hero Completo Broadcast Pro -->
+            <FrameLayout
+                android:id="@+id/fl_goal_hero_child"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:minHeight="132dp">
+
+                <ImageView
+                    android:id="@+id/iv_goal_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY" />
+
+                <ProgressBar
+                    android:id="@+id/pb_goal_light_sweep"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:minWidth="0dp"
+                    android:maxWidth="1000dp"
+                    android:minHeight="0dp"
+                    android:maxHeight="1000dp"
+                    android:padding="0dp"
+                    android:layout_margin="0dp"
+                    android:indeterminate="true"
+                    android:indeterminateDrawable="@drawable/avd_goal_anim_stripes"
+                    android:indeterminateOnly="false" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:weightSum="1">
+
+                    <!-- Lato sinistro (0% - 66% della larghezza): struttura Liquid Glass a 2 piani -->
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="0.66"
+                        android:layout_gravity="center_vertical"
+                        android:gravity="center_vertical"
+                        android:orientation="vertical"
+                        android:paddingStart="10dp"
+                        android:paddingTop="12dp"
+                        android:paddingEnd="12dp"
+                        android:paddingBottom="12dp">
+
+                        <!-- PIANO 1: Hero Stemma + Marcatore -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <!-- Sinistra: FrameLayout 60dp con pulse 60dp, medaglione 46dp e stemma 32dp -->
+                            <FrameLayout
+                                android:layout_width="60dp"
+                                android:layout_height="60dp"
+                                android:layout_marginStart="0dp"
+                                android:clipChildren="false"
+                                android:clipToPadding="false"
+                                android:padding="0dp">
+
+                                <ProgressBar
+                                    android:id="@+id/pb_goal_crest_pulse"
+                                    style="?android:attr/progressBarStyleHorizontal"
+                                    android:layout_width="60dp"
+                                    android:layout_height="60dp"
+                                    android:layout_gravity="center"
+                                    android:layout_margin="0dp"
+                                    android:minWidth="0dp"
+                                    android:maxWidth="100dp"
+                                    android:minHeight="0dp"
+                                    android:maxHeight="100dp"
+                                    android:padding="0dp"
+                                    android:indeterminate="true"
+                                    android:indeterminateOnly="false"
+                                    android:indeterminateDrawable="@drawable/avd_goal_crest_pulse"
+                                    android:visibility="gone" />
+
+                                <ImageView
+                                    android:layout_width="46dp"
+                                    android:layout_height="46dp"
+                                    android:layout_gravity="center"
+                                    android:layout_margin="0dp"
+                                    android:contentDescription="@null"
+                                    android:padding="0dp"
+                                    android:src="@drawable/bg_goal_crest_medallion" />
+
+                                <ImageView
+                                    android:id="@+id/iv_goal_scoring_crest"
+                                    android:layout_width="32dp"
+                                    android:layout_height="32dp"
+                                    android:layout_gravity="center"
+                                    android:layout_margin="0dp"
+                                    android:adjustViewBounds="false"
+                                    android:contentDescription="@null"
+                                    android:padding="0dp"
+                                    android:scaleType="fitCenter" />
+                            </FrameLayout>
+
+                            <!-- Destra: Badge GOAL + Marcatore Hero -->
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:id="@+id/tv_goal_badge"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:background="@drawable/bg_goal_badge_solid"
+                                        android:fontFamily="sans-serif-black"
+                                        android:letterSpacing="0.16"
+                                        android:maxLines="1"
+                                        android:paddingStart="7dp"
+                                        android:paddingTop="2dp"
+                                        android:paddingEnd="7dp"
+                                        android:paddingBottom="2dp"
+                                        android:text="GOAL"
+                                        android:textAllCaps="true"
+                                        android:textColor="#FF090B10"
+                                        android:textSize="10sp"
+                                        android:textStyle="bold" />
+
+                                    <TextView
+                                        android:id="@+id/tv_goal_club_short"
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="7dp"
+                                        android:layout_weight="1"
+                                        android:ellipsize="end"
+                                        android:fontFamily="sans-serif-medium"
+                                        android:maxLines="1"
+                                        android:text="24' Â· ROM"
+                                        android:textColor="#B3FFFFFF"
+                                        android:textSize="11sp" />
+                                </LinearLayout>
+
+                                <TextView
+                                    android:id="@+id/tv_goal_scorer_info"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:maxWidth="168dp"
+                                    android:ellipsize="end"
+                                    android:fontFamily="sans-serif-black"
+                                    android:maxLines="1"
+                                    android:shadowColor="#E6000000"
+                                    android:shadowDy="1.5"
+                                    android:shadowRadius="5"
+                                    android:text="Dybala"
+                                    android:textColor="#FFFFFFFF"
+                                    android:textSize="22sp"
+                                    android:textStyle="bold" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <!-- PIANO 2: Barra Punteggio Liquid Glass in basso -->
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="30dp"
+                            android:layout_marginStart="7dp"
+                            android:layout_marginTop="7dp"
+                            android:background="@drawable/bg_goal_score_glass_pill"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp">
+
+                            <ImageView
+                                android:id="@+id/iv_goal_mini_home_crest"
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:contentDescription="@null"
+                                android:scaleType="fitCenter" />
+
+                            <TextView
+                                android:id="@+id/tv_goal_score_line"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="7dp"
+                                android:layout_marginEnd="7dp"
+                                android:fontFamily="sans-serif-black"
+                                android:fontFeatureSettings="tnum"
+                                android:maxLines="1"
+                                android:text="ROM 1 â€“ 0 LAZ"
+                                android:textColor="#FFFFFFFF"
+                                android:textSize="14.5sp" />
+
+                            <ImageView
+                                android:id="@+id/iv_goal_mini_away_crest"
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:contentDescription="@null"
+                                android:scaleType="fitCenter" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </FrameLayout>
+    </FrameLayout>
+</FrameLayout>
+

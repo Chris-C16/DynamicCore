@@ -23,3 +23,15 @@ object WaterIslandModule : IslandModule {
     override val label = "Acqua"
     override val priority = 40
 }
+
+object WeatherIslandModule : IslandModule {
+    override val id = "weather"
+    override val label = "Meteo"
+    override val priority = 50
+}
+
+object TrackerIslandModule : IslandModule {
+    override val id = "tracker"
+    override val label = "Tracker"
+    override val priority = 60
+}

@@ -10,12 +10,14 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
+import android.util.Log
 import androidx.compose.ui.graphics.toArgb
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,7 +49,13 @@ class WearLyricsBridge(context: Context) : MessageClient.OnMessageReceivedListen
     private val dataClient: DataClient = Wearable.getDataClient(appContext)
     private val messageClient: MessageClient = Wearable.getMessageClient(appContext)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(
+        SupervisorJob() +
+            Dispatchers.Default +
+            CoroutineExceptionHandler { _, t ->
+                Log.e("WearLyricsBridge", "Eccezione asincrona in WearLyricsBridge", t)
+            }
+    )
 
     private var publishTrackJob: Job? = null
 

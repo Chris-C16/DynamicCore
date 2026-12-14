@@ -50,13 +50,22 @@ class WaterIslandNotifier(context: Context) {
             subtitle = "Obiettivo ${snapshot.goalMl} ml",
             details = listOf("Serie: ${snapshot.streakDays} giorni")
         )
+        val coordState = HyperIslandCoordinator.shared.state.value
+        val selectedNow = coordState.selectedModuleId
+        val musicActive = (coordState.moduleContent["lyrics"] as? IslandContent.Music)?.isPlaying == true
+        val liveMatchActive = coordState.moduleContent.containsKey("football")
+        val shouldDefer = (musicActive || liveMatchActive) && selectedNow != "water"
+
         val notification = buildIslandNotification(snapshot)
+        HyperIslandCoordinator.shared.updateBase(
+            content,
+            markAvailable = true
+        )
         HyperIslandNotificationRouter.shared.submitBase(
             moduleId = "water",
             notification = notification,
-            deferUntilSelected = false
+            deferUntilSelected = shouldDefer
         )
-        HyperIslandCoordinator.shared.updateBase(content, markAvailable = true)
     }
 
     fun postReminder(
@@ -148,6 +157,13 @@ class WaterIslandNotifier(context: Context) {
         val isReminder = reminderTitle != null
         val canSwitch = HyperIslandNotificationRouter.shared.hasOtherAvailableModule("water")
         val expanded = RemoteViews(appContext.packageName, R.layout.island_water_expanded).apply {
+            setImageViewBitmap(
+                R.id.iv_water_bg,
+                com.dynamiccore.core.ui.glass.LiquidGlassIslandBitmapRenderer.getOrCreateMeshGlowBitmap(
+                    0xFF0284C7.toInt(),
+                    0xFF38BDF8.toInt()
+                )
+            )
             setTextViewText(R.id.tv_water_title, reminderTitle ?: "Acqua · Idratazione")
             setTextViewText(R.id.tv_water_amount, "${snapshot.intakeMl} ml")
             setTextViewText(R.id.tv_water_summary, "/ ${snapshot.goalMl} ml")
@@ -188,8 +204,11 @@ class WaterIslandNotifier(context: Context) {
         }
         val builder = Notification.Builder(appContext, channelId)
             .setSmallIcon(R.drawable.ic_water)
+            .setLargeIcon(focusIconBitmap())
             .setContentTitle(reminderTitle ?: "Acqua")
             .setContentText(reminderMessage ?: "${snapshot.intakeMl} di ${snapshot.goalMl} ml")
+            .setColor(0xFF0284C7.toInt())
+            .setColorized(false)
             .setShowWhen(false)
             .setOngoing(!isReminder)
             .setAutoCancel(isReminder)
@@ -372,13 +391,18 @@ class WaterIslandNotifier(context: Context) {
         return focusParam to customFocusParam
     }
 
-    private fun buildFocusIcon(): android.graphics.drawable.Icon {
+    private fun buildFocusIcon(): android.graphics.drawable.Icon =
+        android.graphics.drawable.Icon.createWithBitmap(focusIconBitmap())
+
+    private fun focusIconBitmap(): Bitmap {
+        cachedFocusBitmap?.takeIf { !it.isRecycled }?.let { return it }
         val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         val drawable = appContext.getDrawable(R.drawable.ic_water)
             ?: error("Icona Acqua non disponibile")
         drawable.setBounds(0, 0, 96, 96)
         drawable.draw(Canvas(bitmap))
-        return android.graphics.drawable.Icon.createWithBitmap(bitmap)
+        cachedFocusBitmap = bitmap
+        return bitmap
     }
 
     companion object {
@@ -404,5 +428,8 @@ class WaterIslandNotifier(context: Context) {
 
         @Volatile
         private var cachedFocusIcon: android.graphics.drawable.Icon? = null
+
+        @Volatile
+        private var cachedFocusBitmap: Bitmap? = null
     }
 }

@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="60dp"
+            android:height="60dp"
+            android:viewportWidth="60"
+            android:viewportHeight="60">
+
+            <group
+                android:name="pulse_ring_1"
+                android:pivotX="30"
+                android:pivotY="30"
+                android:scaleX="0.78"
+                android:scaleY="0.78">
+                <path
+                    android:name="pulse_ring_1_path"
+                    android:fillColor="#00000000"
+                    android:pathData="M 30,11 A 19,19 0 1,0 30,49 A 19,19 0 1,0 30,11 Z"
+                    android:strokeAlpha="0.85"
+                    android:strokeColor="#FFFFFF"
+                    android:strokeWidth="1.7" />
+            </group>
+
+            <group
+                android:name="pulse_ring_2"
+                android:pivotX="30"
+                android:pivotY="30"
+                android:scaleX="0.78"
+                android:scaleY="0.78">
+                <path
+                    android:name="pulse_ring_2_path"
+                    android:fillColor="#00000000"
+                    android:pathData="M 30,11 A 19,19 0 1,0 30,49 A 19,19 0 1,0 30,11 Z"
+                    android:strokeAlpha="0.0"
+                    android:strokeColor="#FFFFFF"
+                    android:strokeWidth="1.0" />
+            </group>
+
+        </vector>
+    </aapt:attr>
+
+    <target android:name="pulse_ring_1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1300"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:propertyName="scaleX"
+                    android:repeatCount="infinite"
+                    android:valueFrom="0.78"
+                    android:valueTo="1.45"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1300"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:propertyName="scaleY"
+                    android:repeatCount="infinite"
+                    android:valueFrom="0.78"
+                    android:valueTo="1.45"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="pulse_ring_1_path">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1300"
+                android:interpolator="@android:interpolator/decelerate_cubic"
+                android:propertyName="strokeAlpha"
+                android:repeatCount="infinite"
+                android:valueFrom="0.85"
+                android:valueTo="0.0"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <target android:name="pulse_ring_2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1300"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:propertyName="scaleX"
+                    android:repeatCount="infinite"
+                    android:startOffset="650"
+                    android:valueFrom="0.78"
+                    android:valueTo="1.45"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1300"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:propertyName="scaleY"
+                    android:repeatCount="infinite"
+                    android:startOffset="650"
+                    android:valueFrom="0.78"
+                    android:valueTo="1.45"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="pulse_ring_2_path">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1300"
+                android:interpolator="@android:interpolator/decelerate_cubic"
+                android:propertyName="strokeAlpha"
+                android:repeatCount="infinite"
+                android:startOffset="650"
+                android:valueFrom="0.55"
+                android:valueTo="0.0"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+</animated-vector>

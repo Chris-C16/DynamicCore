@@ -5,19 +5,24 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 
 class IslandModuleSwitchReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        when (intent?.action) {
-            ACTION_CYCLE_MODULE -> {
-                val fromModuleId = intent.getStringExtra(EXTRA_FROM_MODULE)
-                HyperIslandNotificationRouter.shared.cycleModule(fromModuleId)
+        runCatching {
+            when (intent?.action) {
+                ACTION_CYCLE_MODULE -> {
+                    val fromModuleId = intent.getStringExtra(EXTRA_FROM_MODULE)
+                    HyperIslandNotificationRouter.shared.cycleModule(fromModuleId)
+                }
+                ACTION_SELECT_MODULE -> {
+                    val moduleId = intent.getStringExtra(EXTRA_MODULE_ID) ?: return
+                    if (moduleId !in MODULE_REQUEST_CODES) return
+                    HyperIslandNotificationRouter.shared.switchToModule(moduleId)
+                }
             }
-            ACTION_SELECT_MODULE -> {
-                val moduleId = intent.getStringExtra(EXTRA_MODULE_ID) ?: return
-                if (moduleId !in MODULE_REQUEST_CODES) return
-                HyperIslandNotificationRouter.shared.switchToModule(moduleId)
-            }
+        }.onFailure { err ->
+            Log.e("IslandSwitchReceiver", "Errore durante cambio modulo Focus", err)
         }
     }
 
@@ -31,14 +36,20 @@ class IslandModuleSwitchReceiver : BroadcastReceiver() {
             "lyrics" to 101,
             "football" to 102,
             "location" to 103,
-            "water" to 104
+            "weather" to 105,
+            "water" to 104,
+            "tracker" to 106,
+            "anti-reels" to 107
         )
 
         private val CYCLE_REQUEST_CODES = mapOf(
             "lyrics" to 201,
             "football" to 202,
             "location" to 203,
-            "water" to 204
+            "weather" to 205,
+            "water" to 204,
+            "tracker" to 206,
+            "anti-reels" to 207
         )
 
         fun pendingIntent(context: Context, moduleId: String): PendingIntent {
@@ -81,6 +92,9 @@ internal fun nextIslandModuleId(currentModuleId: String): String = when (current
     "lyrics" -> "football"
     "football" -> "location"
     "location" -> "water"
-    "water" -> "lyrics"
+    "water" -> "weather"
+    "weather" -> "tracker"
+    "tracker" -> "anti-reels"
+    "anti-reels" -> "lyrics"
     else -> error("Unknown island module: $currentModuleId")
 }

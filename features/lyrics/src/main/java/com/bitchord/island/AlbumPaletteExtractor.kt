@@ -11,7 +11,9 @@ data class ExtractedAlbumTheme(
     val bgColor1: Int,
     val bgColor2: Int,
     val lyricColor: Int,
-    val ringAccentColor: Int
+    val ringAccentColor: Int,
+    val hasDistinctSecondColor: Boolean = false,
+    val isAchromatic: Boolean = false
 )
 
 /**
@@ -31,7 +33,7 @@ object AlbumPaletteExtractor {
         }
 
         val palette = Palette.from(bitmap)
-            .maximumColorCount(16)
+            .maximumColorCount(24)
             .clearFilters()
             .generate()
 
@@ -46,17 +48,17 @@ object AlbumPaletteExtractor {
             return buildMonochromeTheme(opaqueCenter, lighterHint = null)
         }
 
-        val totalPopulation = orderedSwatches.sumOf { it.population.toLong() }.coerceAtLeast(1L)
         val hsl = FloatArray(3)
-
-        // Determina se la copertina è monocromatica/B&N/poco satura
-        val hasSignificantChroma = orderedSwatches.any { swatch ->
+        // Filtra gli swatch cromatici validi: saturation >= 0.22f e lightness in 0.12f..0.88f
+        val chromaticSwatches = orderedSwatches.filter { swatch ->
             ColorUtils.colorToHSL(swatch.rgb, hsl)
-            val share = swatch.population.toFloat() / totalPopulation.toFloat()
-            hsl[1] >= MONOCHROME_SATURATION_THRESHOLD && share >= 0.025f
+            hsl[1] >= 0.22f && hsl[2] in 0.12f..0.88f
         }
+        val totalAllPop = orderedSwatches.sumOf { it.population.toLong() }.coerceAtLeast(1L)
+        val totalColoredPop = chromaticSwatches.sumOf { it.population.toLong() }
 
-        if (!hasSignificantChroma) {
+        // Se la copertina è acromatica (< 3% di pixel cromatici), usa coppia neutra ghiaccio/ardesia
+        if (chromaticSwatches.isEmpty() || totalColoredPop.toFloat() < totalAllPop.toFloat() * 0.03f) {
             val dominantRgb = palette.dominantSwatch?.rgb ?: orderedSwatches.first().rgb
             val lighterRgb = (palette.lightMutedSwatch ?: orderedSwatches.maxByOrNull { s ->
                 ColorUtils.colorToHSL(s.rgb, hsl)
@@ -65,20 +67,37 @@ object AlbumPaletteExtractor {
             return buildMonochromeTheme(dominantRgb, lighterRgb)
         }
 
-        // Copertina cromatica: estrai i 2 colori più rappresentativi e distinti
-        val bgSwatch1 = selectPrimaryBgSwatch(palette, orderedSwatches, totalPopulation)
-        val bgHsl1 = FloatArray(3).also { ColorUtils.colorToHSL(bgSwatch1.rgb, it) }
+        // Colore 1 (Primario): miglior punteggio combinato population * (0.4f + saturation)
+        val scoredSwatches = chromaticSwatches.map { swatch ->
+            val swatchHsl = FloatArray(3).also { ColorUtils.colorToHSL(swatch.rgb, it) }
+            val score = swatch.population.toFloat() * (0.4f + swatchHsl[1])
+            Triple(swatch, swatchHsl, score)
+        }.sortedByDescending { it.third }
 
-        val bgSwatch2 = selectDistinctSecondaryBgSwatch(orderedSwatches, bgSwatch1, bgHsl1)
-        val bgColor1 = normalizeBackgroundColor(bgSwatch1.rgb, preferDarker = false)
-        val bgColor2 = if (bgSwatch2 != null) {
-            val normalized2 = normalizeBackgroundColor(bgSwatch2.rgb, preferDarker = true)
-            ensureDistinctBackgroundPair(bgColor1, normalized2)
-        } else {
-            deriveSecondaryBackground(bgColor1)
+        val (primarySwatch, rawHsl1, _) = scoredSwatches.first()
+
+        // Colore 2 (Secondario reale): distanza Hue >= 42° e presenza reale nella copertina (>=12% pop. cromatica e >=18% del primario)
+        val distinctSecond = scoredSwatches.drop(1).firstOrNull { (candSwatch, candHsl, _) ->
+            hueDistance(rawHsl1[0], candHsl[0]) >= 42f &&
+                candSwatch.population.toFloat() >= totalColoredPop.toFloat() * 0.12f &&
+                candSwatch.population.toFloat() >= primarySwatch.population.toFloat() * 0.18f
         }
 
-        // 3° colore distinto per la riga lyrics attiva (contrasto WCAG >= 6.0 contro ENTRAMBI bgColor1 e bgColor2)
+        val bgColor1 = normalizeGlassColor(rawHsl1)
+        val hasDistinctSecond = distinctSecond != null
+        val bgColor2 = if (distinctSecond != null) {
+            normalizeGlassColor(distinctSecond.second)
+        } else {
+            // Fallback monocolore fedele: stessa Hue del Colore 1 (zero rotazione +30°), variante più profonda e scura
+            ColorUtils.HSLToColor(
+                floatArrayOf(
+                    rawHsl1[0],
+                    (rawHsl1[1] * 0.75f).coerceIn(0.35f, 0.70f),
+                    0.26f
+                )
+            )
+        }
+
         val rawLyricColor = selectThirdAccentColor(
             palette = palette,
             orderedSwatches = orderedSwatches,
@@ -92,22 +111,23 @@ object AlbumPaletteExtractor {
             minRatio = MIN_WCAG_LYRIC_CONTRAST
         )
 
-        val ringSource = palette.vibrantSwatch?.rgb
-            ?: palette.lightVibrantSwatch?.rgb
-            ?: rawLyricColor
-        val ringAccentColor = enforceDualContrastRatio(
-            fgColor = ringSource,
-            bgColor1 = bgColor1,
-            bgColor2 = bgColor2,
-            minRatio = 4.5
-        )
-
         return ExtractedAlbumTheme(
             bgColor1 = bgColor1,
             bgColor2 = bgColor2,
             lyricColor = lyricColor,
-            ringAccentColor = ringAccentColor
+            ringAccentColor = bgColor1,
+            hasDistinctSecondColor = hasDistinctSecond,
+            isAchromatic = false
         )
+    }
+
+    private fun normalizeGlassColor(rawHsl: FloatArray): Int {
+        val normalized = floatArrayOf(
+            rawHsl[0],
+            rawHsl[1].coerceIn(0.60f, 0.94f),
+            rawHsl[2].coerceIn(0.42f, 0.58f)
+        )
+        return ColorUtils.HSLToColor(normalized)
     }
 
     private fun buildMonochromeTheme(
@@ -115,29 +135,17 @@ object AlbumPaletteExtractor {
         lighterHint: Int?
     ): ExtractedAlbumTheme {
         val hsl1 = FloatArray(3).also { ColorUtils.colorToHSL(dominantRgb, it) }
-        hsl1[1] = hsl1[1].coerceIn(0f, 0.09f)
-        hsl1[2] = hsl1[2].coerceIn(0.13f, 0.22f)
-        val bgColor1 = ColorUtils.HSLToColor(hsl1)
-
-        val hsl2 = floatArrayOf(
-            hsl1[0],
-            (hsl1[1] * 0.85f).coerceIn(0f, 0.08f),
-            if (hsl1[2] >= 0.175f) {
-                (hsl1[2] - 0.065f).coerceIn(MIN_BG_LIGHTNESS, MAX_BG_LIGHTNESS)
-            } else {
-                (hsl1[2] + 0.075f).coerceIn(MIN_BG_LIGHTNESS, MAX_BG_LIGHTNESS)
-            }
-        )
-        val bgColor2 = ColorUtils.HSLToColor(hsl2)
+        val neutralHue = if (hsl1[1] > 0.01f) hsl1[0] else 212f
+        val bgColor1 = ColorUtils.HSLToColor(floatArrayOf(neutralHue, 0.05f, 0.55f))
+        val bgColor2 = ColorUtils.HSLToColor(floatArrayOf(neutralHue, 0.05f, 0.28f))
 
         val lyricHsl = FloatArray(3)
         if (lighterHint != null) {
             ColorUtils.colorToHSL(lighterHint, lyricHsl)
         } else {
-            lyricHsl[0] = hsl1[0]
-            lyricHsl[1] = hsl1[1]
+            lyricHsl[0] = neutralHue
         }
-        lyricHsl[1] = lyricHsl[1].coerceIn(0.02f, 0.08f)
+        lyricHsl[1] = 0.05f
         lyricHsl[2] = 0.91f
         val lyricCandidate = ColorUtils.HSLToColor(lyricHsl)
         val lyricColor = enforceDualContrastRatio(
@@ -151,7 +159,9 @@ object AlbumPaletteExtractor {
             bgColor1 = bgColor1,
             bgColor2 = bgColor2,
             lyricColor = lyricColor,
-            ringAccentColor = lyricColor
+            ringAccentColor = lyricColor,
+            hasDistinctSecondColor = false,
+            isAchromatic = true
         )
     }
 

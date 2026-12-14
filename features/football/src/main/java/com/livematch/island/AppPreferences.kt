@@ -41,6 +41,7 @@ object AppPreferences {
     private const val KEY_SILENCE_DUPLICATE = "silence_duplicate"
     private const val KEY_RIGHT_NO_CREST_FALLBACK = "right_no_crest_fallback"
     private const val KEY_GOAL_HIGHLIGHT_SECONDS = "goal_highlight_seconds"
+    private const val KEY_SCOREBOARD_REFRESH_SECONDS = "scoreboard_refresh_seconds"
     private const val KEY_BATTERY_STEP_DONE = "battery_step_done"
     private const val KEY_AUTOSTART_STEP_DONE = "autostart_step_done"
     private const val KEY_LAST_CRASH = "last_uncaught_crash"
@@ -48,9 +49,10 @@ object AppPreferences {
     private const val KEY_SHADER_PENDING_FRAME = "shader_pending_frame"
     private const val KEY_PILL_DISPLAY_MODE = "pill_display_mode"
 
-    const val DEFAULT_GOAL_HIGHLIGHT_SECONDS = 6
+    const val DEFAULT_GOAL_HIGHLIGHT_SECONDS = 4
     const val MIN_GOAL_HIGHLIGHT_SECONDS = 3
-    const val MAX_GOAL_HIGHLIGHT_SECONDS = 12
+    const val MAX_GOAL_HIGHLIGHT_SECONDS = 5
+    val SCOREBOARD_REFRESH_OPTIONS_SECONDS = listOf(15, 20, 30)
 
     @Volatile
     private var prefs: SharedPreferences? = null
@@ -66,6 +68,7 @@ object AppPreferences {
     val silenceDuplicate = MutableStateFlow(false)
     val rightSideNoCrestFallback = MutableStateFlow(false)
     val goalHighlightSeconds = MutableStateFlow(DEFAULT_GOAL_HIGHLIGHT_SECONDS)
+    val scoreboardRefreshSeconds = MutableStateFlow(20)
     val batteryStepDone = MutableStateFlow(false)
     val autoStartStepDone = MutableStateFlow(false)
     val lastUncaughtCrash = MutableStateFlow("")
@@ -109,6 +112,8 @@ object AppPreferences {
         rightSideNoCrestFallback.value = safeBoolean(sp, KEY_RIGHT_NO_CREST_FALLBACK, false)
         goalHighlightSeconds.value = safeInt(sp, KEY_GOAL_HIGHLIGHT_SECONDS, DEFAULT_GOAL_HIGHLIGHT_SECONDS)
             .coerceIn(MIN_GOAL_HIGHLIGHT_SECONDS, MAX_GOAL_HIGHLIGHT_SECONDS)
+        scoreboardRefreshSeconds.value = safeInt(sp, KEY_SCOREBOARD_REFRESH_SECONDS, 20)
+            .takeIf { it in SCOREBOARD_REFRESH_OPTIONS_SECONDS } ?: 20
         batteryStepDone.value = safeBoolean(sp, KEY_BATTERY_STEP_DONE, false)
         autoStartStepDone.value = safeBoolean(sp, KEY_AUTOSTART_STEP_DONE, false)
         lastUncaughtCrash.value = safeString(sp, KEY_LAST_CRASH, "")
@@ -186,6 +191,13 @@ object AppPreferences {
         val clamped = seconds.coerceIn(MIN_GOAL_HIGHLIGHT_SECONDS, MAX_GOAL_HIGHLIGHT_SECONDS)
         goalHighlightSeconds.value = clamped
         prefs?.edit()?.putInt(KEY_GOAL_HIGHLIGHT_SECONDS, clamped)?.apply()
+    }
+
+    fun setScoreboardRefreshSeconds(context: Context, seconds: Int) {
+        init(context)
+        val selected = seconds.takeIf { it in SCOREBOARD_REFRESH_OPTIONS_SECONDS } ?: 20
+        scoreboardRefreshSeconds.value = selected
+        prefs?.edit()?.putInt(KEY_SCOREBOARD_REFRESH_SECONDS, selected)?.apply()
     }
 
     fun markBatteryStepDone(context: Context, done: Boolean = true) {

@@ -23,6 +23,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
 
 data class IngestResult(
     val match: LiveMatch,
@@ -43,9 +44,49 @@ object MatchStateRepository {
     private const val MAX_RAW_LOGS = 10
     private const val MAX_TIMELINE_EVENTS = 25
 
+    private data class GoalConfirmationState(
+        val epoch: Long = 0L,
+        val lastNotifiedScoreKey: String = "",
+        val lastDisallowedAtMs: Long = 0L
+    )
+
     private val lock = Any()
     private val matchesMap = LinkedHashMap<String, LiveMatch>()
+    private val goalConfirmationByMatch = HashMap<String, GoalConfirmationState>()
+    private val pendingScoreRegressionByMatch = HashMap<String, Pair<String, Long>>()
+
+    private fun isConfirmedScoreRegressionLocked(
+        matchId: String,
+        newHome: Int,
+        newAway: Int,
+        lastGoalAtMs: Long,
+        highlightUntilMs: Long,
+        nowMs: Long
+    ): Boolean {
+        if (highlightUntilMs > nowMs) {
+            pendingScoreRegressionByMatch.remove(matchId)
+            return false
+        }
+        if (lastGoalAtMs > 0L && (nowMs - lastGoalAtMs) in 0L until 12_000L) {
+            pendingScoreRegressionByMatch.remove(matchId)
+            return false
+        }
+        val key = "$newHome-$newAway"
+        val pending = pendingScoreRegressionByMatch[matchId]
+        if (pending == null || pending.first != key) {
+            pendingScoreRegressionByMatch[matchId] = key to nowMs
+            return false
+        }
+        if ((nowMs - pending.second) < 6_000L) {
+            return false
+        }
+        pendingScoreRegressionByMatch.remove(matchId)
+        return true
+    }
     private var appContext: Context? = null
+    private val persistExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "MatchStatePersist").apply { isDaemon = true }
+    }
 
     private val _matches = MutableStateFlow<List<LiveMatch>>(emptyList())
     val matches: StateFlow<List<LiveMatch>> = _matches.asStateFlow()
@@ -68,6 +109,7 @@ object MatchStateRepository {
         synchronized(lock) {
             appContext = null
             matchesMap.clear()
+            goalConfirmationByMatch.clear()
             _matches.value = emptyList()
             _activeMatchId.value = null
             _rawLogs.value = emptyList()
@@ -95,6 +137,12 @@ object MatchStateRepository {
             if (duplicateRecent) return
             val updated = listOf(entry) + _rawLogs.value.take(MAX_RAW_LOGS - 1)
             _rawLogs.value = updated
+        }
+    }
+
+    fun clearRawNotificationLogs() {
+        synchronized(lock) {
+            _rawLogs.value = emptyList()
         }
     }
 
@@ -331,11 +379,19 @@ object MatchStateRepository {
 
             // Existing match: handle 120s Goal Enrichment without false duplicates
             val sameScore = parsed.homeScore == existing.homeScore && parsed.awayScore == existing.awayScore
+            val currentConf = goalConfirmationByMatch[matchId]
+            val scoreAlreadyNotified = currentConf == null ||
+                currentConf.lastNotifiedScoreKey.isEmpty() ||
+                currentConf.lastNotifiedScoreKey == "${existing.homeScore}-${existing.awayScore}"
             val lastGoalEvent = existing.timeline.firstOrNull {
-                it.type == MatchEventType.GOAL &&
+                (it.type == MatchEventType.GOAL || it.type == MatchEventType.PENALTY_SCORED) &&
                     (parsed.eventSide == EventSide.NEUTRAL || it.side == parsed.eventSide || it.side == EventSide.NEUTRAL)
-            } ?: existing.timeline.firstOrNull { it.type == MatchEventType.GOAL }
+            } ?: existing.timeline.firstOrNull {
+                it.type == MatchEventType.GOAL || it.type == MatchEventType.PENALTY_SCORED
+            }
             val withinEnrichmentWindow = lastGoalEvent != null &&
+                scoreAlreadyNotified &&
+                (currentConf?.lastDisallowedAtMs == 0L || (lastGoalEvent.timestampMs >= (currentConf?.lastDisallowedAtMs ?: 0L))) &&
                 (nowMs - lastGoalEvent.timestampMs) in 0L..GOAL_ENRICHMENT_WINDOW_MS
 
             if (sameScore && withinEnrichmentWindow &&
@@ -417,25 +473,58 @@ object MatchStateRepository {
 
             // VAR / Disallowed goal handling
             if (parsed.eventType == MatchEventType.VAR_DISALLOWED) {
-                val newHome = if (parsed.hasExplicitScore) parsed.homeScore else existing.homeScore
-                val newAway = if (parsed.hasExplicitScore) parsed.awayScore else existing.awayScore
+                val inferredSide = when {
+                    parsed.eventSide != EventSide.NEUTRAL -> parsed.eventSide
+                    existing.lastGoalSide != null && existing.lastGoalSide != EventSide.NEUTRAL -> existing.lastGoalSide
+                    else -> existing.timeline.firstOrNull {
+                        (it.type == MatchEventType.GOAL || it.type == MatchEventType.PENALTY_SCORED) &&
+                            (nowMs - it.timestampMs) in 0L..300_000L
+                    }?.side ?: EventSide.NEUTRAL
+                }
+                val newHome = when {
+                    parsed.hasExplicitScore -> parsed.homeScore
+                    inferredSide == EventSide.HOME && existing.homeScore > 0 -> existing.homeScore - 1
+                    else -> existing.homeScore
+                }
+                val newAway = when {
+                    parsed.hasExplicitScore -> parsed.awayScore
+                    inferredSide == EventSide.AWAY && existing.awayScore > 0 -> existing.awayScore - 1
+                    else -> existing.awayScore
+                }
+                val disallowedGoalToRemove = existing.timeline.firstOrNull { ev ->
+                    (ev.type == MatchEventType.GOAL || ev.type == MatchEventType.PENALTY_SCORED) &&
+                        (nowMs - ev.timestampMs) in 0L..300_000L &&
+                        (inferredSide == EventSide.NEUTRAL || ev.side == inferredSide || ev.side == EventSide.NEUTRAL)
+                }
+                val baseTimeline = if (disallowedGoalToRemove != null) {
+                    existing.timeline.filterNot { it.id == disallowedGoalToRemove.id }
+                } else {
+                    existing.timeline
+                }
                 val varEvent = MatchEvent(
                     id = UUID.randomUUID().toString(),
                     type = MatchEventType.VAR_DISALLOWED,
-                    side = parsed.eventSide,
+                    side = inferredSide,
                     minuteDisplay = minuteLabel,
                     description = parsed.scorerOrDetail,
                     timestampMs = nowMs
                 )
                 val varAlert = buildPillEventAlert(
                     eventType = MatchEventType.VAR_DISALLOWED,
-                    side = parsed.eventSide,
+                    side = inferredSide,
                     homeColorHex = existing.homeColorHex,
                     awayColorHex = existing.awayColorHex,
                     addedMinutes = 0,
                     goalDurationMs = goalHighlightDurationMs,
                     nowMs = nowMs
                 )
+                val prevConf = goalConfirmationByMatch[matchId] ?: GoalConfirmationState()
+                goalConfirmationByMatch[matchId] = prevConf.copy(
+                    epoch = prevConf.epoch + 1L,
+                    lastNotifiedScoreKey = "",
+                    lastDisallowedAtMs = nowMs
+                )
+                RecentNotificationDeduplicator.clearForMatch(existing.homeTeam, existing.awayTeam)
                 val updated = existing.copy(
                     homeScore = newHome,
                     awayScore = newAway,
@@ -443,7 +532,12 @@ object MatchStateRepository {
                     anchorMinute = if (parsed.minute != null) resolvedMinute else existing.anchorMinute,
                     anchorAddedMinute = if (parsed.minute != null) resolvedAdded else existing.anchorAddedMinute,
                     anchorTimestampMs = if (parsed.minute != null) nowMs else existing.anchorTimestampMs,
-                    timeline = EventMerger.mergeSingleEvent(existing.timeline, varEvent, MAX_TIMELINE_EVENTS),
+                    timeline = reconcileGoalTimeline(
+                        EventMerger.mergeSingleEvent(baseTimeline, varEvent, MAX_TIMELINE_EVENTS),
+                        newHome,
+                        newAway
+                    ),
+                    lastGoalSide = null,
                     goalHighlightSide = null,
                     goalHighlightUntilMs = 0L,
                     activePillAlert = varAlert,
@@ -466,9 +560,68 @@ object MatchStateRepository {
             }
 
             val scoreIncreased = parsed.homeScore > existing.homeScore || parsed.awayScore > existing.awayScore
+            if (scoreIncreased || (parsed.homeScore == existing.homeScore && parsed.awayScore == existing.awayScore)) {
+                pendingScoreRegressionByMatch.remove(matchId)
+            }
             val scoreRegressed = parsed.eventType != MatchEventType.VAR_DISALLOWED &&
                 parsed.eventType != MatchEventType.FULLTIME &&
                 (parsed.homeScore < existing.homeScore || parsed.awayScore < existing.awayScore)
+
+            val lastGoalAtMs = existing.timeline
+                .lastOrNull { it.type == MatchEventType.GOAL || it.type == MatchEventType.PENALTY_SCORED }
+                ?.timestampMs ?: 0L
+            val isAuthoritativeScoreRegression = scoreRegressed &&
+                !parsed.isTimelineOnly &&
+                parsed.hasExplicitScore &&
+                parsed.eventType == MatchEventType.SCORE_UPDATE &&
+                (parsed.minute == null || parsed.minute >= (liveClock?.minute ?: existing.anchorMinute) - 2) &&
+                isConfirmedScoreRegressionLocked(
+                    matchId = matchId,
+                    newHome = parsed.homeScore,
+                    newAway = parsed.awayScore,
+                    lastGoalAtMs = lastGoalAtMs,
+                    highlightUntilMs = existing.goalHighlightUntilMs,
+                    nowMs = nowMs
+                )
+
+            if (isAuthoritativeScoreRegression) {
+                val prevConf = goalConfirmationByMatch[matchId] ?: GoalConfirmationState()
+                goalConfirmationByMatch[matchId] = prevConf.copy(
+                    epoch = prevConf.epoch + 1L,
+                    lastNotifiedScoreKey = "",
+                    lastDisallowedAtMs = nowMs
+                )
+                RecentNotificationDeduplicator.clearForMatch(existing.homeTeam, existing.awayTeam)
+                val regressedHome = parsed.homeScore
+                val regressedAway = parsed.awayScore
+                val trimmedTimeline = existing.timeline.filterNot { ev ->
+                    (ev.type == MatchEventType.GOAL || ev.type == MatchEventType.PENALTY_SCORED) &&
+                        (nowMs - ev.timestampMs) in 0L..180_000L &&
+                        ((regressedHome < existing.homeScore && ev.side == EventSide.HOME) ||
+                            (regressedAway < existing.awayScore && ev.side == EventSide.AWAY))
+                }
+                val regressedMatch = existing.copy(
+                    homeScore = regressedHome,
+                    awayScore = regressedAway,
+                    timeline = reconcileGoalTimeline(trimmedTimeline, regressedHome, regressedAway),
+                    lastGoalSide = null,
+                    goalHighlightSide = null,
+                    goalHighlightUntilMs = 0L,
+                    activePillAlert = existing.activePillAlert?.takeIf {
+                        it.type != MatchEventType.GOAL && it.type != MatchEventType.PENALTY_SCORED && it.isActive(nowMs)
+                    },
+                    updatedAtMs = nowMs
+                )
+                matchesMap[matchId] = regressedMatch
+                emitAndPersistLocked()
+                return IngestResult(
+                    match = regressedMatch,
+                    changed = true,
+                    isCriticalEvent = false,
+                    goalHighlightTriggered = false,
+                    isEnrichmentOnly = false
+                )
+            }
 
             if (scoreRegressed) {
                 // Stacked older event: backfill into timeline via EventMerger without regressing score/clock
@@ -539,8 +692,18 @@ object MatchStateRepository {
             val allowScoreDeltaGoal = parsed.eventType == MatchEventType.GOAL ||
                 parsed.eventType == MatchEventType.PENALTY_SCORED ||
                 parsed.eventType == MatchEventType.SCORE_UPDATE
-            val newGoalTriggered = ((parsed.eventType == MatchEventType.GOAL || parsed.eventType == MatchEventType.PENALTY_SCORED) && (scoreIncreased || !withinEnrichmentWindow)) ||
+            val recentlyDisallowed = currentConf != null &&
+                currentConf.lastDisallowedAtMs > 0L &&
+                (nowMs - currentConf.lastDisallowedAtMs) in 0L..180_000L &&
+                currentConf.lastNotifiedScoreKey.isEmpty()
+            val newGoalTriggered = ((parsed.eventType == MatchEventType.GOAL || parsed.eventType == MatchEventType.PENALTY_SCORED) && (scoreIncreased || !withinEnrichmentWindow || recentlyDisallowed)) ||
                 (scoreIncreased && allowScoreDeltaGoal)
+            if (newGoalTriggered) {
+                val prevConf = goalConfirmationByMatch[matchId] ?: GoalConfirmationState()
+                goalConfirmationByMatch[matchId] = prevConf.copy(
+                    lastNotifiedScoreKey = "${parsed.homeScore}-${parsed.awayScore}"
+                )
+            }
             val resolvedTimelineType = if (parsed.eventType == MatchEventType.SCORE_UPDATE && scoreIncreased) {
                 MatchEventType.GOAL
             } else {
@@ -811,6 +974,23 @@ object MatchStateRepository {
         }
     }
 
+    fun dismissActiveAlert(matchId: String? = null): Boolean {
+        synchronized(lock) {
+            val targetId = matchId?.takeIf { it.isNotBlank() } ?: _activeMatchId.value ?: return false
+            val existing = matchesMap[targetId] ?: return false
+            if (existing.activePillAlert == null && existing.goalHighlightSide == null && existing.goalHighlightUntilMs == 0L) {
+                return false
+            }
+            matchesMap[targetId] = existing.copy(
+                goalHighlightSide = null,
+                goalHighlightUntilMs = 0L,
+                activePillAlert = null
+            )
+            emitAndPersistLocked()
+            return true
+        }
+    }
+
     fun ingestEspnLiveCandidate(
         candidate: EspnLiveMatchCandidate,
         nowMs: Long = System.currentTimeMillis()
@@ -939,7 +1119,21 @@ object MatchStateRepository {
             val current = matchesMap[matchId] ?: return false
 
             val scoreIncreased = candidate.homeScore > current.homeScore || candidate.awayScore > current.awayScore
-            val scoreDecreased = candidate.homeScore < current.homeScore || candidate.awayScore < current.awayScore
+            if (scoreIncreased || (candidate.homeScore == current.homeScore && candidate.awayScore == current.awayScore)) {
+                pendingScoreRegressionByMatch.remove(matchId)
+            }
+            val rawScoreDecreased = candidate.homeScore < current.homeScore || candidate.awayScore < current.awayScore
+            val lastGoalAtMs = current.timeline
+                .lastOrNull { it.type == MatchEventType.GOAL || it.type == MatchEventType.PENALTY_SCORED }
+                ?.timestampMs ?: 0L
+            val scoreDecreased = rawScoreDecreased && isConfirmedScoreRegressionLocked(
+                matchId = matchId,
+                newHome = candidate.homeScore,
+                newAway = candidate.awayScore,
+                lastGoalAtMs = lastGoalAtMs,
+                highlightUntilMs = current.goalHighlightUntilMs,
+                nowMs = nowMs
+            )
             val homeGoal = candidate.homeScore > current.homeScore
             val awayGoal = candidate.awayScore > current.awayScore
             val goalSide = when {
@@ -1373,10 +1567,21 @@ object MatchStateRepository {
 
     private fun persistSnapshotLocked() {
         val ctx = appContext ?: return
-        try {
-            val json = serializeToJson(matchesMap.values.toList(), _activeMatchId.value)
-            File(ctx.filesDir, STATE_FILE_NAME).writeText(json)
-        } catch (_: Throwable) {
+        val snapshot = matchesMap.values.toList()
+        val activeId = _activeMatchId.value
+        persistExecutor.execute {
+            try {
+                val json = serializeToJson(snapshot, activeId)
+                val targetFile = File(ctx.filesDir, STATE_FILE_NAME)
+                val tmpFile = File(ctx.filesDir, "$STATE_FILE_NAME.tmp")
+                tmpFile.writeText(json)
+                if (!tmpFile.renameTo(targetFile)) {
+                    targetFile.writeText(json)
+                    tmpFile.delete()
+                }
+            } catch (t: Throwable) {
+                android.util.Log.w("MatchStateRepository", "Errore persistenza snapshot match", t)
+            }
         }
     }
 
