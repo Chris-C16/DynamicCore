@@ -110,4 +110,84 @@ class WeatherApiClientTest {
         assertEquals(null, requests[1].queryParameter("models"))
         assertEquals(20.0, state.temp, 0.01)
     }
+
+    @Test
+    fun `parses daily min max, isDay, locationShort, rainSummary and next 4 hourlySlots`() {
+        val json = """
+            {
+              "current": {
+                "time": "2026-12-16T14:15",
+                "temperature_2m": 16.6,
+                "weather_code": 2,
+                "precipitation": 0.0,
+                "is_day": 1
+              },
+              "daily": {
+                "temperature_2m_min": [9.4, 8.0],
+                "temperature_2m_max": [18.7, 17.5]
+              },
+              "minutely_15": {
+                "precipitation": [0.0, 0.0, 0.0, 0.0, 0.0]
+              },
+              "hourly": {
+                "time": [
+                  "2026-12-16T13:00",
+                  "2026-12-16T14:00",
+                  "2026-12-16T15:00",
+                  "2026-12-16T16:00",
+                  "2026-12-16T17:00",
+                  "2026-12-16T18:00",
+                  "2026-12-16T19:00"
+                ],
+                "temperature_2m": [15.0, 16.2, 16.8, 15.4, 14.1, 13.0, 12.2],
+                "weather_code": [1, 2, 2, 3, 61, 61, 3],
+                "is_day": [1, 1, 1, 1, 0, 0, 0]
+              }
+            }
+        """.trimIndent()
+
+        val state = client.parseForecastJson(json, "Meteo · Roma")
+
+        assertEquals("Roma", state.locationShort)
+        assertEquals(17, state.tempC)
+        assertEquals(9, state.minTempC)
+        assertEquals(19, state.maxTempC)
+        assertEquals(2, state.wmoCode)
+        assertTrue(state.isDay)
+        assertEquals("Poco nuvoloso", state.conditionLabel)
+        assertEquals("Nessuna pioggia nei 60 min", state.rainSummary)
+        assertEquals(4, state.hourlySlots.size)
+        assertEquals(WeatherHourlySlot("15:00", 17, 2, true), state.hourlySlots[0])
+        assertEquals(WeatherHourlySlot("16:00", 15, 3, true), state.hourlySlots[1])
+        assertEquals(WeatherHourlySlot("17:00", 14, 61, false), state.hourlySlots[2])
+        assertEquals(WeatherHourlySlot("18:00", 13, 61, false), state.hourlySlots[3])
+    }
+
+    @Test
+    fun `derives hourly isDay from hour when hourly is_day array is missing`() {
+        val json = """
+            {
+              "current": {
+                "time": "2026-12-16T17:00",
+                "temperature_2m": 12.0,
+                "weather_code": 0,
+                "is_day": 1
+              },
+              "hourly": {
+                "time": [
+                  "2026-12-16T17:00",
+                  "2026-12-16T18:00",
+                  "2026-12-16T19:00"
+                ],
+                "temperature_2m": [12.0, 11.0, 10.0],
+                "weather_code": [0, 0, 0]
+              }
+            }
+        """.trimIndent()
+
+        val state = client.parseForecastJson(json, "Torino")
+        assertEquals(2, state.hourlySlots.size)
+        assertEquals(WeatherHourlySlot("18:00", 11, 0, false), state.hourlySlots[0])
+        assertEquals(WeatherHourlySlot("19:00", 10, 0, false), state.hourlySlots[1])
+    }
 }

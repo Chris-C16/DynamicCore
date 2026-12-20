@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Light cloud -->
+    <path android:pathData="M11.1,29 H34 C37.87,29 41,25.87 41,22 C41,18.48 38.41,15.56 35.03,15.07 C34.08,9.92 29.55,6 24,6 C17.92,6 13,10.92 13,17 C13,17.18 13.01,17.36 13.02,17.54 C9.61,18.25 7,21.28 7,24.9 C7,27.16 8.84,29 11.1,29 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="24"
+                android:endY="29"
+                android:startX="24"
+                android:startY="6"
+                android:type="linear">
+                <item
+                    android:color="#FFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#D8E4F2"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 3 ice snowflakes (#E0F2FE) -->
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M16,33.2 L16.8,35.4 L19.1,34.7 L17.6,36.6 L19.1,38.5 L16.8,37.8 L16,40.0 L15.2,37.8 L12.9,38.5 L14.4,36.6 L12.9,34.7 L15.2,35.4 Z" />
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M24,35.2 L24.8,37.4 L27.1,36.7 L25.6,38.6 L27.1,40.5 L24.8,39.8 L24,42.0 L23.2,39.8 L20.9,40.5 L22.4,38.6 L20.9,36.7 L23.2,37.4 Z" />
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M32,33.2 L32.8,35.4 L35.1,34.7 L33.6,36.6 L35.1,38.5 L32.8,37.8 L32,40.0 L31.2,37.8 L28.9,38.5 L30.4,36.6 L28.9,34.7 L31.2,35.4 Z" />
+
+</vector>

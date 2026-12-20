@@ -133,6 +133,9 @@ data class LiveMatch(
     val homeRank: Int? = null,
     val awayRank: Int? = null,
     val isKnockout: Boolean = false,
+    val competitionInfo: String? = null,
+    val lastScorerText: String? = null,
+    val lastGoalAtMs: Long = 0L,
     val isDemo: Boolean = false,
     val updatedAtMs: Long = anchorTimestampMs,
     val startedAtMs: Long = anchorTimestampMs
@@ -172,13 +175,31 @@ data class LiveMatch(
 
     fun latestEvent(): MatchEvent? = timeline.firstOrNull()
 
-    fun latestEventSummary(): String {
-        return timeline.firstOrNull()?.formatCleanSummaryForIsland() ?: when (period) {
+    fun latestRealEvent(): MatchEvent? = timeline.firstOrNull { ev ->
+        !(ev.type == MatchEventType.KICKOFF &&
+            ev.description.equals("Agganciata live da ESPN", ignoreCase = true))
+    }
+
+    fun latestEventSummary(liveClockLabel: String? = null): String {
+        val ev = latestRealEvent()
+        if (ev != null) {
+            val base = ev.formatCleanSummaryForIsland()
+            return when (ev.type) {
+                MatchEventType.GOAL, MatchEventType.PENALTY_SCORED ->
+                    if (base.startsWith("⚽")) base else "⚽ $base"
+                MatchEventType.YELLOW_CARD ->
+                    if (base.startsWith("🟨")) base else "🟨 $base"
+                MatchEventType.RED_CARD, MatchEventType.DOUBLE_YELLOW ->
+                    if (base.startsWith("🟥")) base else "🟥 $base"
+                else -> base
+            }
+        }
+        return when (period) {
             MatchPeriod.HALF_TIME -> "Intervallo"
-            MatchPeriod.FULL_TIME -> "Fine partita"
+            MatchPeriod.FULL_TIME -> "Partita terminata"
             MatchPeriod.PENALTIES -> "Calci di rigore"
             MatchPeriod.EXTRA_TIME -> "Tempi supplementari"
-            else -> "Partita in corso"
+            else -> if (!liveClockLabel.isNullOrBlank()) "$liveClockLabel · In corso" else "Partita in corso"
         }
     }
 

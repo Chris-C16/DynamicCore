@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="168dp"
+            android:viewportWidth="360"
+            android:viewportHeight="168">
+            <group
+                android:name="rain_layer_1"
+                android:translateX="14"
+                android:translateY="-50">
+                <path
+                    android:fillColor="#00000000"
+                    android:pathData="M 118,10 L 110,32 M 156,28 L 148,50 M 196,8 L 188,30 M 234,36 L 226,58 M 274,14 L 266,36 M 312,30 L 304,52 M 344,10 L 336,32 M 136,84 L 128,106 M 176,96 L 168,118 M 216,80 L 208,102 M 256,94 L 248,116 M 296,82 L 288,104 M 332,96 L 324,118"
+                    android:strokeAlpha="0.38"
+                    android:strokeColor="#7DD3FC"
+                    android:strokeLineCap="round"
+                    android:strokeWidth="2.0" />
+            </group>
+            <group
+                android:name="rain_layer_2"
+                android:translateX="14"
+                android:translateY="-50">
+                <path
+                    android:fillColor="#00000000"
+                    android:pathData="M 138,20 L 130,42 M 178,42 L 170,64 M 218,18 L 210,40 M 254,48 L 246,70 M 294,24 L 286,46 M 328,44 L 320,66 M 154,102 L 146,124 M 198,112 L 190,134 M 240,100 L 232,122 M 280,114 L 272,136 M 318,104 L 310,126"
+                    android:strokeAlpha="0.30"
+                    android:strokeColor="#38BDF8"
+                    android:strokeLineCap="round"
+                    android:strokeWidth="1.8" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="rain_layer_1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1050"
+                    android:interpolator="@android:anim/linear_interpolator"
+                    android:propertyName="translateY"
+                    android:repeatCount="infinite"
+                    android:valueFrom="-50"
+                    android:valueTo="130"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1050"
+                    android:interpolator="@android:anim/linear_interpolator"
+                    android:propertyName="translateX"
+                    android:repeatCount="infinite"
+                    android:valueFrom="18"
+                    android:valueTo="-22"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="rain_layer_2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1150"
+                    android:interpolator="@android:anim/linear_interpolator"
+                    android:propertyName="translateY"
+                    android:repeatCount="infinite"
+                    android:startOffset="450"
+                    android:valueFrom="-50"
+                    android:valueTo="130"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1150"
+                    android:interpolator="@android:anim/linear_interpolator"
+                    android:propertyName="translateX"
+                    android:repeatCount="infinite"
+                    android:startOffset="450"
+                    android:valueFrom="18"
+                    android:valueTo="-22"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

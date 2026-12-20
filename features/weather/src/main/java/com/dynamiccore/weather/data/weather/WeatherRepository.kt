@@ -2,6 +2,7 @@ package com.dynamiccore.weather.data.weather
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.Keep
 import com.dynamiccore.core.DynamicCoreControlStore
 import com.dynamiccore.weather.ui.weather.WeatherIslandNotifier
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -15,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+@Keep
 object WeatherRepository {
     private val scope = CoroutineScope(
         SupervisorJob() +
@@ -26,7 +28,9 @@ object WeatherRepository {
     private val apiClient = WeatherApiClient()
     private val refreshMutex = Mutex()
 
+    @Keep
     private val _state = MutableStateFlow<WeatherState?>(null)
+    @get:Keep
     val state: StateFlow<WeatherState?> = _state.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
@@ -35,6 +39,7 @@ object WeatherRepository {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    @Keep
     fun refreshAsync(context: Context, force: Boolean = false) {
         val appCtx = context.applicationContext
         scope.launch {

@@ -2,12 +2,14 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/island_lyrics_root"
     android:layout_width="match_parent"
-    android:layout_height="172dp"
-    android:background="@android:color/transparent"
-    android:clipChildren="false"
-    android:clipToPadding="false"
+    android:layout_height="@dimen/island_expanded_height"
+    android:background="@drawable/bg_island_lyrics_clip_mask"
+    android:clipChildren="true"
+    android:clipToOutline="true"
+    android:clipToPadding="true"
     android:padding="0dp">
 
+    <!-- LAYER 0: Sfondo Mesh traslucido (alpha 98/255 = 38%) -->
     <ImageView
         android:id="@+id/bg_five_color_mesh"
         android:layout_width="match_parent"
@@ -17,6 +19,7 @@
         android:focusable="false"
         android:scaleType="fitXY" />
 
+    <!-- LAYER 2: Contenuto 3-Zone Flex -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -26,49 +29,35 @@
         android:clipToPadding="false"
         android:focusable="false"
         android:orientation="vertical"
-        android:paddingStart="12dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="10dp">
+        android:paddingStart="14dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="12dp">
 
-        <!-- Fascia 1: Top Bar -->
+        <!-- ZONA 1: Header (32dp) con clearance a sinistra per ancora ⇄ -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="34dp"
+            android:layout_height="32dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/btn_switch_island_mode"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:background="@drawable/bg_airy_circle_btn"
-                android:clickable="true"
-                android:contentDescription="Modulo successivo"
-                android:focusable="true"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:padding="7dp"
-                android:text="⇄"
-                android:textColor="#FFFFFFFF"
-                android:textSize="14sp" />
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/island_header_clearance_start">
 
             <TextView
                 android:id="@+id/tv_track_header"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
                 android:maxLines="1"
-                android:shadowColor="#99000000"
+                android:shadowColor="#80000000"
                 android:shadowDy="1"
-                android:shadowRadius="2"
+                android:shadowRadius="3"
                 android:singleLine="true"
                 android:textColor="#F2FFFFFF"
-                android:textSize="12sp" />
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/tv_lossless_badge"
@@ -89,11 +78,10 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Fascia 2: Area Centrale -->
+        <!-- ZONA 2: Area Centrale elastica (weight=1) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_marginTop="6dp"
             android:layout_weight="1"
             android:gravity="center_vertical"
             android:orientation="horizontal">
@@ -113,12 +101,12 @@
                     android:fontFamily="sans-serif"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:shadowColor="#B3000000"
+                    android:shadowColor="#80000000"
                     android:shadowDy="1"
-                    android:shadowRadius="2.5"
+                    android:shadowRadius="3"
                     android:singleLine="true"
-                    android:textColor="#8CFFFFFF"
-                    android:textSize="10.5sp" />
+                    android:textColor="#99FFFFFF"
+                    android:textSize="11.5sp" />
 
                 <TextView
                     android:id="@+id/tv_lyric_curr"
@@ -126,17 +114,18 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:layout_marginBottom="2dp"
+                    android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
                     android:lineSpacingMultiplier="1.08"
-                    android:maxLines="3"
-                    android:shadowColor="#CC000000"
+                    android:maxLines="2"
+                    android:shadowColor="#80000000"
                     android:shadowDx="0"
-                    android:shadowDy="1.0"
-                    android:shadowRadius="1.5"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
                     android:singleLine="false"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="15.5sp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -147,12 +136,12 @@
                     android:fontFamily="sans-serif"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:shadowColor="#B3000000"
+                    android:shadowColor="#80000000"
                     android:shadowDy="1"
-                    android:shadowRadius="2.5"
+                    android:shadowRadius="3"
                     android:singleLine="true"
-                    android:textColor="#8CFFFFFF"
-                    android:textSize="10.5sp" />
+                    android:textColor="#99FFFFFF"
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <FrameLayout
@@ -171,7 +160,7 @@
 
                 <ProgressBar
                     android:id="@+id/pb_track_progress"
-                    style="?android:attr/progressBarStyleHorizontal"
+                    style="@android:style/Widget.ProgressBar.Horizontal"
                     android:layout_width="64dp"
                     android:layout_height="64dp"
                     android:layout_gravity="center"
@@ -194,15 +183,13 @@
             </FrameLayout>
         </LinearLayout>
 
-        <!-- Fascia 3: Bottom Bar -->
+        <!-- ZONA 3: Bottom Bar (30dp) -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="34dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="30dp"
             android:clipChildren="false"
             android:clipToPadding="false"
             android:gravity="center_vertical"
-            android:minHeight="34dp"
             android:orientation="horizontal">
 
             <LinearLayout
@@ -229,14 +216,14 @@
 
                 <ImageView
                     android:id="@+id/btn_play_pause"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
                     android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_pill_circle_btn"
                     android:clickable="true"
                     android:contentDescription="Play o Pausa"
                     android:focusable="true"
-                    android:padding="7dp"
+                    android:padding="6dp"
                     android:scaleType="fitCenter" />
 
                 <ImageView
@@ -306,4 +293,36 @@
         </LinearLayout>
 
     </LinearLayout>
+
+    <!-- LAYER 3: Ancora FISSA tasto ⇄ -->
+    <FrameLayout
+        android:id="@+id/btn_switch_island_mode"
+        android:layout_width="@dimen/island_switch_btn_size"
+        android:layout_height="@dimen/island_switch_btn_size"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="@dimen/island_switch_anchor_margin"
+        android:layout_marginTop="@dimen/island_switch_anchor_margin"
+        android:background="@drawable/bg_island_switch_btn"
+        android:clickable="true"
+        android:contentDescription="Cambia modulo"
+        android:focusable="true">
+
+        <ImageView
+            android:id="@+id/lyrics_switch_icon"
+            android:layout_width="@dimen/island_switch_icon_size"
+            android:layout_height="@dimen/island_switch_icon_size"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_island_switch_arrows" />
+    </FrameLayout>
+
+    <!-- LAYER 4: Bordo HyperOS 4 semi-trasparente (ULTIMO FIGLIO) -->
+    <FrameLayout
+        android:id="@+id/lyrics_hyperos4_border"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_island_hyperos4_border"
+        android:clickable="false"
+        android:focusable="false" />
 </FrameLayout>

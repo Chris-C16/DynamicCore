@@ -2,61 +2,43 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/island_root"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:background="@android:color/transparent">
+    android:layout_height="@dimen/island_expanded_height"
+    android:background="@drawable/bg_match_clip_mask"
+    android:clipChildren="true"
+    android:clipToOutline="true"
+    android:clipToPadding="true"
+    android:padding="0dp">
 
-    <FrameLayout
+    <!-- LAYER 0: Sfondo Mesh traslucido (alpha 98/255 = 38%) -->
+    <ImageView
+        android:id="@+id/iv_match_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_island_soft_clip"
-        android:clipToOutline="true">
+        android:background="@android:color/transparent"
+        android:clickable="false"
+        android:contentDescription="@null"
+        android:focusable="false"
+        android:scaleType="fitXY" />
 
-        <ImageView
-            android:id="@+id/iv_match_bg"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@android:color/transparent"
-            android:clickable="false"
-            android:contentDescription="@null"
-            android:focusable="false"
-            android:scaleType="fitXY" />
-    </FrameLayout>
-
+    <!-- LAYER 2: Contenuto 3-Zone Flex -->
     <LinearLayout
         android:id="@+id/ll_standard_match_card"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:background="@android:color/transparent"
         android:orientation="vertical"
-        android:paddingStart="16dp"
-        android:paddingTop="13dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="13dp">
+        android:paddingStart="14dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="12dp">
 
-    <!-- Riga superiore: Switch modulo + cambio partita | Badge Torneo | Chiudi -->
+    <!-- ZONA 1: Header (32dp) con clearance a sinistra per ancora ⇄ -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="30dp"
+        android:layout_height="32dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:layout_marginBottom="4dp">
-
-        <TextView
-            android:id="@+id/btn_switch_island_mode"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_gravity="center_vertical"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_island_icon_btn"
-            android:clickable="true"
-            android:contentDescription="Modulo successivo"
-            android:focusable="true"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:padding="6dp"
-            android:text="⇄"
-            android:textColor="#FFFFFFFF"
-            android:textSize="12sp" />
+        android:paddingStart="@dimen/island_header_clearance_start">
 
         <TextView
             android:id="@+id/btn_match_previous"
@@ -147,14 +129,13 @@
             android:src="@drawable/ic_island_close" />
     </LinearLayout>
 
-    <!-- Tabellone centrale Casa vs Trasferta -->
+    <!-- ZONA 2: Tabellone centrale Casa vs Trasferta (elastico weight=1) -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingTop="2dp"
-        android:paddingBottom="2dp">
+        android:orientation="horizontal">
 
         <LinearLayout
             android:layout_width="62dp"
@@ -352,39 +333,42 @@
         </LinearLayout>
     </LinearLayout>
 
-    <ProgressBar
-        android:id="@+id/pb_match_progress"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="4dp"
-        android:layout_marginTop="5dp"
-        android:layout_marginBottom="5dp"
-        android:max="90"
-        android:progress="1"
-        android:progressDrawable="@drawable/progress_island_match" />
-
-    <ProgressBar
-        android:id="@+id/pb_match_progress_fulltime"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="4dp"
-        android:layout_marginTop="5dp"
-        android:layout_marginBottom="5dp"
-        android:max="90"
-        android:progress="90"
-        android:progressDrawable="@drawable/progress_island_match_fulltime"
-        android:visibility="gone" />
-
-    <!-- Sezione inferiore compatta: 2 colonne eventi sotto le squadre (1 riga per evento via \n) oppure evento neutro centrato -->
-    <FrameLayout
+    <!-- ZONA 3: Footer compatto (barra minuto + evento/marcatore) -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="24dp"
-        android:background="@drawable/bg_match_event_container"
-        android:paddingStart="9dp"
-        android:paddingTop="2dp"
-        android:paddingEnd="9dp"
-        android:paddingBottom="6dp">
+        android:orientation="vertical">
+
+        <ProgressBar
+            android:id="@+id/pb_match_progress"
+            style="@android:style/Widget.ProgressBar.Horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginBottom="5dp"
+            android:max="90"
+            android:progress="1"
+            android:progressDrawable="@drawable/progress_island_match" />
+
+        <ProgressBar
+            android:id="@+id/pb_match_progress_fulltime"
+            style="@android:style/Widget.ProgressBar.Horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="4dp"
+            android:layout_marginBottom="5dp"
+            android:max="90"
+            android:progress="90"
+            android:progressDrawable="@drawable/progress_island_match_fulltime"
+            android:visibility="gone" />
+
+        <!-- Sezione inferiore compatta: 2 colonne eventi sotto le squadre oppure evento neutro centrato -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="26dp"
+            android:background="@drawable/bg_match_event_container"
+            android:paddingStart="9dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="9dp"
+            android:paddingBottom="2dp">
 
         <LinearLayout
             android:id="@+id/ll_team_highlights"
@@ -455,6 +439,7 @@
                 android:textSize="11.5sp" />
         </LinearLayout>
     </FrameLayout>
+    </LinearLayout>
 
     </LinearLayout>
 
@@ -462,9 +447,8 @@
     <FrameLayout
         android:id="@+id/fl_goal_full_pill"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="132dp"
-        android:background="@drawable/bg_island_soft_clip"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_match_clip_mask"
         android:clipToOutline="true"
         android:visibility="gone">
 
@@ -473,6 +457,7 @@
             android:id="@+id/fl_goal_impact_child"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:layout_gravity="start|center_vertical"
             android:minHeight="132dp">
 
             <ImageView
@@ -484,7 +469,7 @@
 
             <ProgressBar
                 android:id="@+id/pb_goal_impact_light_sweep"
-                style="?android:attr/progressBarStyleHorizontal"
+                style="@android:style/Widget.ProgressBar.Horizontal"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:minWidth="0dp"
@@ -498,10 +483,10 @@
                 android:indeterminateOnly="false" />
 
                 <LinearLayout
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:gravity="center"
+                    android:layout_gravity="center_vertical"
+                    android:gravity="start|center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp">
@@ -515,10 +500,12 @@
 
                     <TextView
                         android:id="@+id/tv_goal_impact_title"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:layout_marginStart="12dp"
                         android:fontFamily="sans-serif-black"
+                        android:gravity="start|center_vertical"
                         android:letterSpacing="0.08"
                         android:maxLines="1"
                         android:shadowColor="#A6000000"
@@ -537,6 +524,7 @@
                 android:id="@+id/fl_goal_hero_child"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:layout_gravity="start|center_vertical"
                 android:minHeight="132dp">
 
                 <ImageView
@@ -548,7 +536,7 @@
 
                 <ProgressBar
                     android:id="@+id/pb_goal_light_sweep"
-                    style="?android:attr/progressBarStyleHorizontal"
+                    style="@android:style/Widget.ProgressBar.Horizontal"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:minWidth="0dp"
@@ -568,18 +556,18 @@
                     android:orientation="horizontal"
                     android:weightSum="1">
 
-                    <!-- Lato sinistro (0% - 66% della larghezza): struttura Liquid Glass a 2 piani -->
+                    <!-- Lato sinistro (0% - 74% della larghezza): struttura Liquid Glass a 2 piani, libera da ancora ⇄ -->
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_weight="0.66"
+                        android:layout_weight="0.74"
                         android:layout_gravity="center_vertical"
-                        android:gravity="center_vertical"
+                        android:gravity="start|center_vertical"
                         android:orientation="vertical"
-                        android:paddingStart="10dp"
-                        android:paddingTop="12dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="12dp">
+                        android:paddingStart="16dp"
+                        android:paddingTop="0dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="0dp">
 
                         <!-- PIANO 1: Hero Stemma + Marcatore -->
                         <LinearLayout
@@ -588,10 +576,10 @@
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
-                            <!-- Sinistra: FrameLayout 60dp con pulse 60dp, medaglione 46dp e stemma 32dp -->
+                            <!-- Sinistra: FrameLayout 52dp con pulse 52dp, medaglione 46dp e stemma 40dp -->
                             <FrameLayout
-                                android:layout_width="60dp"
-                                android:layout_height="60dp"
+                                android:layout_width="52dp"
+                                android:layout_height="52dp"
                                 android:layout_marginStart="0dp"
                                 android:clipChildren="false"
                                 android:clipToPadding="false"
@@ -599,9 +587,9 @@
 
                                 <ProgressBar
                                     android:id="@+id/pb_goal_crest_pulse"
-                                    style="?android:attr/progressBarStyleHorizontal"
-                                    android:layout_width="60dp"
-                                    android:layout_height="60dp"
+                                    style="@android:style/Widget.ProgressBar.Horizontal"
+                                    android:layout_width="52dp"
+                                    android:layout_height="52dp"
                                     android:layout_gravity="center"
                                     android:layout_margin="0dp"
                                     android:minWidth="0dp"
@@ -625,8 +613,8 @@
 
                                 <ImageView
                                     android:id="@+id/iv_goal_scoring_crest"
-                                    android:layout_width="32dp"
-                                    android:layout_height="32dp"
+                                    android:layout_width="40dp"
+                                    android:layout_height="40dp"
                                     android:layout_gravity="center"
                                     android:layout_margin="0dp"
                                     android:adjustViewBounds="false"
@@ -639,8 +627,9 @@
                             <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="6dp"
+                                android:layout_marginStart="8dp"
                                 android:layout_weight="1"
+                                android:gravity="start|center_vertical"
                                 android:orientation="vertical">
 
                                 <LinearLayout
@@ -675,6 +664,7 @@
                                         android:layout_weight="1"
                                         android:ellipsize="end"
                                         android:fontFamily="sans-serif-medium"
+                                        android:gravity="start|center_vertical"
                                         android:maxLines="1"
                                         android:text="24' · ROM"
                                         android:textColor="#B3FFFFFF"
@@ -683,12 +673,12 @@
 
                                 <TextView
                                     android:id="@+id/tv_goal_scorer_info"
-                                    android:layout_width="wrap_content"
+                                    android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:maxWidth="168dp"
                                     android:ellipsize="end"
                                     android:fontFamily="sans-serif-black"
+                                    android:gravity="start|center_vertical"
                                     android:maxLines="1"
                                     android:shadowColor="#E6000000"
                                     android:shadowDy="1.5"
@@ -704,8 +694,8 @@
                         <LinearLayout
                             android:layout_width="wrap_content"
                             android:layout_height="30dp"
-                            android:layout_marginStart="7dp"
-                            android:layout_marginTop="7dp"
+                            android:layout_marginStart="0dp"
+                            android:layout_marginTop="6dp"
                             android:background="@drawable/bg_goal_score_glass_pill"
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
@@ -743,4 +733,36 @@
                 </LinearLayout>
             </FrameLayout>
     </FrameLayout>
+
+    <!-- LAYER 3: Ancora FISSA tasto ⇄ -->
+    <FrameLayout
+        android:id="@+id/btn_switch_island_mode"
+        android:layout_width="@dimen/island_switch_btn_size"
+        android:layout_height="@dimen/island_switch_btn_size"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="@dimen/island_switch_anchor_margin"
+        android:layout_marginTop="@dimen/island_switch_anchor_margin"
+        android:background="@drawable/bg_island_switch_btn"
+        android:clickable="true"
+        android:contentDescription="Cambia modulo"
+        android:focusable="true">
+
+        <ImageView
+            android:id="@+id/football_switch_icon"
+            android:layout_width="@dimen/island_switch_icon_size"
+            android:layout_height="@dimen/island_switch_icon_size"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_island_switch_arrows" />
+    </FrameLayout>
+
+    <!-- LAYER 4: Bordo HyperOS 4 semi-trasparente (ULTIMO FIGLIO) -->
+    <FrameLayout
+        android:id="@+id/football_hyperos4_border"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_island_hyperos4_border"
+        android:clickable="false"
+        android:focusable="false" />
 </FrameLayout>

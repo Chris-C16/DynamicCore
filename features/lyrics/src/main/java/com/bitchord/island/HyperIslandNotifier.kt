@@ -190,6 +190,7 @@ class HyperIslandNotifier(private val context: Context) {
     // Deduplicazione notifiche
     private var lastFullStateKey: String = ""
     private var lastPublishedFingerprint: RenderFingerprint? = null
+    private var lastPublishedChronoBaseMs: Long = Long.MIN_VALUE
 
     init {
         AppPreferences.init(context)
@@ -538,7 +539,8 @@ class HyperIslandNotifier(private val context: Context) {
         durationMs: Long,
         audioCodecBadge: String,
         audioSpecBadge: String,
-        forcePhase3Flash: Boolean = false
+        forcePhase3Flash: Boolean = false,
+        suppressWingBanner: Boolean = false
     ): DualWingState {
         // Keep short/single-word titles intact on one wing; balance longer titles on natural separators.
         if (!isPlaying) {
@@ -549,6 +551,15 @@ class HyperIslandNotifier(private val context: Context) {
                 leftIconKey = PIC_DISC,
                 rightText = pauseRightTitle,
                 rightIconKey = PIC_PAUSE,
+                progressStep = -1
+            )
+        }
+        if (suppressWingBanner) {
+            return DualWingState(
+                leftText = "",
+                leftIconKey = PIC_DISC,
+                rightText = "",
+                rightIconKey = PIC_WAVE,
                 progressStep = -1
             )
         }
@@ -982,14 +993,14 @@ class HyperIslandNotifier(private val context: Context) {
         rv.setProgressBar(R.id.pb_track_progress, 1000, progress, false)
 
         val primaryTextColor = theme.activeLyricColor
-        val sideLineColor = 0x8CFFFFFF.toInt()
+        val sideLineColor = 0x99FFFFFF.toInt()
 
         val effectivePrev = prev
         val effectiveCurr = curr
 
         if (effectivePrev.isNotBlank()) {
             rv.setViewVisibility(R.id.tv_lyric_prev, View.VISIBLE)
-            rv.setTextViewTextSize(R.id.tv_lyric_prev, TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            rv.setTextViewTextSize(R.id.tv_lyric_prev, TypedValue.COMPLEX_UNIT_SP, 11.5f)
             rv.setTextColor(R.id.tv_lyric_prev, sideLineColor)
             rv.setTextViewText(R.id.tv_lyric_prev, effectivePrev)
         } else {
@@ -1001,7 +1012,7 @@ class HyperIslandNotifier(private val context: Context) {
             setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         rv.setViewVisibility(R.id.tv_lyric_curr, View.VISIBLE)
-        rv.setTextViewTextSize(R.id.tv_lyric_curr, TypedValue.COMPLEX_UNIT_SP, 15.5f)
+        rv.setTextViewTextSize(R.id.tv_lyric_curr, TypedValue.COMPLEX_UNIT_SP, 16.0f)
         rv.setTextViewText(R.id.tv_lyric_curr, styledCurrentLine)
         rv.setTextColor(R.id.tv_lyric_curr, primaryTextColor)
 
@@ -1012,7 +1023,7 @@ class HyperIslandNotifier(private val context: Context) {
         }
         if (effectiveNext.isNotBlank()) {
             rv.setViewVisibility(R.id.tv_lyric_next, View.VISIBLE)
-            rv.setTextViewTextSize(R.id.tv_lyric_next, TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            rv.setTextViewTextSize(R.id.tv_lyric_next, TypedValue.COMPLEX_UNIT_SP, 12.0f)
             rv.setTextColor(R.id.tv_lyric_next, sideLineColor)
             rv.setTextViewText(R.id.tv_lyric_next, effectiveNext)
         } else {
@@ -1136,6 +1147,7 @@ class HyperIslandNotifier(private val context: Context) {
 
         return JSONObject().apply {
             put("islandProperty", 1)
+            put("dismissible", false)
             put("highlightColor", accentHex)
             put("bigIslandArea", bigIslandArea)
             put("smallIslandArea", smallIslandArea)
@@ -1145,25 +1157,31 @@ class HyperIslandNotifier(private val context: Context) {
     private fun getOrBuildFocusParamJson(
         wingState: DualWingState,
         fallbackTitle: String,
-        accentHex: String
+        accentHex: String,
+        keepStableFocusParam: Boolean = false
     ): Pair<String, String> {
-        val key = "${wingState.leftText}|${wingState.rightText}|${wingState.leftIconKey}|${wingState.rightIconKey}|$accentHex"
+        val effectiveAccentHex = if (keepStableFocusParam) "#FFFFFF" else accentHex
+        val key = "${wingState.leftText}|${wingState.rightText}|${wingState.leftIconKey}|${wingState.rightIconKey}|$effectiveAccentHex|$keepStableFocusParam"
         val existing = cachedFocusJsonPair
         if (existing != null && cachedFocusJsonKey == key) {
             return existing
         }
 
-        val islandJson = buildIslandJson(wingState, accentHex)
-        val combinedTicker = listOf(wingState.leftText, wingState.rightText)
-            .filter { it.isNotBlank() }
-            .joinToString(" • ")
-            .ifBlank { fallbackTitle }
+        val islandJson = buildIslandJson(wingState, effectiveAccentHex)
+        val combinedTicker = if (keepStableFocusParam) {
+            "DynamicLyrics"
+        } else {
+            listOf(wingState.leftText, wingState.rightText)
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
+                .ifBlank { fallbackTitle }
+        }
 
         val paramV2 = JSONObject().apply {
             put("protocol", 1)
             put("business", "bitchord_lyrics")
             put("updatable", true)
-            put("reopen", true)
+            put("reopen", "reopen")
             put("islandFirstFloat", false)
             put("enableFloat", false)
             put("aodTitle", combinedTicker)
@@ -1230,7 +1248,8 @@ class HyperIslandNotifier(private val context: Context) {
         cover: Bitmap?,
         hasSyncedLyrics: Boolean,
         hasActiveLyric: Boolean = false,
-        isPlaying: Boolean
+        isPlaying: Boolean,
+        suppressWingBanner: Boolean = false
     ): Notification = synchronized(renderLock) {
         val accentColor = theme.activeLyricColor
         val accentHex = String.format("#%06X", 0xFFFFFF and accentColor)
@@ -1240,26 +1259,32 @@ class HyperIslandNotifier(private val context: Context) {
         val smallIcon = if (isPlaying) smallWaveIcon else smallPauseIcon
         val rightIcon = resolveRightWingIcon(wingState, albumArtHash, theme.dominantRingColor)
 
-        val expandedRv = buildExpandedRemoteViews(
-            vinyl = vinyl,
-            albumArtHash = albumArtHash,
-            theme = theme,
-            title = title,
-            artist = artist,
-            posMs = posMs,
-            durationMs = durationMs,
-            losslessBadgeText = losslessBadgeText,
-            outputPillInfo = outputPillInfo,
-            prev = prevText,
-            curr = currText,
-            next = nextText,
-            hasActiveLyric = hasActiveLyric,
-            isPlaying = isPlaying
-        )
+        val expandedRv = runCatching {
+            buildExpandedRemoteViews(
+                vinyl = vinyl,
+                albumArtHash = albumArtHash,
+                theme = theme,
+                title = title,
+                artist = artist,
+                posMs = posMs,
+                durationMs = durationMs,
+                losslessBadgeText = losslessBadgeText,
+                outputPillInfo = outputPillInfo,
+                prev = prevText,
+                curr = currText,
+                next = nextText,
+                hasActiveLyric = hasActiveLyric,
+                isPlaying = isPlaying
+            )
+        }.getOrElse { err ->
+            Log.e("HyperIslandNotifier", "RemoteViews inflate failed, using standard notification: ${err.message}", err)
+            null
+        }
         val (focusJson, customFocusJson) = getOrBuildFocusParamJson(
             wingState = wingState,
             fallbackTitle = cleanTitleFallback,
-            accentHex = accentHex
+            accentHex = accentHex,
+            keepStableFocusParam = suppressWingBanner
         )
 
         val focusPics = Bundle().apply {
@@ -1269,17 +1294,13 @@ class HyperIslandNotifier(private val context: Context) {
             putParcelable(wingState.rightIconKey, rightIcon)
         }
 
-        val extras = Bundle().apply {
-            putString("miui.focus.param", focusJson)
-            putString("miui.focus.param.custom", customFocusJson)
-            putBundle("miui.focus.pics", focusPics)
-            putParcelable("miui.focus.rv", expandedRv)
-            putParcelable("miui.focus.rv.island.expand", expandedRv)
+        val subLabel = if (suppressWingBanner) {
+            ""
+        } else {
+            listOf(wingState.leftText, wingState.rightText)
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
         }
-
-        val subLabel = listOf(wingState.leftText, wingState.rightText)
-            .filter { it.isNotBlank() }
-            .joinToString(" • ")
 
         val builder = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(smallIcon)
@@ -1289,12 +1310,22 @@ class HyperIslandNotifier(private val context: Context) {
             .setColor(accentColor)
             .setColorized(false)
             .setShowWhen(false)
-            .setOngoing(isPlaying)
+            .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(lyricsPendingIntent)
-            .addExtras(extras)
+
+        if (expandedRv != null) {
+            val extras = Bundle().apply {
+                putString("miui.focus.param", focusJson)
+                putString("miui.focus.param.custom", customFocusJson)
+                putBundle("miui.focus.pics", focusPics)
+                putParcelable("miui.focus.rv", expandedRv)
+                putParcelable("miui.focus.rv.island.expand", expandedRv)
+            }
+            builder.addExtras(extras)
+        }
 
         if (subLabel.isNotBlank()) {
             builder.setSubText(subLabel)
@@ -1528,6 +1559,7 @@ class HyperIslandNotifier(private val context: Context) {
     fun resetCache() = synchronized(renderLock) {
         lastFullStateKey = ""
         lastPublishedFingerprint = null
+        lastPublishedChronoBaseMs = Long.MIN_VALUE
     }
 
     fun update(
@@ -1546,7 +1578,8 @@ class HyperIslandNotifier(private val context: Context) {
         audioSpecBadge: String,
         hasSyncedLyrics: Boolean,
         forcePhase3Flash: Boolean = false,
-        outputPillInfo: OutputPillInfo = OutputPillInfo("SPEAKER", OutputPillStyle.NEUTRAL)
+        outputPillInfo: OutputPillInfo = OutputPillInfo("SPEAKER", OutputPillStyle.NEUTRAL),
+        suppressWingBanner: Boolean = false
     ) {
         val isScreenOn = powerManager?.isInteractive ?: true
         if (!isScreenOn) return
@@ -1595,6 +1628,15 @@ class HyperIslandNotifier(private val context: Context) {
             val trackKey = "$albumArtHash|$title|$artist"
             val currentPosMs = posMs.coerceIn(0L, if (durationMs > 0L) durationMs else Long.MAX_VALUE)
             val anchorBaseMs = SystemClock.elapsedRealtime() - currentPosMs
+            val chronoChanged = lastPublishedChronoBaseMs == Long.MIN_VALUE ||
+                abs(anchorBaseMs - lastPublishedChronoBaseMs) > 1200L ||
+                lastPublishedFingerprint?.trackKey != trackKey ||
+                lastPublishedFingerprint?.isPlaying != isPlaying
+            val stableChronoBucket = if (chronoChanged) {
+                anchorBaseMs / 1000L
+            } else {
+                lastPublishedFingerprint?.chronometerAnchorBucket ?: (anchorBaseMs / 1000L)
+            }
             val fingerprint = RenderFingerprint(
                 trackKey = trackKey,
                 prevLyric = prevText,
@@ -1602,11 +1644,14 @@ class HyperIslandNotifier(private val context: Context) {
                 nextLyric = nextText,
                 isPlaying = isPlaying,
                 outputPillText = outputPillInfo.text,
-                chronometerAnchorBucket = anchorBaseMs / 1000L,
+                chronometerAnchorBucket = stableChronoBucket,
                 ringProgressStep = ringProgress / 15
             )
             if (fingerprint == lastPublishedFingerprint) return
             lastPublishedFingerprint = fingerprint
+            if (chronoChanged) {
+                lastPublishedChronoBaseMs = anchorBaseMs
+            }
         }
 
         try {
@@ -1643,7 +1688,8 @@ class HyperIslandNotifier(private val context: Context) {
                     cover = safeCover,
                     hasSyncedLyrics = hasSyncedLyrics,
                     hasActiveLyric = hasActiveLyric,
-                    isPlaying = isPlaying
+                    isPlaying = isPlaying,
+                    suppressWingBanner = suppressWingBanner
                 ),
                 deferUntilSelected = !isPlaying && hasLiveMatch && selectedNow == "football"
             )
@@ -1655,6 +1701,7 @@ class HyperIslandNotifier(private val context: Context) {
     fun cancel() {
         lastFullStateKey = ""
         lastPublishedFingerprint = null
+        lastPublishedChronoBaseMs = Long.MIN_VALUE
         HyperIslandNotificationRouter.shared.removeBase("lyrics")
         HyperIslandCoordinator.shared.clearModuleContent("lyrics")
     }

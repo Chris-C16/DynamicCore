@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="168dp"
+            android:viewportWidth="360"
+            android:viewportHeight="168">
+            <group
+                android:name="cloud_layer_back"
+                android:translateX="-60">
+                <path
+                    android:fillAlpha="0.12"
+                    android:fillColor="#CBD5E1"
+                    android:pathData="M 110,58 C 110,48 119,40 130,40 C 136,30 148,26 160,29 C 172,32 180,42 180,53 C 188,55 194,62 194,70 C 194,79 187,86 178,86 H 122 C 115,86 110,80 110,73 Z" />
+                <path
+                    android:fillAlpha="0.11"
+                    android:fillColor="#E2E8F0"
+                    android:pathData="M 240,48 C 240,39 248,32 258,32 C 263,24 273,20 284,22 C 294,24 301,32 301,42 C 308,44 313,50 313,57 C 313,65 307,71 299,71 H 250 C 244,71 240,66 240,60 Z" />
+            </group>
+            <group
+                android:name="cloud_layer_front"
+                android:translateX="40">
+                <path
+                    android:fillAlpha="0.14"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 164,98 C 164,89 172,82 182,82 C 187,74 197,70 208,72 C 218,74 225,82 225,92 C 232,94 237,100 237,107 C 237,114 231,120 223,120 H 174 C 168,120 164,115 164,109 Z" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="cloud_layer_back">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="8000"
+                android:interpolator="@android:anim/linear_interpolator"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="-60"
+                android:valueTo="60"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="cloud_layer_front">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="6200"
+                android:interpolator="@android:anim/linear_interpolator"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="50"
+                android:valueTo="-50"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

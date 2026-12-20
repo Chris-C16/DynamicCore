@@ -1,140 +1,540 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/island_weather_root"
+    android:id="@+id/weather_island_root"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:background="@android:color/transparent">
+    android:layout_height="@dimen/island_expanded_height"
+    android:background="@drawable/bg_weather_clip_mask"
+    android:clipChildren="true"
+    android:clipToOutline="true"
+    android:clipToPadding="true"
+    android:padding="0dp">
 
-    <FrameLayout
+    <!-- LAYER 0: Sfondo Mesh traslucido (alpha 98/255 = 38%) -->
+    <ImageView
+        android:id="@+id/weather_mesh_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_weather_dynamic_glass"
-        android:clipToOutline="true">
+        android:background="@android:color/transparent"
+        android:clickable="false"
+        android:contentDescription="@null"
+        android:focusable="false"
+        android:scaleType="fitXY" />
 
-        <ImageView
-            android:id="@+id/iv_weather_bg"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@android:color/transparent"
-            android:clickable="false"
-            android:contentDescription="@null"
-            android:focusable="false"
-            android:scaleType="fitXY" />
-    </FrameLayout>
+    <!-- LAYER 1: Animazioni ambientali WMO via ProgressBar indeterminate (60/120fps) -->
+    <ProgressBar
+        android:id="@+id/pb_weather_anim_clear_day"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:indeterminate="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDrawable="@drawable/avd_weather_clear_day"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
 
+    <ProgressBar
+        android:id="@+id/pb_weather_anim_clear_night"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:indeterminate="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDrawable="@drawable/avd_weather_clear_night"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/pb_weather_anim_partly_cloudy_day"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:indeterminate="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDrawable="@drawable/avd_weather_partly_cloudy_day"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/pb_weather_anim_partly_cloudy_night"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:indeterminate="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDrawable="@drawable/avd_weather_partly_cloudy_night"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/pb_weather_anim_cloudy"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:indeterminate="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDrawable="@drawable/avd_weather_cloudy"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/pb_weather_anim_fog"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:indeterminate="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDrawable="@drawable/avd_weather_fog"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/pb_weather_anim_drizzle"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:indeterminate="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDrawable="@drawable/avd_weather_drizzle"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/pb_weather_anim_rain"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:indeterminate="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDrawable="@drawable/avd_weather_rain"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/pb_weather_anim_snow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:indeterminate="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDrawable="@drawable/avd_weather_snow"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
+
+    <ProgressBar
+        android:id="@+id/pb_weather_anim_thunderstorm"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        android:indeterminate="true"
+        android:indeterminateBehavior="repeat"
+        android:indeterminateDrawable="@drawable/avd_weather_thunderstorm"
+        android:indeterminateOnly="true"
+        android:maxHeight="1000dp"
+        android:maxWidth="1000dp"
+        android:minHeight="0dp"
+        android:minWidth="0dp"
+        android:visibility="gone" />
+
+    <!-- LAYER 2: Contenuto 3-Zone Flex (riempie sempre il 100% di @dimen/island_expanded_height) -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:background="@android:color/transparent"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="13dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="13dp">
+        android:orientation="vertical"
+        android:paddingBottom="12dp"
+        android:paddingEnd="14dp"
+        android:paddingStart="14dp"
+        android:paddingTop="14dp">
 
-        <TextView
-            android:id="@+id/btn_switch_weather_mode"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_gravity="center_vertical"
-            android:layout_marginEnd="12dp"
-            android:background="@drawable/bg_module_switch_item"
-            android:clickable="true"
-            android:contentDescription="Modulo successivo"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="⇄"
-            android:textColor="#FFFFFFFF"
-            android:textSize="13sp" />
-
+        <!-- ZONA 1: Header (32dp) con clearance per pulsante ⇄ -->
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_vertical"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:gravity="center"
-            android:orientation="vertical">
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/island_header_clearance_start">
+
+            <FrameLayout
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_weather_mini_tile">
+
+                <ImageView
+                    android:id="@+id/weather_header_icon"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter" />
+            </FrameLayout>
 
             <TextView
-                android:id="@+id/tv_weather_title"
-                android:layout_width="match_parent"
+                android:id="@+id/weather_header_title"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
-                android:gravity="center_horizontal"
+                android:includeFontPadding="false"
                 android:maxLines="1"
+                android:text="Meteo · Roma"
                 android:textColor="#FFFFFFFF"
-                android:textSize="16sp"
+                android:textSize="13.5sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/tv_weather_subtitle"
-                android:layout_width="match_parent"
+                android:id="@+id/weather_minmax_badge"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif"
-                android:gravity="center_horizontal"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_island_pill_badge"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
                 android:maxLines="1"
+                android:paddingBottom="3dp"
+                android:paddingEnd="9dp"
+                android:paddingStart="9dp"
+                android:paddingTop="3dp"
+                android:text="--° / --°"
                 android:textColor="#E6FFFFFF"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/tv_weather_nowcast"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif"
-                android:gravity="center_horizontal"
-                android:maxLines="1"
-                android:textColor="#CCFFFFFF"
-                android:textSize="11sp" />
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <ViewFlipper
-            android:id="@+id/vf_weather_anim"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_gravity="center_vertical"
-            android:layout_marginStart="12dp"
-            android:autoStart="true"
-            android:background="@android:color/transparent"
-            android:flipInterval="200">
+        <!-- ZONA 2: Hero centrale elastico (weight=1) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <ImageView
-                android:id="@+id/iv_weather_f0"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@android:color/transparent"
-                android:contentDescription="@null"
-                android:scaleType="fitCenter" />
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingEnd="10dp">
 
-            <ImageView
-                android:id="@+id/iv_weather_f1"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@android:color/transparent"
-                android:contentDescription="@null"
-                android:scaleType="fitCenter" />
+                <TextView
+                    android:id="@+id/weather_hero_temp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-light"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="--°"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="30sp"
+                    android:textStyle="bold" />
 
-            <ImageView
-                android:id="@+id/iv_weather_f2"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@android:color/transparent"
-                android:contentDescription="@null"
-                android:scaleType="fitCenter" />
+                <TextView
+                    android:id="@+id/weather_hero_condition"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:text="Variabile"
+                    android:textColor="#F2FFFFFF"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
 
-            <ImageView
-                android:id="@+id/iv_weather_f3"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@android:color/transparent"
-                android:contentDescription="@null"
-                android:scaleType="fitCenter" />
-        </ViewFlipper>
+                <TextView
+                    android:id="@+id/weather_hero_subtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="#B8FFFFFF"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:background="@drawable/bg_weather_hero_tile">
+
+                <ImageView
+                    android:id="@+id/weather_hero_icon"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- ZONA 3: Footer fisso 28dp con 4 capsule orarie -->
+        <LinearLayout
+            android:id="@+id/weather_hourly_container"
+            android:layout_width="match_parent"
+            android:layout_height="28dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/weather_hour_chip_0"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_weather_hour_chip_active"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingEnd="3dp"
+                android:paddingStart="3dp">
+
+                <TextView
+                    android:id="@+id/weather_hour_time_0"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="Ora"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="9.5sp" />
+
+                <ImageView
+                    android:id="@+id/weather_hour_icon_0"
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_marginEnd="2dp"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/weather_hour_temp_0"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="--°"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/weather_hour_chip_1"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_weather_hour_chip"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingEnd="3dp"
+                android:paddingStart="3dp">
+
+                <TextView
+                    android:id="@+id/weather_hour_time_1"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="--:--"
+                    android:textColor="#B8FFFFFF"
+                    android:textSize="9.5sp" />
+
+                <ImageView
+                    android:id="@+id/weather_hour_icon_1"
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_marginEnd="2dp"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/weather_hour_temp_1"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="--°"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/weather_hour_chip_2"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="5dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_weather_hour_chip"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingEnd="3dp"
+                android:paddingStart="3dp">
+
+                <TextView
+                    android:id="@+id/weather_hour_time_2"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="--:--"
+                    android:textColor="#B8FFFFFF"
+                    android:textSize="9.5sp" />
+
+                <ImageView
+                    android:id="@+id/weather_hour_icon_2"
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_marginEnd="2dp"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/weather_hour_temp_2"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="--°"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/weather_hour_chip_3"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_weather_hour_chip"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingEnd="3dp"
+                android:paddingStart="3dp">
+
+                <TextView
+                    android:id="@+id/weather_hour_time_3"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="--:--"
+                    android:textColor="#B8FFFFFF"
+                    android:textSize="9.5sp" />
+
+                <ImageView
+                    android:id="@+id/weather_hour_icon_3"
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_marginEnd="2dp"
+                    android:layout_marginStart="2dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/weather_hour_temp_3"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:singleLine="true"
+                    android:text="--°"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
+
+    <!-- LAYER 3: Ancora FISSA tasto ⇄ -->
+    <FrameLayout
+        android:id="@+id/weather_btn_switch_module"
+        android:layout_width="@dimen/island_switch_btn_size"
+        android:layout_height="@dimen/island_switch_btn_size"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="@dimen/island_switch_anchor_margin"
+        android:layout_marginTop="@dimen/island_switch_anchor_margin"
+        android:background="@drawable/bg_island_switch_btn"
+        android:clickable="true"
+        android:contentDescription="Cambia modulo"
+        android:focusable="true">
+
+        <ImageView
+            android:id="@+id/weather_switch_icon"
+            android:layout_width="@dimen/island_switch_icon_size"
+            android:layout_height="@dimen/island_switch_icon_size"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_island_switch_arrows" />
+    </FrameLayout>
+
+    <!-- LAYER 4: Bordo HyperOS 4 semi-trasparente (ULTIMO FIGLIO) -->
+    <FrameLayout
+        android:id="@+id/weather_hyperos4_border"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_island_hyperos4_border"
+        android:clickable="false"
+        android:focusable="false" />
 </FrameLayout>

@@ -14,6 +14,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.livematch.island.AppPreferences
 import com.livematch.island.crests.MatchAutoEnricher
+import com.livematch.island.crests.MatchDetailsEnricher
 import com.livematch.island.crests.TeamCrestRepository
 import com.livematch.island.island.MatchIslandForegroundService
 import com.livematch.island.island.MatchIslandNotifier
@@ -393,22 +394,92 @@ class FootballNotificationHandler {
             return
         }
 
+        val fullText = extracted.fullCombinedText()
+        val fullTextLower = fullText.lowercase(java.util.Locale.ROOT)
+        val hasNonGoalMarkerInFullText = fullText.contains("🟨") || fullText.contains("🟥") ||
+            listOf(
+                "giallo", "ammonizione", "ammonito", "ammonita", "yellow card",
+                "rosso", "espulsione", "espulso", "espulsa", "red card",
+                "annullato", "annullata", "var", "rigore sbagliato", "missed penalty"
+            ).any { fullTextLower.contains(it) }
+        val parsedScorerFromText = if (!hasNonGoalMarkerInFullText) {
+            Regex("""(\d{1,3}(?:\+\d+)?['’]\s*[A-ZÀ-ÿ][A-Za-zÀ-ÿ.'\- ]{1,24})""")
+                .find(fullText)?.groupValues?.getOrNull(1)?.trim()
+                ?: Regex("""\bGol\s+di\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ.'\- ]{1,24})""", RegexOption.IGNORE_CASE)
+                    .find(fullText)?.groupValues?.getOrNull(1)?.trim()
+        } else {
+            null
+        }
+
         val highlightDurationMs = AppPreferences.goalHighlightSeconds.value * 1000L
         var anyChanged = false
         var anyCritical = false
         var anyAlertTriggered = false
 
         for (update in deduplicatedUpdates) {
+            val prevMatchSnapshot = MatchStateRepository.findMatchingExistingMatch(
+                update.homeTeam,
+                update.awayTeam,
+                nowMs = nowMs
+            )
             val result = MatchStateRepository.ingestParsedUpdate(
                 parsed = update,
                 nowMs = nowMs,
                 goalHighlightDurationMs = highlightDurationMs,
                 isDemo = false
             )
+            val isGoalUpdate = update.eventType == com.livematch.island.model.MatchEventType.GOAL ||
+                update.eventType == com.livematch.island.model.MatchEventType.PENALTY_SCORED
+            if (parsedScorerFromText != null && isGoalUpdate && result.goalHighlightTriggered) {
+                if (MatchStateRepository.applyDetailsEnrichment(
+                        matchId = result.match.id,
+                        competitionInfo = null,
+                        lastScorerText = parsedScorerFromText,
+                        lastGoalAtMs = if (result.goalHighlightTriggered) nowMs else 0L
+                    )
+                ) {
+                    anyChanged = true
+                }
+            }
             if (result.changed) anyChanged = true
             if (result.isCriticalEvent) anyCritical = true
             if (result.goalHighlightTriggered || (!fromActiveScan && result.changed && result.match.isAnyAlertActive(nowMs))) {
                 anyAlertTriggered = true
+            }
+
+            val scoreChanged = prevMatchSnapshot == null ||
+                prevMatchSnapshot.homeScore != result.match.homeScore ||
+                prevMatchSnapshot.awayScore != result.match.awayScore
+            val needsDetailsEnrich = prevMatchSnapshot == null ||
+                scoreChanged ||
+                result.match.competitionInfo.isNullOrBlank() ||
+                ((result.match.homeScore + result.match.awayScore) > 0 && result.match.lastScorerText.isNullOrBlank())
+
+            if (needsDetailsEnrich) {
+                val targetMatch = result.match
+                scope.launch(Dispatchers.IO) {
+                    val info = MatchDetailsEnricher.enrich(
+                        homeTeam = targetMatch.homeTeam,
+                        awayTeam = targetMatch.awayTeam,
+                        forceRefresh = scoreChanged
+                    )
+                    if (info != null) {
+                        val updated = MatchStateRepository.applyDetailsEnrichment(
+                            matchId = targetMatch.id,
+                            competitionInfo = info.competitionLabel,
+                            lastScorerText = info.recentGoalsLabel ?: info.lastGoalLabel,
+                            lastGoalAtMs = if (scoreChanged) System.currentTimeMillis() else 0L
+                        )
+                        if (updated) {
+                            MatchIslandForegroundService.syncNow(
+                                context = context.applicationContext,
+                                forceFloat = false,
+                                isCriticalEvent = false,
+                                forceNotify = true
+                            )
+                        }
+                    }
+                }
             }
 
             if (result.changed && result.match.scoreboardEventId.isNullOrBlank()) {

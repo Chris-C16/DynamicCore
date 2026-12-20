@@ -28,24 +28,21 @@ class AutoLyricsCanvasRenderer(
 ) {
 
     companion object {
-        private const val SIZE = 640
-        // Margine ampio: compensa il centerCrop laterale della card verticale di Coolwalk
-        private const val HORIZONTAL_MARGIN = 112f
-        // Fascia libera nella metà superiore della card (sotto i 3 puntini, sopra Titolo/Artista)
-        private const val SAFE_TOP = 72f
-        private const val SAFE_BOTTOM = 352f
+        private const val SIZE = 360
+        private const val HORIZONTAL_MARGIN = 32f
+        private const val SAFE_TOP = 36f
+        private const val SAFE_BOTTOM = 324f
         private const val COMFORTAA_VAR_URL =
             "https://raw.githubusercontent.com/google/fonts/main/ofl/comfortaa/Comfortaa%5Bwght%5D.ttf"
         private const val COMFORTAA_FALLBACK_URL =
             "https://fonts.gstatic.com/s/comfortaa/v47/1Pt_g8LJRfWJmhDAuUsSQamb1W0lwk4S4Y_LPrQVIT9c2c8.ttf"
 
         private val LAYOUT_TIERS = listOf(
-            Triple(32f, 20f, true),
-            Triple(28f, 18f, true),
-            Triple(24f, 16f, true),
-            Triple(21f, 14f, true),
-            Triple(26f, 17f, false),
-            Triple(21f, 15f, false)
+            Triple(29f, 17f, true),
+            Triple(25f, 15f, true),
+            Triple(22f, 14f, true),
+            Triple(24f, 15f, false),
+            Triple(20f, 13f, false)
         )
     }
 
@@ -183,13 +180,10 @@ class AutoLyricsCanvasRenderer(
         val darkShadow = Color.argb(210, 0, 0, 0)
 
         fun buildSpecs(currSize: Float, adjSize: Float, includeNeighbors: Boolean): List<LineSpec> {
-            val list = ArrayList<LineSpec>(3)
-            if (includeNeighbors && state.prev1.isNotBlank()) {
-                list.add(LineSpec(state.prev1, adjSize, Color.argb(185, 255, 255, 255), false))
-            }
+            val list = ArrayList<LineSpec>(2)
             list.add(LineSpec(currText, currSize, Color.WHITE, true))
             if (includeNeighbors && state.next1.isNotBlank()) {
-                list.add(LineSpec(state.next1, adjSize, Color.argb(185, 255, 255, 255), false))
+                list.add(LineSpec(state.next1, adjSize, Color.argb(180, 255, 255, 255), false))
             }
             return list
         }
@@ -201,9 +195,9 @@ class AutoLyricsCanvasRenderer(
                     color = spec.color
                     typeface = if (spec.isCurrent) boldFont else regularFont
                     if (spec.isCurrent) {
-                        setShadowLayer(12f, 0f, 2f, accentShadow)
+                        setShadowLayer(8f, 0f, 2f, Color.argb(220, 0, 0, 0))
                     } else {
-                        setShadowLayer(6f, 0f, 2f, darkShadow)
+                        setShadowLayer(4f, 0f, 1f, darkShadow)
                     }
                 }
                 StaticLayout.Builder
@@ -220,7 +214,7 @@ class AutoLyricsCanvasRenderer(
             var total = 0f
             for (i in layouts.indices) {
                 total += layouts[i].height
-                if (i < layouts.lastIndex) total += 14f
+                if (i < layouts.lastIndex) total += 12f
             }
             return total
         }
@@ -257,7 +251,7 @@ class AutoLyricsCanvasRenderer(
             canvas.restore()
             y += layout.height
             if (i < layouts.lastIndex) {
-                y += 14f
+                y += 12f
             }
         }
 
@@ -296,7 +290,12 @@ class AutoLyricsCanvasRenderer(
             val left = (cover.width - minDim) / 2
             val top = (cover.height - minDim) / 2
             val srcRect = Rect(left, top, left + minDim, top + minDim)
-            canvas.drawBitmap(cover, srcRect, fullDstRect, imgPaint)
+            val tiny = Bitmap.createBitmap(44, 44, Bitmap.Config.ARGB_8888)
+            Canvas(tiny).drawBitmap(cover, srcRect, RectF(0f, 0f, 44f, 44f), imgPaint)
+            val blurred = Bitmap.createScaledBitmap(tiny, 22, 22, true)
+            if (!tiny.isRecycled) tiny.recycle()
+            canvas.drawBitmap(blurred, null, fullDstRect, imgPaint)
+            if (blurred !== tiny && !blurred.isRecycled) blurred.recycle()
 
             val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
@@ -305,12 +304,11 @@ class AutoLyricsCanvasRenderer(
                     0f,
                     SIZE.toFloat(),
                     intArrayOf(
-                        Color.argb(110, 8, 9, 14),
-                        Color.argb(130, 8, 9, 14),
-                        Color.argb(190, 6, 7, 11),
-                        Color.argb(235, 5, 6, 10)
+                        Color.argb(182, 8, 9, 14),
+                        Color.argb(182, 8, 9, 14),
+                        Color.argb(215, 6, 7, 11)
                     ),
-                    floatArrayOf(0f, 0.46f, 0.62f, 1f),
+                    floatArrayOf(0f, 0.70f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }

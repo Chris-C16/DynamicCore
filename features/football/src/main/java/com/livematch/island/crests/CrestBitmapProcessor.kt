@@ -60,12 +60,40 @@ object CrestBitmapProcessor {
         return computeAverageOpaqueLuminanceFromArgb(pixels) < DARK_CREST_LUMINANCE_THRESHOLD
     }
 
+    fun trimTransparentPadding(bitmap: Bitmap): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 1 || h <= 1) return bitmap
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        for (y in 0 until h) {
+            val rowOffset = y * w
+            for (x in 0 until w) {
+                val alpha = (pixels[rowOffset + x] ushr 24) and 0xFF
+                if (alpha > 16) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        if (maxX < minX || maxY < minY) return bitmap
+        if (minX == 0 && minY == 0 && maxX == w - 1 && maxY == h - 1) return bitmap
+        return Bitmap.createBitmap(bitmap, minX, minY, (maxX - minX + 1).coerceAtLeast(1), (maxY - minY + 1).coerceAtLeast(1))
+    }
+
     fun normalizeCrestBitmap(source: Bitmap, targetSizePx: Int = CREST_SIZE_PX): Bitmap {
+        val trimmed = trimTransparentPadding(source)
         val out = Bitmap.createBitmap(targetSizePx, targetSizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-        val avgLuminance = computeAverageOpaqueLuminance(source)
+        val avgLuminance = computeAverageOpaqueLuminance(trimmed)
         val needsDarkHalo = avgLuminance < DARK_CREST_LUMINANCE_THRESHOLD
 
         if (needsDarkHalo) {
@@ -84,12 +112,12 @@ object CrestBitmapProcessor {
             canvas.drawCircle(center, center, radius - haloStrokePaint.strokeWidth / 2f, haloStrokePaint)
         }
 
-        val srcW = source.width.coerceAtLeast(1)
-        val srcH = source.height.coerceAtLeast(1)
+        val srcW = trimmed.width.coerceAtLeast(1)
+        val srcH = trimmed.height.coerceAtLeast(1)
         val padding = if (needsDarkHalo) {
             (targetSizePx * 0.11f).coerceAtLeast(6f)
         } else {
-            (targetSizePx * 0.05f).coerceAtLeast(3f)
+            (targetSizePx * 0.06f).coerceAtLeast(3f)
         }
         val targetSize = targetSizePx - padding * 2f
         val scale = minOf(targetSize / srcW.toFloat(), targetSize / srcH.toFloat())
@@ -99,7 +127,7 @@ object CrestBitmapProcessor {
         val top = ((targetSizePx - drawH) / 2f).toInt()
         val dst = Rect(left, top, (left + drawW).toInt(), (top + drawH).toInt())
 
-        canvas.drawBitmap(source, null, dst, paint)
+        canvas.drawBitmap(trimmed, null, dst, paint)
         return out
     }
 

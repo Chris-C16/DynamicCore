@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="168dp"
+            android:viewportWidth="360"
+            android:viewportHeight="168">
+            <!-- Rotating warm sunbeams in upper-right behind hero tile -->
+            <group
+                android:name="sun_rays_group"
+                android:pivotX="304"
+                android:pivotY="76">
+                <path
+                    android:fillAlpha="0.16"
+                    android:fillColor="#FEF08A"
+                    android:pathData="M 304,76 L 236,12 L 260,0 Z" />
+                <path
+                    android:fillAlpha="0.13"
+                    android:fillColor="#FDE047"
+                    android:pathData="M 304,76 L 352,6 L 368,26 Z" />
+                <path
+                    android:fillAlpha="0.15"
+                    android:fillColor="#FEF08A"
+                    android:pathData="M 304,76 L 366,94 L 356,118 Z" />
+                <path
+                    android:fillAlpha="0.12"
+                    android:fillColor="#FBBF24"
+                    android:pathData="M 304,76 L 244,132 L 228,112 Z" />
+            </group>
+            <!-- Floating warm dust motes -->
+            <group
+                android:name="sun_motes_group"
+                android:translateY="8">
+                <path
+                    android:name="sun_motes_path"
+                    android:fillAlpha="0.22"
+                    android:fillColor="#FEF9C3"
+                    android:pathData="M 190,48 m -1.8,0 a 1.8,1.8 0 1,0 3.6,0 a 1.8,1.8 0 1,0 -3.6,0 M 238,98 m -1.4,0 a 1.4,1.4 0 1,0 2.8,0 a 1.4,1.4 0 1,0 -2.8,0 M 272,42 m -1.6,0 a 1.6,1.6 0 1,0 3.2,0 a 1.6,1.6 0 1,0 -3.2,0 M 328,116 m -1.5,0 a 1.5,1.5 0 1,0 3.0,0 a 1.5,1.5 0 1,0 -3.0,0" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="sun_rays_group">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="16000"
+                android:interpolator="@android:anim/linear_interpolator"
+                android:propertyName="rotation"
+                android:repeatCount="infinite"
+                android:valueFrom="0"
+                android:valueTo="360"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="sun_motes_group">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="4200"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateY"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="8"
+                android:valueTo="-8"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="sun_motes_path">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2600"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="0.14"
+                android:valueTo="0.48"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

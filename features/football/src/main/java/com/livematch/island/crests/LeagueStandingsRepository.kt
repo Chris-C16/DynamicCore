@@ -308,9 +308,10 @@ object LeagueStandingsRepository {
         val typeObj = statusObj.optJSONObject("type") ?: return null
         val state = typeObj.optString("state").lowercase(Locale.ROOT)
         val statusName = typeObj.optString("name").uppercase(Locale.ROOT)
-        val isPost = state == "post" || statusName.contains("FINAL") || statusName.contains("FULL_TIME")
+        val completed = typeObj.optBoolean("completed", false)
+        val isPost = state == "post" && completed
         if (state == "pre") return null
-        if (!includeFinished && (state != "in" || isPost)) return null
+        if (!includeFinished && state != "in") return null
         if (includeFinished && state != "in" && !isPost) return null
 
         val competitors = comp.optJSONArray("competitors") ?: return null
@@ -459,10 +460,15 @@ object LeagueStandingsRepository {
         val list = ArrayList<EspnLiveScorer>()
         for (i in 0 until details.length()) {
             val d = details.optJSONObject(i) ?: continue
-            val isGoal = d.optBoolean("scoringPlay", false)
-            val isRed = d.optBoolean("redCard", false)
-            val isYellow = !isRed && !isGoal && d.optBoolean("yellowCard", false)
             val typeText = optNonNullString(d.optJSONObject("type"), "text").lowercase(Locale.ROOT)
+            val isRed = d.optBoolean("redCard", false) || typeText.contains("red")
+            val isYellow = !isRed && (d.optBoolean("yellowCard", false) || typeText.contains("yellow"))
+            val isGoal = d.optBoolean("scoringPlay", false) &&
+                !isYellow &&
+                !isRed &&
+                !typeText.contains("card") &&
+                !typeText.contains("sub") &&
+                !typeText.contains("var")
             val eventText = "${optNonNullString(d, "shortText")} ${optNonNullString(d, "text")}"
             val isSubstitution = !isGoal && (
                 d.optBoolean("substitution", false) ||
@@ -593,9 +599,14 @@ object LeagueStandingsRepository {
         for (i in 0 until keyEvents.length()) {
             val ev = keyEvents.optJSONObject(i) ?: continue
             val typeText = optNonNullString(ev.optJSONObject("type"), "text").lowercase(Locale.ROOT)
-            val isGoal = ev.optBoolean("scoringPlay", false) || typeText.contains("goal")
             val isRed = ev.optBoolean("redCard", false) || typeText.contains("red card")
-            val isYellow = !isRed && !isGoal && (ev.optBoolean("yellowCard", false) || typeText.contains("yellow card"))
+            val isYellow = !isRed && (ev.optBoolean("yellowCard", false) || typeText.contains("yellow card"))
+            val isGoal = (ev.optBoolean("scoringPlay", false) || typeText.contains("goal")) &&
+                !isYellow &&
+                !isRed &&
+                !typeText.contains("card") &&
+                !typeText.contains("sub") &&
+                !typeText.contains("var")
             val eventText = "${optNonNullString(ev, "shortText")} ${optNonNullString(ev, "text")}"
             val isSubstitution = !isGoal && (
                 ev.optBoolean("substitution", false) ||

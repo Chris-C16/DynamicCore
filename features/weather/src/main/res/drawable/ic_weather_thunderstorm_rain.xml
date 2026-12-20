@@ -1,0 +1,84 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Dark storm cloud -->
+    <path android:pathData="M11.1,29 H34 C37.87,29 41,25.87 41,22 C41,18.48 38.41,15.56 35.03,15.07 C34.08,9.92 29.55,6 24,6 C17.92,6 13,10.92 13,17 C13,17.18 13.01,17.36 13.02,17.54 C9.61,18.25 7,21.28 7,24.9 C7,27.16 8.84,29 11.1,29 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="24"
+                android:endY="29"
+                android:startX="24"
+                android:startY="6"
+                android:type="linear">
+                <item
+                    android:color="#94A3B8"
+                    android:offset="0.0" />
+                <item
+                    android:color="#475569"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Left raindrop (#38BDF8) -->
+    <path android:pathData="M14.5,32.5 C14.5,32.5 12.1,36.6 12.1,38.4 C12.1,39.7 13.2,40.8 14.5,40.8 C15.8,40.8 16.9,39.7 16.9,38.4 C16.9,36.6 14.5,32.5 14.5,32.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="14.5"
+                android:endY="40.8"
+                android:startX="14.5"
+                android:startY="32.5"
+                android:type="linear">
+                <item
+                    android:color="#7DD3FC"
+                    android:offset="0.0" />
+                <item
+                    android:color="#38BDF8"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Right raindrop (#38BDF8) -->
+    <path android:pathData="M33.5,32.5 C33.5,32.5 31.1,36.6 31.1,38.4 C31.1,39.7 32.2,40.8 33.5,40.8 C34.8,40.8 35.9,39.7 35.9,38.4 C35.9,36.6 33.5,32.5 33.5,32.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="33.5"
+                android:endY="40.8"
+                android:startX="33.5"
+                android:startY="32.5"
+                android:type="linear">
+                <item
+                    android:color="#7DD3FC"
+                    android:offset="0.0" />
+                <item
+                    android:color="#38BDF8"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Center yellow lightning bolt (#FEF08A -> #F59E0B) -->
+    <path android:pathData="M25.5,25 L19.2,34.8 H24.0 L21.8,43 L30.2,32.2 H25.0 L27.6,25 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="25"
+                android:endY="43"
+                android:startX="24"
+                android:startY="25"
+                android:type="linear">
+                <item
+                    android:color="#FEF08A"
+                    android:offset="0.0" />
+                <item
+                    android:color="#F59E0B"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+</vector>

@@ -2,7 +2,6 @@ package com.dynamiccore.core.ui.glass
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
@@ -28,7 +27,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,20 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.util.lerp
-import kotlin.math.abs
-import com.kyant.backdrop.backdrops.rememberBackdrop
-import com.kyant.backdrop.shadow.InnerShadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -69,7 +58,6 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
@@ -92,30 +80,14 @@ enum class LiquidGlassEdge {
  */
 @Composable
 fun LiquidGlassScrollEdgeFade(
-    backdrop: Backdrop?,
+    @Suppress("UNUSED_PARAMETER") backdrop: Backdrop?,
     edge: LiquidGlassEdge,
     height: Dp,
     modifier: Modifier = Modifier,
-    blurRadius: Dp = 12.dp,
+    @Suppress("UNUSED_PARAMETER") blurRadius: Dp = 12.dp,
     tintColor: Color = LiquidGlassTokens.AmbientBackgroundColor,
     maxTintAlpha: Float = 0.48f
 ) {
-    val maskBrush = remember(edge) {
-        when (edge) {
-            LiquidGlassEdge.Top -> Brush.verticalGradient(
-                0f to Color.Black,
-                0.42f to Color.Black.copy(alpha = 0.88f),
-                0.76f to Color.Black.copy(alpha = 0.34f),
-                1f to Color.Transparent
-            )
-            LiquidGlassEdge.Bottom -> Brush.verticalGradient(
-                0f to Color.Transparent,
-                0.24f to Color.Black.copy(alpha = 0.34f),
-                0.58f to Color.Black.copy(alpha = 0.88f),
-                1f to Color.Black
-            )
-        }
-    }
     val tintBrush = remember(edge, tintColor, maxTintAlpha) {
         when (edge) {
             LiquidGlassEdge.Top -> Brush.verticalGradient(
@@ -131,37 +103,13 @@ fun LiquidGlassScrollEdgeFade(
         }
     }
 
+    // Lightweight vector fade path only (avoids offscreen DstIn + blur pass on every scroll frame).
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-    ) {
-        if (backdrop != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
-                    }
-                    .drawPlainBackdrop(
-                        backdrop = backdrop,
-                        shape = { RectangleShape },
-                        effects = {
-                            blur(blurRadius.toPx(), TileMode.Clamp)
-                        }
-                    )
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(tintBrush)
-        )
-    }
+            .background(tintBrush)
+    )
 }
 
 /**
@@ -283,7 +231,7 @@ fun LiquidGlassSwitch(
                             refractionHeight = 9.dp.toPx(),
                             refractionAmount = 20.dp.toPx(),
                             depthEffect = true,
-                            chromaticAberration = true
+                            chromaticAberration = false
                         )
                     },
                     highlight = {

@@ -173,8 +173,8 @@ object TeamPaletteExtractor {
                 h * 0.48f,
                 w * 0.38f,
                 intArrayOf(
-                    ColorUtils.setAlphaComponent(home.primary, 0x66),
-                    ColorUtils.setAlphaComponent(home.primary, 0x26),
+                    ColorUtils.setAlphaComponent(home.primary, 98),
+                    ColorUtils.setAlphaComponent(home.primary, 38),
                     ColorUtils.setAlphaComponent(home.primary, 0x00)
                 ),
                 floatArrayOf(0f, 0.50f, 1f),
@@ -205,8 +205,8 @@ object TeamPaletteExtractor {
                 h * 0.48f,
                 w * 0.38f,
                 intArrayOf(
-                    ColorUtils.setAlphaComponent(away.primary, 0x66),
-                    ColorUtils.setAlphaComponent(away.primary, 0x26),
+                    ColorUtils.setAlphaComponent(away.primary, 98),
+                    ColorUtils.setAlphaComponent(away.primary, 38),
                     ColorUtils.setAlphaComponent(away.primary, 0x00)
                 ),
                 floatArrayOf(0f, 0.50f, 1f),

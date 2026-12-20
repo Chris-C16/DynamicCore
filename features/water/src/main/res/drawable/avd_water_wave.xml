@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="56dp"
+            android:height="56dp"
+            android:viewportWidth="56"
+            android:viewportHeight="56">
+            <group
+                android:name="water_ring_group"
+                android:pivotX="28"
+                android:pivotY="28">
+                <path
+                    android:name="water_ring_path"
+                    android:fillColor="#00000000"
+                    android:pathData="M 28,8 A 20,20 0 1,1 27.99,8 Z"
+                    android:strokeAlpha="0.45"
+                    android:strokeColor="#7DD3FC"
+                    android:strokeWidth="1.6" />
+            </group>
+            <group
+                android:name="water_wave_group"
+                android:translateX="-10">
+                <path
+                    android:fillAlpha="0.18"
+                    android:fillColor="#38BDF8"
+                    android:pathData="M 4,38 Q 16,32 28,38 T 52,38 T 76,38 V 54 H 4 Z" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="water_ring_group">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="2400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:repeatCount="infinite"
+                    android:repeatMode="reverse"
+                    android:valueFrom="0.86"
+                    android:valueTo="1.06"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="2400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:repeatCount="infinite"
+                    android:repeatMode="reverse"
+                    android:valueFrom="0.86"
+                    android:valueTo="1.06"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="water_wave_group">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2200"
+                android:interpolator="@android:anim/linear_interpolator"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="-12"
+                android:valueTo="4"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

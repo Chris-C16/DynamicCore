@@ -61,9 +61,6 @@ class DynamicCoreApp : Application() {
                 FootballTargetFps.fromFps(LyricsPreferences.targetFps.value.fps)
             )
             MatchStateRepository.init(this)
-            MatchStateRepository.cleanupExpiredMatches(System.currentTimeMillis())
-            DynamicCoreControlStore.setLiveMatchActive(this, MatchStateRepository.getSnapshotMatches().isNotEmpty())
-            MatchIslandForegroundService.cancelNotificationIfIdle(this)
         }.onFailure { android.util.Log.e("DynamicCoreApp", "Football init failed", it) }
         runCatching {
             LocationPollingService.cancelNotificationIfIdle(this)
@@ -176,34 +173,40 @@ class DynamicCoreApp : Application() {
                 TrackerIslandNotifier(this).publishTracker(state)
             }
         }
-        runCatching {
-            if (DynamicCoreControlStore.isModuleEnabled(this, "lyrics")) {
-                BitChordListenerService.ensureConnected(this, forceRepublish = true)
-            }
-        }.onFailure { android.util.Log.e("DynamicCoreApp", "Lyrics service connect failed", it) }
-        runCatching {
-            if (DynamicCoreControlStore.isModuleEnabled(this, "water")) {
-                val snap = WaterPreferences(this).snapshot()
-                val waterAlreadySelected = HyperIslandCoordinator.shared.state.value.selectedModuleId == "water"
-                HyperIslandCoordinator.shared.updateBase(
-                    IslandContent.Custom(
-                        moduleId = "water",
-                        title = "Acqua · ${snap.intakeMl} ml",
-                        subtitle = "Obiettivo ${snap.goalMl} ml",
-                        details = listOf("Serie: ${snap.streakDays} giorni")
-                    ),
-                    markAvailable = waterAlreadySelected
-                )
-                WaterReminderScheduler.ensureScheduled(this)
-            } else {
-                WaterReminderScheduler.cancel(this)
-            }
-        }.onFailure { android.util.Log.e("DynamicCoreApp", "Water init failed", it) }
-        // Cold-start reconciliation asincrona: evita blocchi/ANR sul Main Thread in startup
+        // Cold-start reconciliation asincrona: evita blocchi/ANR e fetch sul Main Thread in startup
         appScope.launch(Dispatchers.IO) {
-            if (DynamicCoreControlStore.isModuleEnabled(this@DynamicCoreApp, "water")) {
-                WaterIslandNotifier(this@DynamicCoreApp).publishManualSnapshot()
-            }
+            runCatching {
+                MatchStateRepository.cleanupExpiredMatches(System.currentTimeMillis())
+                DynamicCoreControlStore.setLiveMatchActive(
+                    this@DynamicCoreApp,
+                    MatchStateRepository.getSnapshotMatches().isNotEmpty()
+                )
+                MatchIslandForegroundService.cancelNotificationIfIdle(this@DynamicCoreApp)
+            }.onFailure { android.util.Log.e("DynamicCoreApp", "Football reconcile failed", it) }
+            runCatching {
+                if (DynamicCoreControlStore.isModuleEnabled(this@DynamicCoreApp, "lyrics")) {
+                    BitChordListenerService.ensureConnected(this@DynamicCoreApp, forceRepublish = true)
+                }
+            }.onFailure { android.util.Log.e("DynamicCoreApp", "Lyrics service connect failed", it) }
+            runCatching {
+                if (DynamicCoreControlStore.isModuleEnabled(this@DynamicCoreApp, "water")) {
+                    val snap = WaterPreferences(this@DynamicCoreApp).snapshot()
+                    val waterAlreadySelected = HyperIslandCoordinator.shared.state.value.selectedModuleId == "water"
+                    HyperIslandCoordinator.shared.updateBase(
+                        IslandContent.Custom(
+                            moduleId = "water",
+                            title = "Acqua · ${snap.intakeMl} ml",
+                            subtitle = "Obiettivo ${snap.goalMl} ml",
+                            details = listOf("Serie: ${snap.streakDays} giorni")
+                        ),
+                        markAvailable = waterAlreadySelected
+                    )
+                    WaterReminderScheduler.ensureScheduled(this@DynamicCoreApp)
+                    WaterIslandNotifier(this@DynamicCoreApp).publishManualSnapshot()
+                } else {
+                    WaterReminderScheduler.cancel(this@DynamicCoreApp)
+                }
+            }.onFailure { android.util.Log.e("DynamicCoreApp", "Water init failed", it) }
             if (DynamicCoreControlStore.isModuleEnabled(this@DynamicCoreApp, "location")) {
                 LocationIslandNotifier(this@DynamicCoreApp).publishInitialSnapshot()
             } else {
@@ -220,6 +223,13 @@ class DynamicCoreApp : Application() {
                     ),
                     markAvailable = HyperIslandCoordinator.shared.state.value.selectedModuleId == "tracker"
                 )
+            }
+            if (DynamicCoreControlStore.isModuleEnabled(this@DynamicCoreApp, "weather")) {
+                WeatherRepository.state.value?.let { cached ->
+                    com.dynamiccore.weather.ui.weather.WeatherIslandNotifier(this@DynamicCoreApp)
+                        .publishWeather(cached)
+                }
+                WeatherRepository.refreshAsync(this@DynamicCoreApp)
             }
             router.syncActiveIsland(this@DynamicCoreApp, forceRepublish = true)
         }

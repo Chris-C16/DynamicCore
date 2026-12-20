@@ -147,22 +147,18 @@ class LocationIslandNotifier(context: Context) {
         updatedAtMs: Long = System.currentTimeMillis()
     ): Notification {
         ensureChannel()
-        val expanded = buildExpandedRemoteViews(title, summary, members, places, updatedAtMs)
-        expanded.setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
-        expanded.setOnClickPendingIntent(
-            R.id.btn_switch_island_mode,
-            IslandModuleSwitchReceiver.nextPendingIntent(appContext, "location")
-        )
+        val expanded = runCatching {
+            buildExpandedRemoteViews(title, summary, members, places, updatedAtMs).apply {
+                setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
+                setOnClickPendingIntent(
+                    R.id.btn_switch_island_mode,
+                    IslandModuleSwitchReceiver.nextPendingIntent(appContext, "location")
+                )
+            }
+        }.getOrNull()
         val (focusParam, customFocusParam) = buildIslandPayload(ticker)
         val focusPictures = Bundle().apply {
             putParcelable(PIC_LOCATION, focusIcon)
-        }
-        val focusExtras = Bundle().apply {
-            putString(EXTRA_FOCUS_PARAM, focusParam)
-            putString(EXTRA_FOCUS_PARAM_CUSTOM, customFocusParam)
-            putBundle(EXTRA_FOCUS_PICS, focusPictures)
-            putParcelable(EXTRA_FOCUS_RV, expanded)
-            putParcelable(EXTRA_FOCUS_RV_ISLAND_EXPAND, expanded)
         }
         val openIntent = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -177,7 +173,16 @@ class LocationIslandNotifier(context: Context) {
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addExtras(focusExtras)
+        if (expanded != null) {
+            val focusExtras = Bundle().apply {
+                putString(EXTRA_FOCUS_PARAM, focusParam)
+                putString(EXTRA_FOCUS_PARAM_CUSTOM, customFocusParam)
+                putBundle(EXTRA_FOCUS_PICS, focusPictures)
+                putParcelable(EXTRA_FOCUS_RV, expanded)
+                putParcelable(EXTRA_FOCUS_RV_ISLAND_EXPAND, expanded)
+            }
+            builder.addExtras(focusExtras)
+        }
         if (openIntent != null) {
             builder.setContentIntent(
                 PendingIntent.getActivity(
@@ -212,6 +217,11 @@ class LocationIslandNotifier(context: Context) {
             R.id.tv_location_badge,
             "${members.size} attivi"
         )
+        views.setTextViewText(
+            R.id.tv_location_places_chip,
+            if (places.size == 1) "1 luogo" else "${places.size} luoghi"
+        )
+        views.setProgressBar(R.id.pb_location_radar, 0, 0, true)
         views.setTextViewText(R.id.tv_location_updated, formatUpdatedAt(updatedAtMs))
         views.setTextViewText(
             R.id.tv_location_empty,
@@ -274,6 +284,7 @@ class LocationIslandNotifier(context: Context) {
         }
         val paramIsland = JSONObject().apply {
             put("islandProperty", 1)
+            put("dismissible", false)
             put("highlightColor", "#38BDF8")
             put("bigIslandArea", JSONObject().apply {
                 put("imageTextInfoLeft", left)
@@ -292,10 +303,9 @@ class LocationIslandNotifier(context: Context) {
             put("protocol", 1)
             put("business", "dynamiccore_location")
             put("updatable", true)
-            put("reopen", true)
+            put("reopen", "reopen")
             put("islandFirstFloat", false)
             put("enableFloat", false)
-            put("isShowNotification", true)
             put("aodTitle", islandTicker)
             put("aodPic", PIC_LOCATION)
             put("ticker", islandTicker)

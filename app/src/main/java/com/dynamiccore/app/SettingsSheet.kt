@@ -1011,6 +1011,7 @@ private fun IOSDiagnosticsPage() {
     val outsideHomeGeofence by DynamicCoreControlStore.outsideHomeGeofence.collectAsState()
     val musicConnected by BitChordListenerService.isServiceConnected.collectAsState()
     val waterSnapshot by WaterPreferences.snapshots.collectAsState()
+    val islandEvents by com.dynamiccore.core.HyperIslandNotificationRouter.recentEvents.collectAsState()
     val currentWater = waterSnapshot ?: remember(context) { WaterPreferences(context).snapshot() }
 
     LaunchedEffect(Unit) {
@@ -1155,6 +1156,34 @@ private fun IOSDiagnosticsPage() {
                         null -> Color.White.copy(alpha = 0.55f)
                     }
                 )
+            }
+        }
+
+        item {
+            IOSSectionColumn(header = "LOG EVENTI PILLOLA (ULTIMI 15)") {
+                if (islandEvents.isEmpty()) {
+                    Text(
+                        text = "Nessun evento registrato",
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.55f),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        islandEvents.forEach { line ->
+                            Text(
+                                text = line,
+                                fontSize = 11.sp,
+                                color = Color.White.copy(alpha = 0.82f)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

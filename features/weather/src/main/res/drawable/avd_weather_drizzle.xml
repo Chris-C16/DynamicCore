@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="168dp"
+            android:viewportWidth="360"
+            android:viewportHeight="168">
+            <group
+                android:name="drizzle_layer_1"
+                android:translateX="8"
+                android:translateY="-40">
+                <path
+                    android:fillColor="#00000000"
+                    android:pathData="M 140,20 L 136,30 M 184,48 L 180,58 M 228,16 L 224,26 M 270,56 L 266,66 M 312,24 L 308,34 M 156,96 L 152,106 M 204,110 L 200,120 M 252,92 L 248,102 M 298,108 L 294,118 M 336,80 L 332,90"
+                    android:strokeAlpha="0.34"
+                    android:strokeColor="#BAE6FD"
+                    android:strokeLineCap="round"
+                    android:strokeWidth="1.6" />
+            </group>
+            <group
+                android:name="drizzle_layer_2"
+                android:translateX="8"
+                android:translateY="-40">
+                <path
+                    android:fillColor="#00000000"
+                    android:pathData="M 164,34 L 160,44 M 210,64 L 206,74 M 258,32 L 254,42 M 292,70 L 288,80 M 326,42 L 322,52 M 176,118 L 172,128 M 222,126 L 218,136 M 276,114 L 272,124"
+                    android:strokeAlpha="0.28"
+                    android:strokeColor="#7DD3FC"
+                    android:strokeLineCap="round"
+                    android:strokeWidth="1.5" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="drizzle_layer_1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1600"
+                    android:interpolator="@android:anim/linear_interpolator"
+                    android:propertyName="translateY"
+                    android:repeatCount="infinite"
+                    android:valueFrom="-40"
+                    android:valueTo="120"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1600"
+                    android:interpolator="@android:anim/linear_interpolator"
+                    android:propertyName="translateX"
+                    android:repeatCount="infinite"
+                    android:valueFrom="12"
+                    android:valueTo="-16"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="drizzle_layer_2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="1900"
+                    android:interpolator="@android:anim/linear_interpolator"
+                    android:propertyName="translateY"
+                    android:repeatCount="infinite"
+                    android:startOffset="650"
+                    android:valueFrom="-40"
+                    android:valueTo="120"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="1900"
+                    android:interpolator="@android:anim/linear_interpolator"
+                    android:propertyName="translateX"
+                    android:repeatCount="infinite"
+                    android:startOffset="650"
+                    android:valueFrom="12"
+                    android:valueTo="-16"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

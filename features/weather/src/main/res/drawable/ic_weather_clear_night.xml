@@ -1,0 +1,55 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Soft ambient moon glow -->
+    <path android:pathData="M23,6 A18,18 0 1,0 23,42 A18,18 0 1,0 23,6 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="23"
+                android:centerY="24"
+                android:gradientRadius="18"
+                android:type="radial">
+                <item
+                    android:color="#26FEF3C7"
+                    android:offset="0.0" />
+                <item
+                    android:color="#00F59E0B"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crescent moon -->
+    <path android:pathData="M24.5,10.2 C16.8,10.6 10.8,17.0 10.8,24.8 C10.8,32.9 17.3,39.4 25.4,39.4 C30.7,39.4 35.3,36.6 37.8,32.3 C36.4,32.9 34.8,33.2 33.1,33.2 C25.9,33.2 20.1,27.3 20.1,20.1 C20.1,16.1 21.9,12.6 24.5,10.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="32"
+                android:endY="37"
+                android:startX="14"
+                android:startY="12"
+                android:type="linear">
+                <item
+                    android:color="#FEF3C7"
+                    android:offset="0.0" />
+                <item
+                    android:color="#F59E0B"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Two soft stars -->
+    <path
+        android:fillAlpha="0.92"
+        android:fillColor="#FEF3C7"
+        android:pathData="M34.5,9.5 L35.4,12.1 L38,13 L35.4,13.9 L34.5,16.5 L33.6,13.9 L31,13 L33.6,12.1 Z" />
+    <path
+        android:fillAlpha="0.78"
+        android:fillColor="#FEF3C7"
+        android:pathData="M39.5,19 L40.1,20.9 L42,21.5 L40.1,22.1 L39.5,24 L38.9,22.1 L37,21.5 L38.9,20.9 Z" />
+
+</vector>

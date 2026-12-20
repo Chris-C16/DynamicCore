@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="168dp"
+            android:viewportWidth="360"
+            android:viewportHeight="168">
+            <!-- Subtle stars -->
+            <path
+                android:name="pcn_stars"
+                android:fillAlpha="0.2"
+                android:fillColor="#E0E7FF"
+                android:pathData="M 186,32 m -1.5,0 a 1.5,1.5 0 1,0 3.0,0 a 1.5,1.5 0 1,0 -3.0,0 M 252,26 m -1.4,0 a 1.4,1.4 0 1,0 2.8,0 a 1.4,1.4 0 1,0 -2.8,0 M 330,36 m -1.6,0 a 1.6,1.6 0 1,0 3.2,0 a 1.6,1.6 0 1,0 -3.2,0" />
+            <!-- Drifting night cloud -->
+            <group
+                android:name="pcn_cloud_group"
+                android:translateX="-30">
+                <path
+                    android:fillAlpha="0.14"
+                    android:fillColor="#CBD5E1"
+                    android:pathData="M 176,74 C 176,65 184,58 194,58 C 198,50 208,46 218,48 C 228,50 234,58 234,67 C 241,68 246,74 246,81 C 246,88 240,94 232,94 H 186 C 180,94 176,89 176,83 Z" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="pcn_stars">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2200"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="0.15"
+                android:valueTo="0.72"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="pcn_cloud_group">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="7000"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="-32"
+                android:valueTo="46"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

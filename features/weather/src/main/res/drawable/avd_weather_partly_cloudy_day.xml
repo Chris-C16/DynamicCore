@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="168dp"
+            android:viewportWidth="360"
+            android:viewportHeight="168">
+            <!-- Soft warm solar aura -->
+            <group
+                android:name="pc_sun_group"
+                android:pivotX="308"
+                android:pivotY="66">
+                <path
+                    android:fillAlpha="0.18"
+                    android:fillColor="#FDE047"
+                    android:pathData="M 308,66 m -36,0 a 36,36 0 1,0 72,0 a 36,36 0 1,0 -72,0" />
+            </group>
+            <!-- Drifting cloud wisps -->
+            <group
+                android:name="pc_cloud_group"
+                android:translateX="-40">
+                <path
+                    android:fillAlpha="0.14"
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 160,64 C 160,55 168,48 178,48 C 182,40 192,36 202,38 C 212,40 218,48 218,57 C 225,58 230,64 230,71 C 230,78 224,84 216,84 H 170 C 164,84 160,79 160,73 Z" />
+                <path
+                    android:fillAlpha="0.10"
+                    android:fillColor="#E0F2FE"
+                    android:pathData="M 248,104 C 248,97 254,92 262,92 C 266,86 274,84 282,86 C 289,88 294,94 294,101 C 299,102 304,107 304,112 C 304,117 299,122 293,122 H 256 C 251,122 248,118 248,113 Z" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="pc_sun_group">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="3000"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:repeatCount="infinite"
+                    android:repeatMode="reverse"
+                    android:valueFrom="0.92"
+                    android:valueTo="1.12"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="3000"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:repeatCount="infinite"
+                    android:repeatMode="reverse"
+                    android:valueFrom="0.92"
+                    android:valueTo="1.12"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="pc_cloud_group">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="6500"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="-36"
+                android:valueTo="48"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

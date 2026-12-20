@@ -45,6 +45,8 @@ class HyperIslandNotificationRouter(
     private var lastSyncAtMs: Long = 0L
     private var activeDurationJob: Job? = null
     private var activeDurationModuleId: String? = null
+    private var postGoalHoldJob: Job? = null
+    private var postGoalPreviousModuleId: String? = null
     private var manualPinnedModuleId: String? = null
     private val expiredFixedDurationModules = mutableSetOf<String>()
     private var renderGeneration: Long = 0L
@@ -456,6 +458,7 @@ class HyperIslandNotificationRouter(
         val refreshHandler = synchronized(lock) {
             if (moduleId !in enabledModules) return
             val previousSelected = coordinator.state.value.selectedModuleId
+            cancelPostGoalHoldLocked()
             coordinator.state.value.activeAlert?.id?.let { activeId ->
                 eventKeyByAlertId[activeId]?.let(::markEventDismissedLocked)
                 alertNotifications.remove(activeId)
@@ -542,6 +545,67 @@ class HyperIslandNotificationRouter(
         return candidates.maxByOrNull { autoPriorityScoreLocked(it, state) }
     }
 
+    fun cancelPostGoalHold() {
+        synchronized(lock) {
+            cancelPostGoalHoldLocked()
+        }
+    }
+
+    private fun cancelPostGoalHoldLocked() {
+        postGoalHoldJob?.cancel()
+        postGoalHoldJob = null
+        postGoalPreviousModuleId = null
+    }
+
+    fun schedulePostGoalHold(durationMs: Long = 5_000L) {
+        val refreshPair: Pair<String, () -> Unit>? = synchronized(lock) {
+            if ("football" !in enabledModules || "football" !in baseNotifications) return
+            val currentSelected = coordinator.state.value.selectedModuleId
+            if (currentSelected != "football") {
+                postGoalPreviousModuleId = currentSelected
+            }
+            postGoalHoldJob?.cancel()
+            deferredBaseModules.remove("football")
+            coordinator.setModuleAvailable("football", true)
+            coordinator.selectCompactModule("football", manualOverride = false)
+            coordinator.selectExpandedModule("football")
+            render(forceNotify = true)
+            postGoalHoldJob = collectorScope?.launch {
+                delay(durationMs)
+                releasePostGoalHold()
+            }
+            null
+        }
+        refreshPair?.second?.invoke()
+    }
+
+    private fun releasePostGoalHold() {
+        val refreshPair: Pair<String, () -> Unit>? = synchronized(lock) {
+            postGoalHoldJob = null
+            val target = postGoalPreviousModuleId
+            postGoalPreviousModuleId = null
+            val currentState = coordinator.state.value
+            if (currentState.selectedModuleId != "football" || currentState.activeAlert != null) {
+                return@synchronized null
+            }
+            if (manualPinnedModuleId == "football") {
+                return@synchronized null
+            }
+            val nextModuleId = target?.takeIf {
+                it != "football" && it in enabledModules && it in baseNotifications
+            } ?: pickBestAutoModuleLocked(currentState, excludeModuleId = "football")
+                ?: return@synchronized null
+            deferredBaseModules.remove(nextModuleId)
+            coordinator.setModuleAvailable(nextModuleId, true)
+            coordinator.selectCompactModule(nextModuleId, manualOverride = false)
+            coordinator.selectExpandedModule(nextModuleId)
+            appContext?.let { DynamicCoreControlStore.setLastSelectedModule(it, nextModuleId) }
+            render(forceNotify = true)
+            moduleRefreshHandlers[nextModuleId]?.let { nextModuleId to it }
+        }
+        refreshPair?.second?.invoke()
+    }
+
     private fun scheduleModuleDurationLocked(moduleId: String) {
         val ctx = appContext ?: return
         val duration = DynamicCoreControlStore.getPillDuration(ctx, moduleId)
@@ -620,6 +684,7 @@ class HyperIslandNotificationRouter(
         notifyExecutor.execute {
             when (op) {
                 is DispatchOp.Notify -> runCatching {
+                    logIslandEvent("NOTIFY", "mod=${op.moduleLabel} alert=${op.isAlert}")
                     manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, op.notification)
                 }.onFailure { err ->
                     Log.e(
@@ -627,8 +692,30 @@ class HyperIslandNotificationRouter(
                         if (op.isAlert) "Impossibile pubblicare alert ${op.moduleLabel}" else "Impossibile pubblicare notifica base per modulo=${op.moduleLabel}",
                         err
                     )
+                    val ctx = appContext
+                    if (ctx != null) {
+                        runCatching {
+                            val title = op.notification.extras?.getCharSequence(Notification.EXTRA_TITLE) ?: "DynamicCore"
+                            val text = op.notification.extras?.getCharSequence(Notification.EXTRA_TEXT) ?: "Servizio attivo"
+                            val fallback = Notification.Builder(ctx, op.notification.channelId)
+                                .setSmallIcon(op.notification.smallIcon)
+                                .setContentTitle(title)
+                                .setContentText(text)
+                                .setContentIntent(op.notification.contentIntent)
+                                .setOnlyAlertOnce(true)
+                                .setShowWhen(false)
+                                .setOngoing((op.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+                                .setCategory(op.notification.category ?: Notification.CATEGORY_SERVICE)
+                                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                                .build()
+                            manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, fallback)
+                        }.onFailure { fallbackErr ->
+                            Log.e(TAG, "Fallback notifica standard fallito per modulo=${op.moduleLabel}", fallbackErr)
+                        }
+                    }
                 }
                 is DispatchOp.Cancel -> runCatching {
+                    logIslandEvent("CANCEL", "mod=${op.moduleId}")
                     manager.cancel(HyperIslandCoordinator.NOTIFICATION_ID)
                 }.onFailure { err ->
                     Log.w(TAG, "Impossibile cancellare notifica isola per ${op.moduleId}", err)
@@ -745,6 +832,20 @@ class HyperIslandNotificationRouter(
         private const val SYNC_DEBOUNCE_MS = 1_500L
         private const val REFRESH_COOLDOWN_MS = 350L
         private const val AUTO_BORDER_SETTLEMENT_DELAY_MS = 320L
+        private val eventLogLock = Any()
+        private val eventLogBuffer = ArrayDeque<String>()
+        private val _recentEvents = MutableStateFlow<List<String>>(emptyList())
+        val recentEvents: StateFlow<List<String>> = _recentEvents.asStateFlow()
+
+        fun logIslandEvent(tag: String, detail: String) {
+            val stamp = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
+            val line = "$stamp [$tag]$detail"
+            synchronized(eventLogLock) {
+                eventLogBuffer.addFirst(line)
+                while (eventLogBuffer.size > 15) eventLogBuffer.removeLast()
+                _recentEvents.value = eventLogBuffer.toList()
+            }
+        }
         private val MODULE_ORDER = listOf("lyrics", "football", "location", "water", "weather", "tracker", "anti-reels")
         private val MODULE_IDS = MODULE_ORDER.toSet()
         val shared = HyperIslandNotificationRouter(

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="168dp"
+            android:viewportWidth="360"
+            android:viewportHeight="168">
+            <group
+                android:name="fog_band_1"
+                android:translateX="-40">
+                <path
+                    android:fillColor="#00000000"
+                    android:pathData="M 60,48 L 280,48 M 140,104 L 340,104"
+                    android:strokeAlpha="0.22"
+                    android:strokeColor="#E2E8F0"
+                    android:strokeLineCap="round"
+                    android:strokeWidth="12" />
+            </group>
+            <group
+                android:name="fog_band_2"
+                android:translateX="40">
+                <path
+                    android:fillColor="#00000000"
+                    android:pathData="M 90,76 L 310,76 M 40,126 L 240,126"
+                    android:strokeAlpha="0.18"
+                    android:strokeColor="#CBD5E1"
+                    android:strokeLineCap="round"
+                    android:strokeWidth="14" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="fog_band_1">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="5600"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="-44"
+                android:valueTo="44"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="fog_band_2">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="6800"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="translateX"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="44"
+                android:valueTo="-44"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

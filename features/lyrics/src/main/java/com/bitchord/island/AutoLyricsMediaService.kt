@@ -220,7 +220,6 @@ class AutoLyricsMediaService : MediaBrowserService() {
             .putString(MediaMetadata.METADATA_KEY_ARTIST, state.artist.ifBlank { "BitChord" })
             .putLong(MediaMetadata.METADATA_KEY_DURATION, state.durationMs.coerceAtLeast(0L))
             .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
-            .putBitmap(MediaMetadata.METADATA_KEY_ART, art)
             .build()
     }
 

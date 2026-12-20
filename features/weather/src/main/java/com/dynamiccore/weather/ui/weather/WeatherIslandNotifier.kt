@@ -18,7 +18,9 @@ import android.graphics.Shader
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.util.LruCache
+import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.Keep
 import androidx.core.graphics.ColorUtils
 import com.dynamiccore.core.DynamicCoreControlStore
 import com.dynamiccore.core.HyperIslandCoordinator
@@ -32,6 +34,7 @@ import com.dynamiccore.weather.data.weather.WeatherState
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
+@Keep
 class WeatherIslandNotifier(context: Context) {
 
     private val appContext = context.applicationContext
@@ -39,13 +42,14 @@ class WeatherIslandNotifier(context: Context) {
         appContext.getSystemService(NotificationManager::class.java)
             ?: error("NotificationManager non disponibile")
 
+    @Keep
     fun publishWeather(state: WeatherState) {
         if (!DynamicCoreControlStore.isModuleEnabled(appContext, "weather")) {
             cancelIsland()
             return
         }
         ensureChannel()
-        val isNight = WeatherCodeMapper.isNightNow()
+        val isNight = !state.isDay
         val colors = WeatherThemePalette.forWeatherCode(state.weatherCode, isNight)
         val tempStr = "${state.temp.roundToInt()}°"
         val condLabel = WeatherCodeMapper.label(state.weatherCode, isNight)
@@ -110,35 +114,100 @@ class WeatherIslandNotifier(context: Context) {
         nowcastLine: String,
         isNight: Boolean
     ): Notification {
-        val symbol = WeatherCodeMapper.symbol(state.weatherCode, isNight)
-        val frames = WeatherFrameAnimator.getFrames(
-            weatherCode = state.weatherCode,
-            isNight = isNight,
-            accentColor = colors.primaryColor
+        val nowMs = System.currentTimeMillis()
+        val launchIntent = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
+            ?.apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP }
+            ?: Intent()
+        val pi = PendingIntent.getActivity(
+            appContext,
+            7920,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val rv = RemoteViews(appContext.packageName, R.layout.island_weather_expanded).apply {
-            setImageViewBitmap(
-                R.id.iv_weather_bg,
-                com.dynamiccore.core.ui.glass.LiquidGlassIslandBitmapRenderer.getOrCreateMeshGlowBitmap(
-                    colors.primaryColor,
-                    colors.secondaryColor
+
+        val rv = runCatching {
+            RemoteViews(appContext.packageName, R.layout.island_weather_expanded).apply {
+                setOnClickPendingIntent(R.id.weather_island_root, pi)
+                setImageViewBitmap(
+                    R.id.weather_mesh_bg,
+                    WeatherGlassRenderer.renderMeshBackground(state.wmoCode, isNight = !state.isDay)
                 )
-            )
-            setTextViewText(R.id.tv_weather_title, "$tempStr · $condLabel")
-            setTextColor(R.id.tv_weather_title, colors.primaryTextColor)
-            setTextViewText(R.id.tv_weather_subtitle, state.locationLabel)
-            setTextColor(R.id.tv_weather_subtitle, colors.secondaryTextColor)
-            setTextViewText(R.id.tv_weather_nowcast, nowcastLine)
-            setTextColor(R.id.tv_weather_nowcast, colors.secondaryTextColor)
-            setImageViewBitmap(R.id.iv_weather_f0, frames[0])
-            setImageViewBitmap(R.id.iv_weather_f1, frames[1])
-            setImageViewBitmap(R.id.iv_weather_f2, frames[2])
-            setImageViewBitmap(R.id.iv_weather_f3, frames[3])
-            setOnClickPendingIntent(
-                R.id.btn_switch_weather_mode,
-                IslandModuleSwitchReceiver.nextPendingIntent(appContext, "weather")
-            )
-        }
+                applyWeatherAmbientAnimation(this, state.wmoCode, state.isDay)
+                setImageViewResource(
+                    R.id.weather_switch_icon,
+                    com.dynamiccore.core.R.drawable.ic_island_switch_arrows
+                )
+                setOnClickPendingIntent(
+                    R.id.weather_btn_switch_module,
+                    IslandModuleSwitchReceiver.nextPendingIntent(appContext, "weather")
+                )
+                setImageViewResource(
+                    R.id.weather_header_icon,
+                    WeatherIcons.drawableFor(state.wmoCode, state.isDay)
+                )
+                val shortLoc = state.locationShort
+                    .let { if (it.contains("·")) it.split("·").first().trim() else it.trim() }
+                val headerTitle = if (shortLoc.isBlank()) "Meteo" else "Meteo · $shortLoc"
+                setTextViewText(R.id.weather_header_title, headerTitle)
+                if (state.minTempC != null && state.maxTempC != null) {
+                    setTextViewText(R.id.weather_minmax_badge, "Min ${state.minTempC}° · Max ${state.maxTempC}°")
+                    setViewVisibility(R.id.weather_minmax_badge, View.VISIBLE)
+                } else {
+                    setViewVisibility(R.id.weather_minmax_badge, View.GONE)
+                }
+                setTextViewText(R.id.weather_hero_temp, "${state.tempC}°")
+                setTextViewText(R.id.weather_hero_condition, state.conditionLabel)
+                setTextViewText(R.id.weather_hero_subtitle, state.rainSummary.ifBlank { nowcastLine })
+                setImageViewResource(
+                    R.id.weather_hero_icon,
+                    WeatherIcons.drawableFor(state.wmoCode, state.isDay)
+                )
+
+                val chipIds = intArrayOf(
+                    R.id.weather_hour_chip_0,
+                    R.id.weather_hour_chip_1,
+                    R.id.weather_hour_chip_2,
+                    R.id.weather_hour_chip_3
+                )
+                val timeIds = intArrayOf(
+                    R.id.weather_hour_time_0,
+                    R.id.weather_hour_time_1,
+                    R.id.weather_hour_time_2,
+                    R.id.weather_hour_time_3
+                )
+                val iconIds = intArrayOf(
+                    R.id.weather_hour_icon_0,
+                    R.id.weather_hour_icon_1,
+                    R.id.weather_hour_icon_2,
+                    R.id.weather_hour_icon_3
+                )
+                val tempIds = intArrayOf(
+                    R.id.weather_hour_temp_0,
+                    R.id.weather_hour_temp_1,
+                    R.id.weather_hour_temp_2,
+                    R.id.weather_hour_temp_3
+                )
+                if (state.hourlySlots.isEmpty()) {
+                    setViewVisibility(R.id.weather_hourly_container, View.GONE)
+                } else {
+                    setViewVisibility(R.id.weather_hourly_container, View.VISIBLE)
+                    for (i in 0..3) {
+                        if (i < state.hourlySlots.size) {
+                            val slot = state.hourlySlots[i]
+                            setViewVisibility(chipIds[i], View.VISIBLE)
+                            setTextViewText(timeIds[i], slot.hourLabel)
+                            setTextViewText(tempIds[i], "${slot.tempC}°")
+                            setImageViewResource(
+                                iconIds[i],
+                                WeatherIcons.drawableFor(slot.wmoCode, slot.isDay)
+                            )
+                        } else {
+                            setViewVisibility(chipIds[i], View.GONE)
+                        }
+                    }
+                }
+            }
+        }.getOrNull()
 
         val compactBitmap = WeatherFrameAnimator.getCompactIcon(
             weatherCode = state.weatherCode,
@@ -157,9 +226,11 @@ class WeatherIslandNotifier(context: Context) {
         val isThunder = WeatherCodeMapper.isThunderstorm(state.weatherCode)
         val picKey = "miui.focus.pic_weather_${category.name}_${if (isNight) "night" else "day"}_${if (isThunder) "bolt" else "std"}"
 
+        val tickerText = "$leftText • $rightText"
         val (focusJson, customFocusJson) = buildFocusJsonPair(
             leftText = leftText,
             rightText = rightText,
+            tickerText = tickerText,
             accentHex = colors.accentHex,
             picKey = picKey
         )
@@ -168,43 +239,41 @@ class WeatherIslandNotifier(context: Context) {
         val focusPics = Bundle().apply {
             putParcelable(picKey, compactFrameIcon)
         }
-        val extras = Bundle().apply {
-            putString("miui.focus.param", focusJson)
-            putString("miui.focus.param.custom", customFocusJson)
-            putBundle("miui.focus.pics", focusPics)
-            putParcelable("miui.focus.rv", rv)
-            putParcelable("miui.focus.rv.island.expand", rv)
-        }
-
-        val launchIntent = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
-            ?.apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP }
-            ?: Intent()
-        val pi = PendingIntent.getActivity(
-            appContext,
-            7920,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        return Notification.Builder(appContext, CHANNEL_ID)
+        val builder = Notification.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(compactFrameIcon)
             .setLargeIcon(compactBitmap)
             .setContentTitle("$tempStr · $condLabel")
             .setContentText("${state.locationLabel} • $nowcastLine")
             .setColor(colors.primaryColor)
             .setColorized(false)
+            .setWhen(nowMs)
             .setShowWhen(false)
+            .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setCategory(Notification.CATEGORY_STATUS)
+            .setCategory(Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(pi)
-            .addExtras(extras)
-            .build()
+
+        if (rv != null) {
+            val extras = Bundle().apply {
+                putString("miui.focus.param", focusJson)
+                putString("miui.focus.param.custom", customFocusJson)
+                putBoolean("miui.focus.enableFloat", false)
+                putBundle("miui.focus.pics", focusPics)
+                putParcelable("miui.focus.rv", rv)
+                putParcelable("miui.focus.rv.island.expand", rv)
+                putString("miui.focus.ticker", tickerText)
+            }
+            builder.addExtras(extras)
+        }
+
+        return builder.build()
     }
 
     private fun buildFocusJsonPair(
         leftText: String,
         rightText: String,
+        tickerText: String,
         accentHex: String,
         picKey: String
     ): Pair<String, String> {
@@ -268,19 +337,18 @@ class WeatherIslandNotifier(context: Context) {
         }
         val paramIsland = JSONObject().apply {
             put("islandProperty", 1)
+            put("dismissible", false)
             put("highlightColor", accentHex)
             put("bigIslandArea", bigIslandArea)
             put("smallIslandArea", smallIslandArea)
         }
-        val tickerText = "$leftText • $rightText"
         val paramV2 = JSONObject().apply {
             put("protocol", 1)
             put("business", "dynamiccore_weather")
             put("updatable", true)
-            put("reopen", true)
+            put("reopen", "reopen")
             put("islandFirstFloat", false)
             put("enableFloat", false)
-            put("isShowNotification", true)
             put("aodTitle", tickerText)
             put("aodPic", picKey)
             put("ticker", tickerText)
@@ -291,6 +359,7 @@ class WeatherIslandNotifier(context: Context) {
             put("param_v2", paramV2)
         }.toString()
         val customFocusParam = JSONObject().apply {
+            put("business", "dynamiccore_weather")
             put("ticker", tickerText)
             put("tickerPic", picKey)
             put("aodTitle", tickerText)
@@ -361,23 +430,66 @@ class WeatherIslandNotifier(context: Context) {
         return bmp
     }
 
+    private fun applyWeatherAmbientAnimation(rv: RemoteViews, wmoCode: Int, isDay: Boolean) {
+        val allAnimIds = intArrayOf(
+            R.id.pb_weather_anim_clear_day,
+            R.id.pb_weather_anim_clear_night,
+            R.id.pb_weather_anim_partly_cloudy_day,
+            R.id.pb_weather_anim_partly_cloudy_night,
+            R.id.pb_weather_anim_cloudy,
+            R.id.pb_weather_anim_fog,
+            R.id.pb_weather_anim_drizzle,
+            R.id.pb_weather_anim_rain,
+            R.id.pb_weather_anim_snow,
+            R.id.pb_weather_anim_thunderstorm
+        )
+        val activeIds = when (wmoCode) {
+            0 -> intArrayOf(if (isDay) R.id.pb_weather_anim_clear_day else R.id.pb_weather_anim_clear_night)
+            1, 2 -> intArrayOf(if (isDay) R.id.pb_weather_anim_partly_cloudy_day else R.id.pb_weather_anim_partly_cloudy_night)
+            3 -> intArrayOf(R.id.pb_weather_anim_cloudy)
+            45, 48 -> intArrayOf(R.id.pb_weather_anim_fog)
+            51, 53, 55, 56, 57 -> intArrayOf(R.id.pb_weather_anim_drizzle)
+            61, 63, 65, 66, 67, 80, 81, 82 -> intArrayOf(R.id.pb_weather_anim_rain)
+            71, 73, 75, 77, 85, 86 -> intArrayOf(R.id.pb_weather_anim_snow)
+            95 -> intArrayOf(R.id.pb_weather_anim_thunderstorm)
+            96, 99 -> intArrayOf(R.id.pb_weather_anim_thunderstorm, R.id.pb_weather_anim_rain)
+            else -> intArrayOf(if (isDay) R.id.pb_weather_anim_partly_cloudy_day else R.id.pb_weather_anim_partly_cloudy_night)
+        }
+        for (id in allAnimIds) {
+            val isVisible = id in activeIds
+            rv.setViewVisibility(id, if (isVisible) View.VISIBLE else View.GONE)
+            if (isVisible) {
+                rv.setProgressBar(id, 0, 0, true)
+            }
+        }
+    }
+
     private fun ensureChannel() {
+        runCatching {
+            if (notificationManager.getNotificationChannel(LEGACY_CHANNEL_ID) != null) {
+                notificationManager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+            }
+        }
         val existing = notificationManager.getNotificationChannel(CHANNEL_ID)
         if (existing != null) return
         notificationManager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
                 "DynamicCore · Meteo",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                setShowBadge(false)
                 setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
         )
     }
 
     companion object {
-        private const val CHANNEL_ID = "dynamiccore_weather_island"
+        private const val LEGACY_CHANNEL_ID = "dynamiccore_weather_island"
+        private const val CHANNEL_ID = "dynamiccore_weather_island_v2"
         private const val PIC_WEATHER_ICON = "miui.focus.pic_weather"
         private const val BG_WIDTH = 320
         private const val BG_HEIGHT = 120

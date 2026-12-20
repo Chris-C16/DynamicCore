@@ -1,6 +1,14 @@
 package com.dynamiccore.weather.data.weather
 
 import java.util.Calendar
+import kotlin.math.roundToInt
+
+data class WeatherHourlySlot(
+    val hourLabel: String, // es. "15:00"
+    val tempC: Int,
+    val wmoCode: Int,
+    val isDay: Boolean
+)
 
 data class WeatherState(
     val temp: Double,
@@ -9,7 +17,16 @@ data class WeatherState(
     val lastUpdated: Long,
     val locationLabel: String = "Roma",
     val imminentRainInMinutes: Int? = null,
-    val maxMinutelyPrecipMm: Double = 0.0
+    val maxMinutelyPrecipMm: Double = 0.0,
+    val locationShort: String = locationLabel.removePrefix("Meteo · ").removePrefix("Meteo ").trim(),
+    val tempC: Int = temp.roundToInt(),
+    val minTempC: Int? = null,
+    val maxTempC: Int? = null,
+    val wmoCode: Int = weatherCode,
+    val isDay: Boolean = !WeatherCodeMapper.isNightNow(),
+    val conditionLabel: String = WeatherCodeMapper.label(weatherCode, !isDay),
+    val rainSummary: String = "",
+    val hourlySlots: List<WeatherHourlySlot> = emptyList()
 )
 
 enum class WeatherConditionCategory {

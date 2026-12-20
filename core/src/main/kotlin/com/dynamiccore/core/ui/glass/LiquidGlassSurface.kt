@@ -1,11 +1,10 @@
 package com.dynamiccore.core.ui.glass
 
+import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,13 +27,11 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -67,6 +63,32 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+private const val SCROLL_TICK_MIN_DELTA_PX = 24f
+private const val SCROLL_TICK_COOLDOWN_MS = 28L
+
+private fun createThrottledScrollObserver(tickState: MutableIntState): NestedScrollConnection =
+    object : NestedScrollConnection {
+        private var accumulatedDelta = 0f
+        private var lastTickMs = 0L
+
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource
+        ): Offset {
+            val delta = abs(consumed.x) + abs(consumed.y)
+            if (delta == 0f) return Offset.Zero
+            accumulatedDelta += delta
+            val nowMs = SystemClock.uptimeMillis()
+            if (accumulatedDelta >= SCROLL_TICK_MIN_DELTA_PX && (nowMs - lastTickMs) >= SCROLL_TICK_COOLDOWN_MS) {
+                accumulatedDelta = 0f
+                lastTickMs = nowMs
+                tickState.intValue++
+            }
+            return Offset.Zero
+        }
+    }
+
 @Composable
 fun LiquidGlassLayerHost(
     modifier: Modifier = Modifier,
@@ -81,19 +103,8 @@ fun LiquidGlassLayerHost(
         localBackdrop
     }
     val localScrollTick = remember { mutableIntStateOf(0) }
-    val scrollObserver = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (consumed.x != 0f || consumed.y != 0f) {
-                    localScrollTick.intValue++
-                }
-                return Offset.Zero
-            }
-        }
+    val scrollObserver = remember(localScrollTick) {
+        createThrottledScrollObserver(localScrollTick)
     }
 
     Box(modifier = modifier) {
@@ -238,19 +249,8 @@ fun LiquidGlassBackdropLayout(
     val contentBackdrop = rememberLayerBackdrop()
     val combinedOverlayBackdrop = rememberCombinedBackdrop(ambientBackdrop, contentBackdrop)
     val contentScrollTick = remember { mutableIntStateOf(0) }
-    val contentScrollObserver = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (consumed.x != 0f || consumed.y != 0f) {
-                    contentScrollTick.intValue++
-                }
-                return Offset.Zero
-            }
-        }
+    val contentScrollObserver = remember(contentScrollTick) {
+        createThrottledScrollObserver(contentScrollTick)
     }
 
     Box(modifier) {

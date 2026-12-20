@@ -396,6 +396,7 @@ object MatchIslandPayloadBuilder {
 
         val paramIsland = JSONObject().apply {
             put("islandProperty", 1)
+            put("dismissible", false)
             put("highlightColor", highlightColorHex)
             put("bigIslandArea", bigIslandArea)
             put("smallIslandArea", smallIslandArea)
@@ -407,8 +408,7 @@ object MatchIslandPayloadBuilder {
             put("updatable", true)
             put("islandFirstFloat", islandFirstFloat)
             put("enableFloat", floatActive)
-            put("isShowNotification", true)
-            put("reopen", true)
+            put("reopen", "reopen")
             put("aodTitle", aodTitle)
             put("aodPic", smallIslandPicKey)
             put("ticker", ticker)
@@ -429,7 +429,6 @@ object MatchIslandPayloadBuilder {
             put("updatable", true)
             put("enableFloat", floatActive)
             put("islandFirstFloat", islandFirstFloat)
-            put("isShowNotification", true)
             put("reopen", true)
             put("param_island", paramIsland)
         }

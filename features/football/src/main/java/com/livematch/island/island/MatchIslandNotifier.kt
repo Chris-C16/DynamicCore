@@ -591,7 +591,8 @@ class MatchIslandNotifier(context: Context) {
         } else {
             R.layout.island_match_expanded
         }
-        val rv = RemoteViews(appContext.packageName, expandedLayoutRes).apply {
+        val rv = runCatching {
+            RemoteViews(appContext.packageName, expandedLayoutRes).apply {
             setImageViewBitmap(R.id.iv_match_bg, dualTeamBg)
             val selectorVisibility = if (totalMatchCount >= 2) View.VISIBLE else View.GONE
             setViewVisibility(R.id.btn_match_previous, selectorVisibility)
@@ -641,7 +642,9 @@ class MatchIslandNotifier(context: Context) {
                 setViewVisibility(R.id.tv_away_rank, View.GONE)
             }
 
-            setTextViewText(R.id.tv_match_teams, "${match.homeTeam} - ${match.awayTeam}")
+            val topHeaderText = match.competitionInfo?.takeIf { it.isNotBlank() }
+                ?: "${match.homeTeam} - ${match.awayTeam}"
+            setTextViewText(R.id.tv_match_teams, topHeaderText)
             setTextViewText(R.id.tv_score, "${match.homeScore} - ${match.awayScore}")
             val scoreColor = if (activeAlert != null) {
                 runCatching { Color.parseColor(activeAlert.colorHex) }
@@ -728,6 +731,9 @@ class MatchIslandNotifier(context: Context) {
             if (isGoalAlert && scoringClub != null && !goalFrames.isNullOrEmpty()) {
                 setViewVisibility(R.id.ll_standard_match_card, View.GONE)
                 setViewVisibility(R.id.fl_goal_full_pill, View.VISIBLE)
+                setViewVisibility(R.id.btn_switch_island_mode, View.INVISIBLE)
+                setViewVisibility(R.id.football_switch_icon, View.INVISIBLE)
+                HyperIslandNotificationRouter.shared.cancelPostGoalHold()
 
                 val rawAccent = runCatching { Color.parseColor(scoringClub.accentColorHex) }
                     .getOrDefault(0xFFFFD54F.toInt())
@@ -881,6 +887,8 @@ class MatchIslandNotifier(context: Context) {
                 setViewVisibility(R.id.pb_goal_light_sweep, View.GONE)
                 setViewVisibility(R.id.pb_goal_crest_pulse, View.GONE)
                 setViewVisibility(R.id.ll_standard_match_card, View.VISIBLE)
+                setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
+                setViewVisibility(R.id.football_switch_icon, View.VISIBLE)
             }
 
             if (highlights.hasAnyHighlights) {
@@ -899,7 +907,18 @@ class MatchIslandNotifier(context: Context) {
                     else -> eventType
                 }
                 setImageViewResource(R.id.iv_event_icon, resolveEventIconResId(neutralIconType))
-                setTextViewText(R.id.tv_last_event, match.latestEventSummary())
+                val scorerText = match.lastScorerText?.takeIf { it.isNotBlank() }
+                val latestReal = match.latestRealEvent()
+                val footerText = when {
+                    latestReal != null -> match.latestEventSummary(clock.label)
+                    scorerText != null && match.period == MatchPeriod.HALF_TIME -> "Intervallo · ⚽ $scorerText"
+                    scorerText != null && match.period == MatchPeriod.FULL_TIME -> "Partita terminata · ⚽ $scorerText"
+                    scorerText != null -> "⚽ $scorerText"
+                    match.period == MatchPeriod.HALF_TIME -> "Intervallo"
+                    match.period == MatchPeriod.FULL_TIME -> "Partita terminata"
+                    else -> "${clock.label} · In corso"
+                }
+                setTextViewText(R.id.tv_last_event, footerText)
             }
 
             setOnClickPendingIntent(R.id.island_root, openAppPending)
@@ -908,9 +927,14 @@ class MatchIslandNotifier(context: Context) {
             setOnClickPendingIntent(R.id.btn_match_next, nextMatchPending)
             setOnClickPendingIntent(R.id.btn_close_island, closePending)
             val nextModuleIntent = IslandModuleSwitchReceiver.nextPendingIntent(appContext, "football")
-            setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
+            val hideSwitchForGoal = activeAlert != null &&
+                (activeAlert.type == MatchEventType.GOAL || activeAlert.type == MatchEventType.PENALTY_SCORED)
+            val switchVis = if (hideSwitchForGoal) View.INVISIBLE else View.VISIBLE
+            setViewVisibility(R.id.btn_switch_island_mode, switchVis)
+            setViewVisibility(R.id.football_switch_icon, switchVis)
             setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
         }
+        }.getOrNull()
 
         // Spec HyperOS 3 (>= 88x88 px) + chiavi identiche tra miui.focus.pics e picInfo.pic
         val safeHomeFocus = homeFocus96.takeUnless { it.isRecycled } ?: smallCombined96
@@ -923,22 +947,11 @@ class MatchIslandNotifier(context: Context) {
             putParcelable(MatchIslandPayloadBuilder.PIC_BLANK_KEY, transparentBlankIcon)
         }
 
-        // Struttura allineata a DynamicLyrics: miui.focus.param + miui.focus.param.custom + miui.focus.enableFloat + miui.focus.rv
-        val focusExtras = Bundle().apply {
-            putString(MatchIslandPayloadBuilder.EXTRA_FOCUS_PARAM, payload.jsonString)
-            putString(MatchIslandPayloadBuilder.EXTRA_FOCUS_PARAM_CUSTOM, payload.customJsonString)
-            putBoolean(MatchIslandPayloadBuilder.EXTRA_FOCUS_ENABLE_FLOAT, payload.enableFloat)
-            putBundle(MatchIslandPayloadBuilder.EXTRA_FOCUS_PICS, picsBundle)
-            putParcelable(MatchIslandPayloadBuilder.EXTRA_FOCUS_RV, rv)
-            putParcelable(MatchIslandPayloadBuilder.EXTRA_FOCUS_RV_ISLAND_EXPAND, rv)
-            putString("miui.focus.ticker", payload.ticker)
-        }
-
         val accentInt = runCatching { Color.parseColor(payload.highlightColorHex) }
             .getOrDefault(Color.parseColor("#FF22C55E"))
 
         // Notification.Builder nativo (come DynamicLyrics): priorità su Timer/Musica su tutti i 13 alert
-        return Notification.Builder(appContext, CHANNEL_ID)
+        val builder = Notification.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_football)
             .setLargeIcon(homeFocus96)
             .setContentTitle("${match.homeTeam} ${match.homeScore} - ${match.awayScore} ${match.awayTeam}")
@@ -952,8 +965,22 @@ class MatchIslandNotifier(context: Context) {
             .setCategory(Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openAppPending)
-            .addExtras(focusExtras)
-            .build()
+
+        if (rv != null) {
+            // Struttura allineata a DynamicLyrics: miui.focus.param + miui.focus.param.custom + miui.focus.enableFloat + miui.focus.rv
+            val focusExtras = Bundle().apply {
+                putString(MatchIslandPayloadBuilder.EXTRA_FOCUS_PARAM, payload.jsonString)
+                putString(MatchIslandPayloadBuilder.EXTRA_FOCUS_PARAM_CUSTOM, payload.customJsonString)
+                putBoolean(MatchIslandPayloadBuilder.EXTRA_FOCUS_ENABLE_FLOAT, payload.enableFloat)
+                putBundle(MatchIslandPayloadBuilder.EXTRA_FOCUS_PICS, picsBundle)
+                putParcelable(MatchIslandPayloadBuilder.EXTRA_FOCUS_RV, rv)
+                putParcelable(MatchIslandPayloadBuilder.EXTRA_FOCUS_RV_ISLAND_EXPAND, rv)
+                putString("miui.focus.ticker", payload.ticker)
+            }
+            builder.addExtras(focusExtras)
+        }
+
+        return builder.build()
     }
 
     private fun matchNavigationPendingIntent(action: String, requestCode: Int): PendingIntent {

@@ -327,7 +327,16 @@ object MatchIngestionEngine {
                 val scoreIncreased = prevMatch != null && (hScore > prevMatch.homeScore || aScore > prevMatch.awayScore)
                 val scoreDecreased = prevMatch != null && (hScore < prevMatch.homeScore || aScore < prevMatch.awayScore)
 
+                val isProtectedNonGoalType = topItem.eventType == MatchEventType.YELLOW_CARD ||
+                    topItem.eventType == MatchEventType.RED_CARD ||
+                    topItem.eventType == MatchEventType.DOUBLE_YELLOW ||
+                    topItem.eventType == MatchEventType.VAR_DISALLOWED ||
+                    topItem.eventType == MatchEventType.VAR_CHECK ||
+                    topItem.eventType == MatchEventType.PENALTY_MISSED ||
+                    topItem.eventType == MatchEventType.SUBSTITUTION
+
                 val resolvedType = when {
+                    isProtectedNonGoalType && !(scoreIncreased && titleHasGoalKeyword) -> topItem.eventType
                     scoreDecreased && (topItem.eventType == MatchEventType.SCORE_UPDATE || topItem.eventType == MatchEventType.VAR_DISALLOWED) ->
                         MatchEventType.VAR_DISALLOWED
                     scoreIncreased && titleHasGoalKeyword -> MatchEventType.GOAL
@@ -483,6 +492,8 @@ object MatchIngestionEngine {
         return existingMatches.firstOrNull { m ->
             TeamAliasRegistry.canonicalMatchSlug(m.homeTeam) == hSlug &&
                 TeamAliasRegistry.canonicalMatchSlug(m.awayTeam) == aSlug
+        } ?: existingMatches.firstOrNull { m ->
+            MatchStateRepository.teamsMatchCanonically(homeTeam, awayTeam, m.homeTeam, m.awayTeam)
         }
     }
 

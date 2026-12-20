@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="360dp"
+            android:height="168dp"
+            android:viewportWidth="360"
+            android:viewportHeight="168">
+            <!-- Ambient electric flash -->
+            <path
+                android:name="storm_flash_overlay"
+                android:fillAlpha="0.0"
+                android:fillColor="#DDD6FE"
+                android:pathData="M 0,0 H 360 V 168 H 0 Z" />
+            <!-- Animated lightning bolt on right side -->
+            <path
+                android:name="storm_bolt"
+                android:fillAlpha="0.0"
+                android:fillColor="#FEF08A"
+                android:pathData="M 272,22 L 246,72 H 266 L 254,122 L 294,62 H 272 L 284,22 Z" />
+            <!-- Rain streaks during storm -->
+            <group
+                android:name="storm_rain_group"
+                android:translateX="14"
+                android:translateY="-50">
+                <path
+                    android:fillColor="#00000000"
+                    android:pathData="M 132,16 L 124,40 M 176,34 L 168,58 M 220,14 L 212,38 M 262,40 L 254,64 M 308,18 L 300,42 M 150,88 L 142,112 M 196,98 L 188,122 M 242,86 L 234,110 M 288,96 L 280,120"
+                    android:strokeAlpha="0.34"
+                    android:strokeColor="#93C5FD"
+                    android:strokeLineCap="round"
+                    android:strokeWidth="2.0" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="storm_flash_overlay">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2400"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="0.0"
+                android:valueTo="0.16"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="storm_bolt">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="1600"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="fillAlpha"
+                android:repeatCount="infinite"
+                android:repeatMode="reverse"
+                android:valueFrom="0.05"
+                android:valueTo="0.62"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="storm_rain_group">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="900"
+                    android:interpolator="@android:anim/linear_interpolator"
+                    android:propertyName="translateY"
+                    android:repeatCount="infinite"
+                    android:valueFrom="-50"
+                    android:valueTo="130"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="900"
+                    android:interpolator="@android:anim/linear_interpolator"
+                    android:propertyName="translateX"
+                    android:repeatCount="infinite"
+                    android:valueFrom="18"
+                    android:valueTo="-22"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

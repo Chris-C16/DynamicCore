@@ -48,12 +48,20 @@ open class BitChordListenerService : NotificationListenerService() {
     companion object {
         private const val LEGACY_FOREGROUND_SERVICE_NOTIFICATION_ID = 7912
         private const val MIN_TICK_DELAY_MS = 40L
-        private const val MIN_LINE_INTERVAL_MS = 90L
+        private const val PILL_POLL_INTERVAL_MS = 90L
+        private const val MIN_LINE_INTERVAL_MS = 240L
+        private const val PILL_REACTIVITY_LEAD_MS = 160L
         private const val BACKWARD_JITTER_GUARD_MS = 120L
         private const val FORWARD_JITTER_GUARD_MS = 120L
         private const val LINE_HYSTERESIS_MS = 1500L
         private const val HARD_REBIND_COOLDOWN_MS = 2500L
-        private const val TRANSIENT_HIDE_DEBOUNCE_MS = 2400L
+        private const val TRANSIENT_HIDE_DEBOUNCE_MS = 4500L
+        private const val SKIP_GRACE_MS = 4500L
+        private const val TRACK_SWITCH_GRACE_MS = 1500L
+        private const val SKIP_NOTIFY_COALESCE_MS = 220L
+        private const val SKIP_WING_BANNER_SUPPRESS_MS = 8_000L
+        private const val SKIP_QUIET_FLUSH_MS = 420L
+        private const val SKIP_BURST_MAX_HOLD_MS = 1800L
         private const val TRANSIENT_RECHECK_DELAY_MS = 450L
         private const val QUALITY_FLASH_DURATION_MS = 4_500L
         private const val CENTRAL_LISTENER_SERVICE = "com.dynamiccore.app.DynamicCoreNotificationListenerService"
@@ -105,9 +113,8 @@ open class BitChordListenerService : NotificationListenerService() {
             val enabled = Settings.Secure.getString(
                 context.contentResolver,
                 "enabled_notification_listeners"
-            ).orEmpty()
-            val expected = ComponentName(context.packageName, CENTRAL_LISTENER_SERVICE)
-            return enabled.split(':').any { ComponentName.unflattenFromString(it) == expected }
+            )
+            return enabled?.contains(context.packageName) == true
         }
 
         fun areNotificationsEnabled(context: Context): Boolean {
@@ -199,9 +206,11 @@ open class BitChordListenerService : NotificationListenerService() {
                     companionHandler.post(runOnMain)
                 }
             } else {
-                try {
+                runCatching {
                     requestRebind(component)
-                } catch (_: Throwable) {
+                }
+                runCatching {
+                    requestRebind(ComponentName(appCtx, BitChordListenerService::class.java))
                 }
                 companionHandler.postDelayed({
                     if (!isRunning()) {
@@ -511,9 +520,21 @@ open class BitChordListenerService : NotificationListenerService() {
     private var lastWingRenderKey = ""
     private var lastAutoStateKey = ""
     private var lastNotifyRealtimeMs = 0L
+    @Volatile
+    private var lastTrackChangeElapsedMs: Long = 0L
     private var userSeekGraceUntilMs = 0L
     private var ignoredProgrammaticSyncMs: Long? = null
     private var pendingHideScheduled = false
+    private var skipGraceUntilMs = 0L
+    private var suppressWingBannerUntilMs = 0L
+    private var skipBurstUntilMs = 0L
+    private var skipBurstStartedMs = 0L
+    private var deferredSkipPlaying = true
+    private var deferredSkipForce = true
+    private var hasDeferredSkipNotify = false
+    private var coalescedNotifyPlaying = false
+    private var coalescedNotifyForce = false
+    private var hasCoalescedNotifyPending = false
 
     private val transientRecheckRunnable = Runnable {
         refreshActiveSessions()
@@ -523,6 +544,12 @@ open class BitChordListenerService : NotificationListenerService() {
         pendingHideScheduled = false
         if (!DynamicCoreControlStore.isModuleEnabled(applicationContext, "lyrics") || isCarModeActive()) {
             performClearAndHideMusicPill()
+            return@Runnable
+        }
+        val now = SystemClock.elapsedRealtime()
+        val musicActive = runCatching { audioManager?.isMusicActive == true }.getOrDefault(false)
+        if (now < skipGraceUntilMs || musicActive) {
+            scheduleDelayedHide(1500L)
             return@Runnable
         }
         val ctrl = activeController
@@ -548,6 +575,23 @@ open class BitChordListenerService : NotificationListenerService() {
             state == PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM
     }
 
+    private fun isEffectivelyPlaying(state: PlaybackState?): Boolean {
+        val raw = state?.state ?: PlaybackState.STATE_NONE
+        if (raw == PlaybackState.STATE_PLAYING) return true
+        val now = SystemClock.elapsedRealtime()
+        val inSkipGrace = now < skipGraceUntilMs
+        if (isTransientBufferingOrTransitionState(raw)) {
+            return LyricsPlaybackStore.isPlaying.value || hasPostedPill || inSkipGrace
+        }
+        if (inSkipGrace && !explicitlyPaused && (raw == PlaybackState.STATE_NONE || raw == PlaybackState.STATE_STOPPED)) {
+            return true
+        }
+        if ((now - lastTrackChangeElapsedMs) < TRACK_SWITCH_GRACE_MS) {
+            return true
+        }
+        return false
+    }
+
     private fun cancelDelayedHide() {
         pendingHideScheduled = false
         handler.removeCallbacks(delayedHideRunnable)
@@ -560,6 +604,7 @@ open class BitChordListenerService : NotificationListenerService() {
     }
 
     private fun performClearAndHideMusicPill() {
+        com.dynamiccore.core.HyperIslandNotificationRouter.logIslandEvent("HIDE", "clearAndHide")
         stopTicker()
         resetArtworkAndAudioQuality()
         currentPlayerPackage = ""
@@ -760,19 +805,17 @@ open class BitChordListenerService : NotificationListenerService() {
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             val rawState = state?.state ?: PlaybackState.STATE_NONE
+            com.dynamiccore.core.HyperIslandNotificationRouter.logIslandEvent("PB", "state=$rawState")
             // Stati transitori di cambio traccia/buffering: mantieni attiva la pillola senza nasconderla
             if (isTransientBufferingOrTransitionState(rawState)) {
+                skipGraceUntilMs = SystemClock.elapsedRealtime() + SKIP_GRACE_MS
                 cancelDelayedHide()
-                val keepPlaying = LyricsPlaybackStore.isPlaying.value || hasPostedPill
-                if (keepPlaying && currentTitle.isNotBlank()) {
-                    syncLyrics(isPlaying = true, forceImmediate = false)
-                }
                 return
             }
 
             val clockChanged = syncPlaybackClock(state, forceSync = false)
             val playing = rawState == PlaybackState.STATE_PLAYING
-            explicitlyPaused = rawState == PlaybackState.STATE_PAUSED || rawState == PlaybackState.STATE_STOPPED
+            explicitlyPaused = rawState == PlaybackState.STATE_PAUSED
             if (playing) {
                 cancelDelayedHide()
                 activeController?.packageName?.let {
@@ -792,14 +835,22 @@ open class BitChordListenerService : NotificationListenerService() {
                     handleMetadata(activeController?.metadata)
                 }
                 startTicker()
-                syncLyrics(isPlaying = true, forceImmediate = clockChanged)
+                val inSkipGrace = SystemClock.elapsedRealtime() < skipGraceUntilMs
+                syncLyrics(isPlaying = true, forceImmediate = clockChanged, coalesce = inSkipGrace)
             } else {
+                val now = SystemClock.elapsedRealtime()
+                if ((now - lastTrackChangeElapsedMs) < TRACK_SWITCH_GRACE_MS) {
+                    cancelDelayedHide()
+                    return
+                }
                 stopTicker()
                 qualityFlashUntilElapsedMs = 0L
                 lastRenderKey = ""
                 if (isTerminalStoppedState(rawState)) {
                     // Debounce sulle pause/stop transitori del player tra un brano e l'altro
-                    if (currentTitle.isNotBlank() && DynamicCoreControlStore.isModuleEnabled(applicationContext, "lyrics")) {
+                    if (now < skipGraceUntilMs) {
+                        scheduleDelayedHide()
+                    } else if (currentTitle.isNotBlank() && DynamicCoreControlStore.isModuleEnabled(applicationContext, "lyrics")) {
                         syncLyrics(isPlaying = false, forceImmediate = false)
                         scheduleDelayedHide()
                     } else {
@@ -813,6 +864,7 @@ open class BitChordListenerService : NotificationListenerService() {
         }
 
         override fun onSessionDestroyed() {
+            com.dynamiccore.core.HyperIslandNotificationRouter.logIslandEvent("SESSION", "destroyed")
             activeController?.unregisterCallback(this)
             activeController = null
             stopTicker()
@@ -997,6 +1049,15 @@ open class BitChordListenerService : NotificationListenerService() {
     }
 
     private fun handleNextCommand(pendingResult: PendingResult? = null) {
+        com.dynamiccore.core.HyperIslandNotificationRouter.logIslandEvent("SKIP", "next")
+        val now = SystemClock.elapsedRealtime()
+        lastTrackChangeElapsedMs = now
+        if (skipBurstStartedMs == 0L || now >= skipBurstUntilMs) skipBurstStartedMs = now
+        skipBurstUntilMs = now + SKIP_QUIET_FLUSH_MS
+        skipGraceUntilMs = now + SKIP_GRACE_MS
+        suppressWingBannerUntilMs = now + SKIP_WING_BANNER_SUPPRESS_MS
+        explicitlyPaused = false
+        cancelDelayedHide()
         captureActiveNotificationsMediaActions()
         val ctrl = resolveFreshMediaController()
         val targetPkg = ctrl?.packageName
@@ -1036,6 +1097,14 @@ open class BitChordListenerService : NotificationListenerService() {
     }
 
     private fun handlePreviousCommand(pendingResult: PendingResult? = null) {
+        val now = SystemClock.elapsedRealtime()
+        lastTrackChangeElapsedMs = now
+        if (skipBurstStartedMs == 0L || now >= skipBurstUntilMs) skipBurstStartedMs = now
+        skipBurstUntilMs = now + SKIP_QUIET_FLUSH_MS
+        skipGraceUntilMs = now + SKIP_GRACE_MS
+        suppressWingBannerUntilMs = now + SKIP_WING_BANNER_SUPPRESS_MS
+        explicitlyPaused = false
+        cancelDelayedHide()
         captureActiveNotificationsMediaActions()
         val ctrl = resolveFreshMediaController()
         val targetPkg = ctrl?.packageName
@@ -1082,6 +1151,7 @@ open class BitChordListenerService : NotificationListenerService() {
         trackAnchorElapsedMs = now
         LyricsPlaybackStore.basePositionMs.value = targetPos
         LyricsPlaybackStore.baseRealtimeMs.value = now
+        LyricsPlaybackStore.resetMonotonicFloor("$currentTitle|$currentArtist", targetPos)
         lastLineIndex = -1
         lastRenderKey = ""
         val ctrl = resolveFreshMediaController()
@@ -1121,6 +1191,21 @@ open class BitChordListenerService : NotificationListenerService() {
         super.onListenerConnected()
         instance = this
         isServiceConnected.value = true
+        if (DynamicCoreControlStore.isModuleEnabled(applicationContext, "weather")) {
+            runCatching {
+                val repoClass = Class.forName("com.dynamiccore.weather.data.weather.WeatherRepository")
+                val instance = repoClass.getField("INSTANCE").get(null)
+                val stateFlow = repoClass.getMethod("getState").invoke(instance) as? kotlinx.coroutines.flow.StateFlow<*>
+                val cached = stateFlow?.value
+                if (cached != null) {
+                    val notifierClass = Class.forName("com.dynamiccore.weather.ui.weather.WeatherIslandNotifier")
+                    val notifier = notifierClass.getConstructor(Context::class.java).newInstance(applicationContext)
+                    notifierClass.getMethod("publishWeather", cached.javaClass).invoke(notifier, cached)
+                }
+                repoClass.getMethod("refreshAsync", Context::class.java, Boolean::class.javaPrimitiveType)
+                    .invoke(instance, applicationContext, false)
+            }
+        }
         if (!DynamicCoreControlStore.isModuleEnabled(applicationContext, "lyrics")) {
             stopModuleWork()
             return
@@ -1892,7 +1977,7 @@ open class BitChordListenerService : NotificationListenerService() {
         if (!forceSync && !inUserSeekGrace && wasPlaying && playing) {
             val currentRawNow = rawExtrapolatedPositionMs(now)
             val delta = incomingPosNow - currentRawNow
-            if (delta in -BACKWARD_JITTER_GUARD_MS..FORWARD_JITTER_GUARD_MS) {
+            if (delta in -900L..220L) {
                 if (LyricsPlaybackStore.speed.value != incomingSpeed) {
                     trackAnchorPosMs = currentRawNow
                     trackAnchorElapsedMs = now
@@ -1902,6 +1987,17 @@ open class BitChordListenerService : NotificationListenerService() {
                     return true
                 }
                 return false
+            }
+            if (delta < -1200L) {
+                lastLineIndex = -1
+                trackAnchorPosMs = rawIncomingPos
+                trackAnchorElapsedMs = incomingRealtime
+                LyricsPlaybackStore.resetMonotonicFloor("$currentTitle|$currentArtist", incomingPosNow)
+                LyricsPlaybackStore.isPlaying.value = playing
+                LyricsPlaybackStore.basePositionMs.value = trackAnchorPosMs
+                LyricsPlaybackStore.baseRealtimeMs.value = trackAnchorElapsedMs
+                LyricsPlaybackStore.speed.value = incomingSpeed
+                return true
             }
             if (delta < -BACKWARD_JITTER_GUARD_MS) {
                 lastLineIndex = -1
@@ -1975,6 +2071,13 @@ open class BitChordListenerService : NotificationListenerService() {
         val isNewTrack = key != currentTrackKey
 
         if (isNewTrack) {
+            com.dynamiccore.core.HyperIslandNotificationRouter.logIslandEvent("TRACK", title.take(18))
+            lastTrackChangeElapsedMs = SystemClock.elapsedRealtime()
+            handler.removeCallbacks(coalescedNotifyRunnable)
+            hasCoalescedNotifyPending = false
+            coalescedNotifyForce = false
+            skipGraceUntilMs = SystemClock.elapsedRealtime() + SKIP_GRACE_MS
+            cancelDelayedHide()
             resetArtworkAndAudioQuality()
         }
         currentTitle = title
@@ -1987,6 +2090,7 @@ open class BitChordListenerService : NotificationListenerService() {
         if (isNewTrack) {
             trackAnchorPosMs = 0L
             trackAnchorElapsedMs = SystemClock.elapsedRealtime()
+            LyricsPlaybackStore.resetMonotonicFloor("$title|$artist", 0L)
             currentNotificationCodec = null
             currentNotificationRateKhz = null
             currentNotificationBitDepth = null
@@ -2019,8 +2123,8 @@ open class BitChordListenerService : NotificationListenerService() {
                     LyricsPlaybackStore.palette.value = extracted
                     pushTrackToWear()
                     lastRenderKey = ""
-                    val stillPlaying = activeController?.playbackState?.state == PlaybackState.STATE_PLAYING
-                    syncLyrics(isPlaying = stillPlaying, forceImmediate = true)
+                    val stillPlaying = isEffectivelyPlaying(activeController?.playbackState)
+                    syncLyrics(isPlaying = stillPlaying, forceImmediate = true, coalesce = true)
                 }
             }
         }
@@ -2048,8 +2152,9 @@ open class BitChordListenerService : NotificationListenerService() {
             if (isNewTrack) {
                 syncPlaybackClock(activeController?.playbackState, forceSync = true)
                 syncLyrics(
-                    isPlaying = activeController?.playbackState?.state == PlaybackState.STATE_PLAYING,
-                    forceImmediate = true
+                    isPlaying = isEffectivelyPlaying(activeController?.playbackState),
+                    forceImmediate = true,
+                    coalesce = true
                 )
             }
             pushTrackToWear()
@@ -2063,13 +2168,16 @@ open class BitChordListenerService : NotificationListenerService() {
                     currentDurationMs / 1000L
                 )
                 if (requestKey != currentTrackKey) return@launch
+                if (durationMs > 0L && currentDurationMs == 0L) {
+                    currentDurationMs = durationMs
+                }
                 currentLines = loaded
                 lastLineIndex = -1
                 LyricsPlaybackStore.lines.value = loaded
                 pushTrackToWear()
                 lastRenderKey = ""
-                syncPlaybackClock(activeController?.playbackState, forceSync = false)
-                val stillPlaying = activeController?.playbackState?.state == PlaybackState.STATE_PLAYING
+                syncPlaybackClock(activeController?.playbackState, forceSync = true)
+                val stillPlaying = isEffectivelyPlaying(activeController?.playbackState)
                 wearBridge.publishPlayback(
                     trackKey = currentTrackKey,
                     isPlaying = stillPlaying,
@@ -2077,7 +2185,7 @@ open class BitChordListenerService : NotificationListenerService() {
                     speed = LyricsPlaybackStore.speed.value,
                     force = true
                 )
-                syncLyrics(isPlaying = stillPlaying, forceImmediate = true)
+                syncLyrics(isPlaying = stillPlaying, forceImmediate = true, coalesce = true)
                 if (stillPlaying) startTicker()
             }
         }
@@ -2120,13 +2228,13 @@ open class BitChordListenerService : NotificationListenerService() {
         if (!screenOn && !isCarModeActive()) return
 
         val speed = LyricsPlaybackStore.speed.value.coerceAtLeast(0.25f)
-        val lyricPosMs = LyricsPlaybackStore.currentPositionMs()
+        val lyricPosMs = LyricsPlaybackStore.currentPositionMs() + PILL_REACTIVITY_LEAD_MS
         val nextIdx = if (currentLines.isNotEmpty()) findLineIndex(currentLines, lyricPosMs) + 1 else -1
         val lyricDelayMs = if (nextIdx in currentLines.indices) {
             val delta = ((currentLines[nextIdx].startMs - lyricPosMs) / speed).toLong()
-            delta.coerceAtLeast(MIN_TICK_DELAY_MS)
+            delta.coerceIn(MIN_TICK_DELAY_MS, PILL_POLL_INTERVAL_MS)
         } else {
-            Long.MAX_VALUE
+            PILL_POLL_INTERVAL_MS
         }
 
         val now = SystemClock.elapsedRealtime()
@@ -2187,14 +2295,70 @@ open class BitChordListenerService : NotificationListenerService() {
         return ans
     }
 
-    private fun syncLyrics(isPlaying: Boolean, forceImmediate: Boolean) {
-        if (currentTitle.isBlank() || !DynamicCoreControlStore.isModuleEnabled(applicationContext, "lyrics")) {
+    private val skipBurstFlushRunnable: Runnable = Runnable {
+        if (!hasDeferredSkipNotify) return@Runnable
+        val now = SystemClock.elapsedRealtime()
+        if (now < skipBurstUntilMs && (now - skipBurstStartedMs) < SKIP_BURST_MAX_HOLD_MS) {
+            val remaining = (skipBurstUntilMs - now).coerceAtMost(SKIP_QUIET_FLUSH_MS).coerceAtLeast(80L)
+            handler.postDelayed(skipBurstFlushRunnable, remaining)
+            return@Runnable
+        }
+        hasDeferredSkipNotify = false
+        val playFlag = deferredSkipPlaying
+        val forceFlag = deferredSkipForce
+        deferredSkipForce = false
+        syncLyricsNow(isPlaying = playFlag, forceImmediate = forceFlag)
+    }
+
+    private val coalescedNotifyRunnable = Runnable {
+        hasCoalescedNotifyPending = false
+        val playing = coalescedNotifyPlaying
+        val force = coalescedNotifyForce
+        coalescedNotifyForce = false
+        syncLyricsNow(isPlaying = playing, forceImmediate = force)
+    }
+
+    private fun syncLyrics(isPlaying: Boolean, forceImmediate: Boolean, coalesce: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (now < skipBurstUntilMs && (now - skipBurstStartedMs) < SKIP_BURST_MAX_HOLD_MS) {
+            deferredSkipPlaying = isPlaying
+            deferredSkipForce = deferredSkipForce || forceImmediate
+            if (!hasDeferredSkipNotify) {
+                hasDeferredSkipNotify = true
+                handler.postDelayed(skipBurstFlushRunnable, SKIP_QUIET_FLUSH_MS)
+            }
+            return
+        }
+        if (coalesce) {
+            coalescedNotifyPlaying = isPlaying
+            coalescedNotifyForce = coalescedNotifyForce || forceImmediate
+            if (!hasCoalescedNotifyPending) {
+                hasCoalescedNotifyPending = true
+                handler.postDelayed(coalescedNotifyRunnable, SKIP_NOTIFY_COALESCE_MS)
+            }
+        } else {
+            hasCoalescedNotifyPending = false
+            coalescedNotifyForce = false
+            handler.removeCallbacks(coalescedNotifyRunnable)
+            syncLyricsNow(isPlaying = isPlaying, forceImmediate = forceImmediate)
+        }
+    }
+
+    private fun syncLyricsNow(isPlaying: Boolean, forceImmediate: Boolean) {
+        if (!DynamicCoreControlStore.isModuleEnabled(applicationContext, "lyrics")) {
+            hidePhoneNotificationOnly()
+            return
+        }
+        if (currentTitle.isBlank()) {
+            if ((SystemClock.elapsedRealtime() - lastTrackChangeElapsedMs) < TRACK_SWITCH_GRACE_MS) {
+                return
+            }
             hidePhoneNotificationOnly()
             return
         }
 
         val now = SystemClock.elapsedRealtime()
-        val lyricPosMs = LyricsPlaybackStore.currentPositionMs()
+        val lyricPosMs = LyricsPlaybackStore.currentPositionMs() + PILL_REACTIVITY_LEAD_MS
         val rawPosMs = LyricsPlaybackStore.rawPositionMs().coerceAtLeast(0L)
 
         var idx = if (currentLines.isEmpty()) -1 else findLineIndex(currentLines, lyricPosMs)
@@ -2213,6 +2377,7 @@ open class BitChordListenerService : NotificationListenerService() {
 
         val currLine = if (idx in currentLines.indices) currentLines[idx] else null
         val forcePhase3Flash = isPlaying && isQualityFlashActive(now)
+        val suppressWingBanner = now < suppressWingBannerUntilMs
         val wingState = notifier.computeDualWingState(
             title = currentTitle,
             artist = currentArtist,
@@ -2221,7 +2386,8 @@ open class BitChordListenerService : NotificationListenerService() {
             durationMs = currentDurationMs,
             audioCodecBadge = currentCodecBadge,
             audioSpecBadge = currentSpecBadge,
-            forcePhase3Flash = forcePhase3Flash
+            forcePhase3Flash = forcePhase3Flash,
+            suppressWingBanner = suppressWingBanner
         )
         val albumArtHash = (currentCoverSig xor (currentCoverSig ushr 32)).toInt()
 
@@ -2305,13 +2471,18 @@ open class BitChordListenerService : NotificationListenerService() {
             audioSpecBadge = currentSpecBadge,
             hasSyncedLyrics = hasSyncedLyrics,
             forcePhase3Flash = forcePhase3Flash,
-            outputPillInfo = currentOutputPillInfo
+            outputPillInfo = currentOutputPillInfo,
+            suppressWingBanner = suppressWingBanner
         )
         hasPostedPill = true
     }
 
     private fun stopModuleWork() {
         stopTicker()
+        hasCoalescedNotifyPending = false
+        hasDeferredSkipNotify = false
+        skipBurstUntilMs = 0L
+        skipBurstStartedMs = 0L
         handler.removeCallbacksAndMessages(null)
         fetchJob?.cancel()
         paletteJob?.cancel()
@@ -2328,6 +2499,10 @@ open class BitChordListenerService : NotificationListenerService() {
         isServiceConnected.value = false
         if (instance === this) instance = null
         stopTicker()
+        hasCoalescedNotifyPending = false
+        hasDeferredSkipNotify = false
+        skipBurstUntilMs = 0L
+        skipBurstStartedMs = 0L
         handler.removeCallbacksAndMessages(null)
         fetchJob?.cancel()
         paletteJob?.cancel()

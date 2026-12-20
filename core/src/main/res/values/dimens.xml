@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Unified HyperIsland expanded pill height calibrated from Calcio (between 164dp and 170dp) -->
+    <dimen name="island_expanded_height">168dp</dimen>
+    <dimen name="island_switch_anchor_margin">14dp</dimen>
+    <dimen name="island_switch_btn_size">32dp</dimen>
+    <dimen name="island_switch_icon_size">16dp</dimen>
+    <dimen name="island_header_clearance_start">40dp</dimen>
+</resources>

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="56dp"
+            android:height="56dp"
+            android:viewportWidth="56"
+            android:viewportHeight="56">
+            <group
+                android:name="radar_ring_outer"
+                android:pivotX="28"
+                android:pivotY="28">
+                <path
+                    android:name="radar_ring_outer_path"
+                    android:fillColor="#00000000"
+                    android:pathData="M 28,6 A 22,22 0 1,1 27.99,6 Z"
+                    android:strokeAlpha="0.45"
+                    android:strokeColor="#60A5FA"
+                    android:strokeWidth="1.5" />
+            </group>
+            <group
+                android:name="radar_ring_inner"
+                android:pivotX="28"
+                android:pivotY="28">
+                <path
+                    android:name="radar_ring_inner_path"
+                    android:fillColor="#00000000"
+                    android:pathData="M 28,14 A 14,14 0 1,1 27.99,14 Z"
+                    android:strokeAlpha="0.55"
+                    android:strokeColor="#93C5FD"
+                    android:strokeWidth="1.3" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="radar_ring_outer">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="2400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:repeatCount="infinite"
+                    android:valueFrom="0.55"
+                    android:valueTo="1.05"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="2400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:repeatCount="infinite"
+                    android:valueFrom="0.55"
+                    android:valueTo="1.05"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="radar_ring_outer_path">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2400"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="strokeAlpha"
+                android:repeatCount="infinite"
+                android:valueFrom="0.65"
+                android:valueTo="0.0"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="radar_ring_inner">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="2400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:repeatCount="infinite"
+                    android:startOffset="1000"
+                    android:valueFrom="0.55"
+                    android:valueTo="1.15"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="2400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:repeatCount="infinite"
+                    android:startOffset="1000"
+                    android:valueFrom="0.55"
+                    android:valueTo="1.15"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="radar_ring_inner_path">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="2400"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="strokeAlpha"
+                android:repeatCount="infinite"
+                android:startOffset="1000"
+                android:valueFrom="0.65"
+                android:valueTo="0.0"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+</animated-vector>

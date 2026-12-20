@@ -91,7 +91,7 @@ object LineClassifier {
         RegexOption.IGNORE_CASE
     )
     private val postMatchStatusRegex = Regex(
-        """\b(?:finale|terminata|finished|full[\s-]?time|FT|AET|DCR|DTS|risultato\s+finale|fine\s+partita)\b""",
+        """\b(?:partita\s+terminata|terminata|finished|full[\s-]?time|FT|AET|DCR|DTS|risultato\s+finale|fine\s+partita|dopo\s+i\s+rigori|d\.t\.s\.)\b""",
         RegexOption.IGNORE_CASE
     )
     private val postMatchRatingRegex = Regex(
@@ -214,21 +214,31 @@ object LineClassifier {
         val awayScore = scoreInfo?.second
         val bracketSide = scoreInfo?.third ?: EventSide.NEUTRAL
 
-        // Fulltime check (masking knockout round names like "Ottavi di finale")
+        // Fulltime check (NEVER trigger FT on competition/round names like "FIFA Intercontinental Cup - Finale",
+        // "Semifinale", "Quarti di finale", or on "Fine 1° tempo" / "Fine primo tempo")
         val maskedLower = knockoutRoundMaskRegex.replace(lower, " ")
         val maskedRaw = knockoutRoundMaskRegex.replace(line, " ")
-        val isFullTime = containsAny(
-            maskedLower,
-            "fine partita", "risultato finale", "terminata", "dopo i rigori",
-            "d.c.r.", "d.t.s.", "dopo t.s.", "full time", "full-time",
-            "final score", "finished", "after penalties"
-        ) || Regex("""\bfinale\b""", RegexOption.IGNORE_CASE).containsMatchIn(maskedLower) ||
-            Regex("""\b(?:FT|AET|DCR|DTS)\b""", RegexOption.IGNORE_CASE).containsMatchIn(maskedRaw)
+        val isHalfTimeEarly = containsAny(
+            lower,
+            "fine 1° tempo", "fine 1 tempo", "fine primo tempo", "intervallo", "half-time", "half time"
+        ) || Regex("""\bHT\b""").containsMatchIn(line)
+        val isFullTime = !isHalfTimeEarly && (
+            containsAny(
+                maskedLower,
+                "fine partita", "risultato finale", "partita terminata", "terminata", "dopo i rigori",
+                "d.c.r.", "d.t.s.", "dopo t.s.", "full time", "full-time",
+                "final score", "finished", "after penalties"
+            ) || Regex("""(?:^\s*finale\.?(?:\s+\d+\s*[-–:]\s*\d+)?\s*$|\bfinale\.)""", RegexOption.IGNORE_CASE).containsMatchIn(maskedLower) ||
+                Regex("""\b(?:FT|AET|DCR|DTS)\b""", RegexOption.IGNORE_CASE).containsMatchIn(maskedRaw)
+        )
 
         // 3. Rating / MVP / Favorite-star detection
         val isRating = ratingRegex.containsMatchIn(lower) || ratingRegex.containsMatchIn(normalized)
         val hasGoalKeyword = containsGoalKeyword(lower)
-        val isRedCard = line.contains("🟥") || containsAny(lower, "espulsione", "espulso", "espulsa", "cartellino rosso", "red card", "sent off")
+        val isRedCard = line.contains("🟥") || containsAny(
+            lower,
+            "espulsione", "espulso", "espulsa", "cartellino rosso", "red card", "sent off"
+        ) || Regex("""\brosso\b""", RegexOption.IGNORE_CASE).containsMatchIn(lower)
         val isDoubleYellow = containsAny(lower, "doppio giallo", "secondo giallo", "2° giallo", "second yellow", "two yellow")
         val hasStarMarker = line.contains("★") || line.contains("⭐")
 
@@ -314,7 +324,7 @@ object LineClassifier {
             line.contains("🟨") || containsAny(
                 lower,
                 "ammonizione", "ammonito", "ammonita", "cartellino giallo", "yellow card", "booked"
-            )
+            ) || Regex("""\bgiallo\b""", RegexOption.IGNORE_CASE).containsMatchIn(lower)
         )
 
         val isSubstitution = line.contains("🔄") || containsAny(
@@ -343,7 +353,7 @@ object LineClassifier {
         // Emit PhaseLine when phase keyword dominates (no overriding card/goal/VAR event)
         val hasPrimaryEventOverride = isVarPenalty || isDisallowKeyword || isVarCheck ||
             isPenaltyMissed || isPenaltyScoredExplicit || isPenaltyAwarded ||
-            isDoubleYellow || isRedCard || (isYellowCard && !hasGoalKeyword) ||
+            isDoubleYellow || isRedCard || isYellowCard ||
             (isSubstitution && !hasGoalKeyword) || hasGoalKeyword ||
             (bracketSide != EventSide.NEUTRAL && !isHalfTime && !isPenaltiesShootout && !isFullTime)
 
@@ -443,7 +453,7 @@ object LineClassifier {
             isPenaltyAwarded -> MatchEventType.PENALTY_AWARDED
             isDoubleYellow -> MatchEventType.DOUBLE_YELLOW
             isRedCard -> MatchEventType.RED_CARD
-            isYellowCard && !hasGoalKeyword -> MatchEventType.YELLOW_CARD
+            isYellowCard -> MatchEventType.YELLOW_CARD
             isSubstitution && !hasGoalKeyword -> MatchEventType.SUBSTITUTION
             isAddedTime -> MatchEventType.ADDED_TIME
             hasGoalKeyword || bracketSide != EventSide.NEUTRAL -> MatchEventType.GOAL

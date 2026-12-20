@@ -25,6 +25,13 @@ object LyricsPlaybackStore {
     val lastAccessibilityPackage = MutableStateFlow("")
     val lastAccessibilityRawMatch = MutableStateFlow("")
 
+    @Volatile
+    private var steeredPosMs: Double = 0.0
+    @Volatile
+    private var steeredLastNano: Long = 0L
+    @Volatile
+    private var steeredTrackKey: String = ""
+
     var onPlayPause: (() -> Unit)? = null
     var onNext: (() -> Unit)? = null
     var onPrevious: (() -> Unit)? = null
@@ -37,8 +44,48 @@ object LyricsPlaybackStore {
         return (base + (elapsed * speed.value).toLong()).coerceAtLeast(0L)
     }
 
+    fun resetMonotonicFloor(trackKey: String, newPosMs: Long = 0L) {
+        steeredTrackKey = trackKey
+        steeredPosMs = newPosMs.coerceAtLeast(0L).toDouble()
+        steeredLastNano = System.nanoTime()
+    }
+
     fun currentPositionMs(): Long {
-        return (rawPositionMs() + syncOffsetMs.value).coerceAtLeast(0L)
+        val target = (rawPositionMs() + syncOffsetMs.value).coerceAtLeast(0L).toDouble()
+        val nowNano = System.nanoTime()
+        val key = "${title.value}|${artist.value}"
+
+        if (key != steeredTrackKey || steeredLastNano == 0L) {
+            steeredTrackKey = key
+            steeredPosMs = target
+            steeredLastNano = nowNano
+            return target.toLong()
+        }
+
+        if (!isPlaying.value) {
+            steeredPosMs = target
+            steeredLastNano = nowNano
+            return target.toLong()
+        }
+
+        val dtMs = ((nowNano - steeredLastNano) / 1_000_000.0).coerceIn(0.0, 120.0)
+        steeredLastNano = nowNano
+
+        val gap = target - steeredPosMs
+        // Vero seek (avanti o indietro > 1.2s): aggancio immediato
+        if (kotlin.math.abs(gap) > 1_200.0) {
+            steeredPosMs = target
+            return target.toLong()
+        }
+
+        // Slew morbido stile BitChord: mai indietro, mai congelato
+        val rate = when {
+            gap > 40.0 -> (1.0 + (gap / 600.0)).coerceAtMost(1.22)
+            gap < -60.0 -> (1.0 + (gap / 900.0)).coerceAtLeast(0.84)
+            else -> 1.0
+        }
+        steeredPosMs += dtMs * rate
+        return steeredPosMs.toLong().coerceAtLeast(0L)
     }
 
     fun buildTrackQualityKey(title: String, artist: String): String {

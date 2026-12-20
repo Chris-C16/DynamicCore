@@ -2,166 +2,264 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/island_root"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:background="@android:color/transparent">
+    android:layout_height="@dimen/island_expanded_height"
+    android:background="@drawable/bg_island_soft_clip"
+    android:clipChildren="true"
+    android:clipToOutline="true"
+    android:clipToPadding="true"
+    android:padding="0dp">
 
-    <FrameLayout
+    <!-- LAYER 0: Sfondo Mesh traslucido (alpha 98/255 = 38%) -->
+    <ImageView
+        android:id="@+id/iv_location_bg"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="@drawable/bg_island_soft_clip"
-        android:clipToOutline="true">
+        android:background="@android:color/transparent"
+        android:clickable="false"
+        android:contentDescription="@null"
+        android:focusable="false"
+        android:scaleType="fitXY" />
+
+    <!-- LAYER 2: Contenuto 3-Zone Flex -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent"
+        android:orientation="vertical"
+        android:paddingBottom="12dp"
+        android:paddingEnd="14dp"
+        android:paddingStart="14dp"
+        android:paddingTop="14dp">
+
+        <!-- ZONA 1: Header (32dp) con clearance per ancora ⇄ -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/island_header_clearance_start">
+
+            <FrameLayout
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_location_icon_badge">
+
+                <ImageView
+                    android:id="@+id/iv_location_badge_icon"
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_location_island" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tv_location_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="Cerchia · Persone"
+                android:textColor="#FFFFFFFF"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_location_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="22dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_island_pill_badge"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingEnd="9dp"
+                android:paddingStart="9dp"
+                android:text="0 attivi"
+                android:textColor="#FFBAE6FD"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btn_location_refresh"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_island_switch_btn"
+                android:clickable="true"
+                android:contentDescription="Aggiorna"
+                android:focusable="true"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="↻"
+                android:textColor="#FFFFFFFF"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- ZONA 2: Hero centrale elastico (weight=1) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:orientation="vertical"
+                android:paddingEnd="10dp">
+
+                <TextView
+                    android:id="@+id/tv_location_summary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:maxLines="2"
+                    android:text="Cerchia attiva"
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tv_location_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="2"
+                    android:text="Nessun luogo salvato. Configura la tua cerchia nell'app."
+                    android:textColor="#B8FFFFFF"
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/ll_location_members"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:background="@drawable/bg_island_chip_glass"
+                android:clipToOutline="true">
+
+                <ProgressBar
+                    android:id="@+id/pb_location_radar"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_gravity="center"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:indeterminate="true"
+                    android:indeterminateBehavior="repeat"
+                    android:indeterminateDrawable="@drawable/avd_location_radar"
+                    android:indeterminateOnly="true"
+                    android:maxHeight="56dp"
+                    android:maxWidth="56dp"
+                    android:minHeight="0dp"
+                    android:minWidth="0dp" />
+
+                <ImageView
+                    android:id="@+id/iv_location_hero_icon"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_location_island" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <!-- ZONA 3: Footer compatto (30dp) con chip vetro informativi -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="30dp"
+            android:background="@android:color/transparent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_location_places_chip"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_island_chip_glass"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingEnd="10dp"
+                android:paddingStart="10dp"
+                android:text="0 luoghi"
+                android:textColor="#FFBAE6FD"
+                android:textSize="10.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tv_location_updated"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_island_chip_glass"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center_vertical"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingEnd="10dp"
+                android:paddingStart="10dp"
+                android:text="Aggiornato ora"
+                android:textColor="#D9FFFFFF"
+                android:textSize="10.5sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- LAYER 3: Ancora FISSA tasto ⇄ -->
+    <FrameLayout
+        android:id="@+id/btn_switch_island_mode"
+        android:layout_width="@dimen/island_switch_btn_size"
+        android:layout_height="@dimen/island_switch_btn_size"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="@dimen/island_switch_anchor_margin"
+        android:layout_marginTop="@dimen/island_switch_anchor_margin"
+        android:background="@drawable/bg_island_switch_btn"
+        android:clickable="true"
+        android:contentDescription="Cambia modulo"
+        android:focusable="true">
 
         <ImageView
-            android:id="@+id/iv_location_bg"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@android:color/transparent"
-            android:clickable="false"
+            android:id="@+id/location_switch_icon"
+            android:layout_width="@dimen/island_switch_icon_size"
+            android:layout_height="@dimen/island_switch_icon_size"
+            android:layout_gravity="center"
             android:contentDescription="@null"
-            android:focusable="false"
-            android:scaleType="fitXY" />
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_island_switch_arrows" />
     </FrameLayout>
 
-    <LinearLayout
+    <!-- LAYER 4: Bordo HyperOS 4 semi-trasparente (ULTIMO FIGLIO) -->
+    <FrameLayout
+        android:id="@+id/location_hyperos4_border"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@android:color/transparent"
-        android:orientation="vertical"
-        android:paddingStart="16dp"
-        android:paddingTop="13dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="13dp">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="32dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/btn_switch_island_mode"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="10dp"
-            android:background="@drawable/bg_module_switch_item"
-            android:clickable="true"
-            android:contentDescription="Modulo successivo"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="⇄"
-            android:textColor="#FFFFFFFF"
-            android:textSize="13sp" />
-
-        <FrameLayout
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="8dp"
-            android:background="@drawable/bg_location_icon_badge">
-
-            <ImageView
-                android:id="@+id/iv_location_badge_icon"
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:layout_gravity="center"
-                android:contentDescription="@null"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_location_island" />
-        </FrameLayout>
-
-        <TextView
-            android:id="@+id/tv_location_title"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif-medium"
-            android:maxLines="1"
-            android:text="Cerchia · Persone"
-            android:textColor="#FFFFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tv_location_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="22dp"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/bg_location_count_chip"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:ellipsize="end"
-            android:text="0 attivi"
-            android:textColor="#FFBAE6FD"
-            android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btn_location_refresh"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/bg_module_switch_item"
-            android:clickable="true"
-            android:contentDescription="Aggiorna"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="↻"
-            android:textColor="#FFFFFFFF"
-            android:textSize="14sp" />
-
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:background="@android:color/transparent"
-        android:orientation="vertical"
-        android:padding="6dp">
-
-        <TextView
-            android:id="@+id/tv_location_summary"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="sans-serif-medium"
-            android:textColor="#B3FFFFFF"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/tv_location_empty"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:gravity="center_vertical"
-            android:minHeight="42dp"
-            android:text="Nessun luogo salvato. Configura la tua cerchia e i luoghi nell'app."
-            android:textColor="#B3FFFFFF"
-            android:textSize="12sp"
-            android:visibility="gone" />
-
-        <LinearLayout
-            android:id="@+id/ll_location_members"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:orientation="vertical" />
-
-        <TextView
-            android:id="@+id/tv_location_updated"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:fontFamily="sans-serif"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:textColor="#B3FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="italic" />
-    </LinearLayout>
-    </LinearLayout>
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_island_hyperos4_border"
+        android:clickable="false"
+        android:focusable="false" />
 </FrameLayout>

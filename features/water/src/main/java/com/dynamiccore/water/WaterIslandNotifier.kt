@@ -156,44 +156,53 @@ class WaterIslandNotifier(context: Context) {
     ): Notification {
         val isReminder = reminderTitle != null
         val canSwitch = HyperIslandNotificationRouter.shared.hasOtherAvailableModule("water")
-        val expanded = RemoteViews(appContext.packageName, R.layout.island_water_expanded).apply {
-            setImageViewBitmap(
-                R.id.iv_water_bg,
-                com.dynamiccore.core.ui.glass.LiquidGlassIslandBitmapRenderer.getOrCreateMeshGlowBitmap(
-                    0xFF0284C7.toInt(),
-                    0xFF38BDF8.toInt()
+        val goalSafe = snapshot.goalMl.coerceAtLeast(1)
+        val pct = ((snapshot.intakeMl * 100f) / goalSafe).toInt().coerceIn(0, 999)
+        val expanded = runCatching {
+            RemoteViews(appContext.packageName, R.layout.island_water_expanded).apply {
+                setImageViewBitmap(
+                    R.id.iv_water_bg,
+                    com.dynamiccore.core.ui.glass.LiquidGlassIslandBitmapRenderer.getOrCreateMeshGlowBitmap(
+                        0xFF0284C7.toInt(),
+                        0xFF38BDF8.toInt()
+                    )
                 )
-            )
-            setTextViewText(R.id.tv_water_title, reminderTitle ?: "Acqua · Idratazione")
-            setTextViewText(R.id.tv_water_amount, "${snapshot.intakeMl} ml")
-            setTextViewText(R.id.tv_water_summary, "/ ${snapshot.goalMl} ml")
-            setTextViewText(R.id.tv_water_badge, "Serie ${snapshot.streakDays} gg")
-            setProgressBar(R.id.pb_water_progress, snapshot.goalMl, snapshot.intakeMl.coerceAtMost(snapshot.goalMl), false)
-            setViewVisibility(R.id.btn_switch_island_mode, if (canSwitch) View.VISIBLE else View.GONE)
-            setOnClickPendingIntent(
-                R.id.btn_switch_island_mode,
-                IslandModuleSwitchReceiver.nextPendingIntent(appContext, "water")
-            )
-            setOnClickPendingIntent(
-                R.id.btn_water_add,
-                actionPendingIntent(
-                    action = WaterReminderReceiver.ACTION_ADD_WATER,
-                    requestCode = REQUEST_ADD_WATER,
-                    amountMl = WaterReminderReceiver.DEFAULT_ACTION_AMOUNT_ML
+                setTextViewText(R.id.tv_water_title, reminderTitle ?: "Idratazione")
+                setTextViewText(R.id.tv_water_amount, "$pct% · ${snapshot.intakeMl} ml")
+                setTextViewText(
+                    R.id.tv_water_summary,
+                    reminderMessage ?: "Obiettivo ${snapshot.goalMl} ml · Serie ${snapshot.streakDays} gg"
                 )
-            )
-        }
+                setTextViewText(R.id.tv_water_badge, "${snapshot.intakeMl} / ${snapshot.goalMl} ml")
+                setProgressBar(R.id.pb_water_progress, goalSafe, snapshot.intakeMl.coerceAtMost(goalSafe), false)
+                setProgressBar(R.id.pb_water_wave_anim, 0, 0, true)
+                setViewVisibility(R.id.btn_switch_island_mode, if (canSwitch) View.VISIBLE else View.GONE)
+                setOnClickPendingIntent(
+                    R.id.btn_switch_island_mode,
+                    IslandModuleSwitchReceiver.nextPendingIntent(appContext, "water")
+                )
+                setOnClickPendingIntent(
+                    R.id.btn_water_add,
+                    actionPendingIntent(
+                        action = WaterReminderReceiver.ACTION_ADD_WATER,
+                        requestCode = REQUEST_ADD_WATER,
+                        amountMl = WaterReminderReceiver.DEFAULT_ACTION_AMOUNT_ML
+                    )
+                )
+                setOnClickPendingIntent(
+                    R.id.btn_water_add_500,
+                    actionPendingIntent(
+                        action = WaterReminderReceiver.ACTION_ADD_WATER,
+                        requestCode = REQUEST_ADD_WATER_500,
+                        amountMl = 500
+                    )
+                )
+            }
+        }.getOrNull()
         val ticker = tickerOverride ?: if (isReminder) "Pausa acqua" else "Acqua ${snapshot.intakeMl}/${snapshot.goalMl} ml"
         val (focusParam, customFocusParam) = buildIslandPayload(ticker)
         val focusPictures = Bundle().apply {
             putParcelable(PIC_WATER, focusIcon)
-        }
-        val focusExtras = Bundle().apply {
-            putString(EXTRA_FOCUS_PARAM, focusParam)
-            putString(EXTRA_FOCUS_PARAM_CUSTOM, customFocusParam)
-            putBundle(EXTRA_FOCUS_PICS, focusPictures)
-            putParcelable(EXTRA_FOCUS_RV, expanded)
-            putParcelable(EXTRA_FOCUS_RV_ISLAND_EXPAND, expanded)
         }
         val openIntent = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -215,7 +224,16 @@ class WaterIslandNotifier(context: Context) {
             .setOnlyAlertOnce(true)
             .setCategory(if (isReminder) Notification.CATEGORY_REMINDER else Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addExtras(focusExtras)
+        if (expanded != null) {
+            val focusExtras = Bundle().apply {
+                putString(EXTRA_FOCUS_PARAM, focusParam)
+                putString(EXTRA_FOCUS_PARAM_CUSTOM, customFocusParam)
+                putBundle(EXTRA_FOCUS_PICS, focusPictures)
+                putParcelable(EXTRA_FOCUS_RV, expanded)
+                putParcelable(EXTRA_FOCUS_RV_ISLAND_EXPAND, expanded)
+            }
+            builder.addExtras(focusExtras)
+        }
         if (isReminder) {
             val addIntent = actionPendingIntent(
                 action = WaterReminderReceiver.ACTION_ADD_WATER,
@@ -346,6 +364,7 @@ class WaterIslandNotifier(context: Context) {
         }
         val island = JSONObject().apply {
             put("islandProperty", 1)
+            put("dismissible", false)
             put("highlightColor", "#38BDF8")
             put("bigIslandArea", JSONObject().apply {
                 put("imageTextInfoLeft", left)
@@ -366,10 +385,9 @@ class WaterIslandNotifier(context: Context) {
             put("protocol", 1)
             put("business", "dynamiccore_water")
             put("updatable", true)
-            put("reopen", true)
+            put("reopen", "reopen")
             put("islandFirstFloat", false)
             put("enableFloat", false)
-            put("isShowNotification", true)
             put("aodTitle", islandTicker)
             put("aodPic", PIC_WATER)
             put("ticker", islandTicker)
@@ -415,6 +433,7 @@ class WaterIslandNotifier(context: Context) {
         private const val REMINDER_ALERT_DURATION_MS = 9_000L
         private const val REMINDER_COMPLETE_AUTO_DISMISS_MS = 2_500L
         private const val REQUEST_ADD_WATER = 7801
+        private const val REQUEST_ADD_WATER_500 = 7805
         private const val REQUEST_SNOOZE = 7802
         private const val REQUEST_DISMISS = 7803
         private const val REQUEST_OPEN_APP = 7804

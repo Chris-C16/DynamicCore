@@ -10,8 +10,16 @@ data class ExtractedNotificationText(
     val bigText: String,
     val text: String,
     val subText: String,
+    val infoText: String = "",
     val textLines: List<String>
 ) {
+    fun fullCombinedText(): String {
+        return (listOf(title, text, bigText, subText, infoText) + textLines)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString("\n")
+    }
     fun orderedPrimaryBodyCandidates(): List<String> {
         val out = ArrayList<String>(4)
         for (item in listOf(bigText, text, subText)) {
@@ -59,12 +67,13 @@ object NotificationTextExtractor {
 
     fun extractFromBundle(extras: Bundle?): ExtractedNotificationText {
         if (extras == null) {
-            return ExtractedNotificationText("", "", "", "", emptyList())
+            return ExtractedNotificationText("", "", "", "", "", emptyList())
         }
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        val infoText = extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()?.trim().orEmpty()
 
         val rawLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
         val lines = rawLines?.mapNotNull { cs ->
@@ -93,6 +102,7 @@ object NotificationTextExtractor {
             bigText = bigText,
             text = text,
             subText = subText,
+            infoText = infoText,
             textLines = effectiveLines
         )
     }

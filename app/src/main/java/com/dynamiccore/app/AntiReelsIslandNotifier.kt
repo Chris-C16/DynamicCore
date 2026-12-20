@@ -172,52 +172,55 @@ class AntiReelsIslandNotifier(context: Context) {
         val rightTitle = compactRightText(state, nowMs)
         val canSwitch = HyperIslandNotificationRouter.shared.hasOtherAvailableModule(MODULE_ID)
 
-        val expandedRv = RemoteViews(appContext.packageName, R.layout.island_anti_reels_expanded).apply {
-            setImageViewBitmap(R.id.iv_anti_reels_bg, meshBg)
-            setImageViewBitmap(R.id.iv_anti_reels_badge, largeIconBitmap96)
-            setViewVisibility(R.id.btn_switch_anti_reels_mode, if (canSwitch) View.VISIBLE else View.GONE)
-            setOnClickPendingIntent(
-                R.id.btn_switch_anti_reels_mode,
-                IslandModuleSwitchReceiver.nextPendingIntent(appContext, MODULE_ID)
-            )
+        val expandedRv = runCatching {
+            RemoteViews(appContext.packageName, R.layout.island_anti_reels_expanded).apply {
+                setImageViewBitmap(R.id.iv_anti_reels_bg, meshBg)
+                setImageViewBitmap(R.id.iv_anti_reels_badge, largeIconBitmap96)
+                setProgressBar(R.id.pb_anti_reels_pulse, 0, 0, true)
+                setViewVisibility(R.id.btn_switch_anti_reels_mode, if (canSwitch) View.VISIBLE else View.GONE)
+                setOnClickPendingIntent(
+                    R.id.btn_switch_anti_reels_mode,
+                    IslandModuleSwitchReceiver.nextPendingIntent(appContext, MODULE_ID)
+                )
 
-            setTextViewText(R.id.tv_anti_reels_title, "Anti-Reels & Shorts")
-            setTextViewText(R.id.tv_anti_reels_status_chip, chipLabel)
-            setTextColor(
-                R.id.tv_anti_reels_status_chip,
-                when {
-                    !state.isBlockingEnabled -> 0xFFD1D5DB.toInt()
-                    state.isPaused -> 0xFFFDE68A.toInt()
-                    state.isServiceRunning -> 0xFFFFFFFF.toInt()
-                    else -> 0xFFFCA5A5.toInt()
-                }
-            )
+                setTextViewText(R.id.tv_anti_reels_title, "Anti-Reels & Shorts")
+                setTextViewText(R.id.tv_anti_reels_status_chip, chipLabel)
+                setTextColor(
+                    R.id.tv_anti_reels_status_chip,
+                    when {
+                        !state.isBlockingEnabled -> 0xFFD1D5DB.toInt()
+                        state.isPaused -> 0xFFFDE68A.toInt()
+                        state.isServiceRunning -> 0xFFFFFFFF.toInt()
+                        else -> 0xFFFCA5A5.toInt()
+                    }
+                )
 
-            setTextViewText(R.id.tv_anti_reels_count, state.blockedCount.toString())
-            setTextViewText(
-                R.id.tv_anti_reels_count_label,
-                if (state.blockedCount == 1) "blocco oggi" else "blocchi oggi"
-            )
-            setTextViewText(R.id.tv_anti_reels_status, statusLabel)
-            setTextViewText(R.id.tv_anti_reels_last_block, lastBlockedLabel)
-            setTextViewText(R.id.tv_anti_reels_apps, appsLabel)
+                setTextViewText(R.id.tv_anti_reels_count, state.blockedCount.toString())
+                setTextViewText(
+                    R.id.tv_anti_reels_count_label,
+                    if (state.blockedCount == 1) "blocco oggi" else "blocchi oggi"
+                )
+                setTextViewText(R.id.tv_anti_reels_status, statusLabel)
+                setTextViewText(R.id.tv_anti_reels_last_block, lastBlockedLabel)
+                setTextViewText(R.id.tv_anti_reels_apps, appsLabel)
 
-            setTextViewText(
-                R.id.btn_anti_reels_toggle,
-                if (state.isBlockingEnabled) "Disattiva" else "Attiva"
-            )
-            setTextViewText(
-                R.id.btn_anti_reels_pause,
-                if (state.isPaused) "Riprendi" else "Pausa 5m"
-            )
+                setTextViewText(
+                    R.id.btn_anti_reels_toggle,
+                    if (state.isBlockingEnabled) "Disattiva" else "Attiva"
+                )
+                setTextViewText(
+                    R.id.btn_anti_reels_pause,
+                    if (state.isPaused) "Riprendi" else "Pausa 5m"
+                )
 
-            setOnClickPendingIntent(R.id.btn_anti_reels_toggle, actionPendingIntent(ACTION_TOGGLE))
-            setOnClickPendingIntent(
-                R.id.btn_anti_reels_pause,
-                actionPendingIntent(if (state.isPaused) ACTION_RESUME else ACTION_PAUSE_5M)
-            )
-            setOnClickPendingIntent(R.id.btn_anti_reels_open, openPending)
-        }
+                setOnClickPendingIntent(R.id.btn_anti_reels_toggle, actionPendingIntent(ACTION_TOGGLE))
+                setOnClickPendingIntent(
+                    R.id.btn_anti_reels_pause,
+                    actionPendingIntent(if (state.isPaused) ACTION_RESUME else ACTION_PAUSE_5M)
+                )
+                setOnClickPendingIntent(R.id.btn_anti_reels_open, openPending)
+            }
+        }.getOrNull()
 
         val payload = buildFocusPayload(leftTitle = leftTitle, rightTitle = rightTitle)
         val picsBundle = Bundle().apply {
@@ -225,19 +228,9 @@ class AntiReelsIslandNotifier(context: Context) {
             putParcelable(PIC_SMALL_KEY, Icon.createWithBitmap(focusSmallBitmap96))
             putParcelable(PIC_BLANK_KEY, Icon.createWithBitmap(blankBitmap96))
         }
-        val focusExtras = Bundle().apply {
-            putString(EXTRA_FOCUS_PARAM, payload.paramJson)
-            putString(EXTRA_FOCUS_PARAM_CUSTOM, payload.customJson)
-            putBoolean(EXTRA_FOCUS_ENABLE_FLOAT, false)
-            putBundle(EXTRA_FOCUS_PICS, picsBundle)
-            putParcelable(EXTRA_FOCUS_RV, expandedRv)
-            putParcelable(EXTRA_FOCUS_RV_ISLAND_EXPAND, expandedRv)
-            putString(EXTRA_FOCUS_TICKER, payload.ticker)
-        }
-
         val accentColor = Color.parseColor(HIGHLIGHT_COLOR_HEX)
 
-        return Notification.Builder(appContext, CHANNEL_ID)
+        val builder = Notification.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_anti_reels)
             .setLargeIcon(largeIconBitmap96)
             .setContentTitle("Anti-Reels & Shorts · $chipLabel")
@@ -251,8 +244,21 @@ class AntiReelsIslandNotifier(context: Context) {
             .setCategory(Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openPending)
-            .addExtras(focusExtras)
-            .build()
+
+        if (expandedRv != null) {
+            val focusExtras = Bundle().apply {
+                putString(EXTRA_FOCUS_PARAM, payload.paramJson)
+                putString(EXTRA_FOCUS_PARAM_CUSTOM, payload.customJson)
+                putBoolean(EXTRA_FOCUS_ENABLE_FLOAT, false)
+                putBundle(EXTRA_FOCUS_PICS, picsBundle)
+                putParcelable(EXTRA_FOCUS_RV, expandedRv)
+                putParcelable(EXTRA_FOCUS_RV_ISLAND_EXPAND, expandedRv)
+                putString(EXTRA_FOCUS_TICKER, payload.ticker)
+            }
+            builder.addExtras(focusExtras)
+        }
+
+        return builder.build()
     }
 
     private data class FocusPayload(
@@ -323,6 +329,7 @@ class AntiReelsIslandNotifier(context: Context) {
 
         val paramIsland = JSONObject().apply {
             put("islandProperty", 1)
+            put("dismissible", false)
             put("highlightColor", HIGHLIGHT_COLOR_HEX)
             put("bigIslandArea", bigIslandArea)
             put("smallIslandArea", smallIslandArea)
@@ -334,8 +341,7 @@ class AntiReelsIslandNotifier(context: Context) {
             put("updatable", true)
             put("islandFirstFloat", false)
             put("enableFloat", false)
-            put("isShowNotification", true)
-            put("reopen", true)
+            put("reopen", "reopen")
             put("aodTitle", aodTitle)
             put("aodPic", PIC_SMALL_KEY)
             put("ticker", ticker)

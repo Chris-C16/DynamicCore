@@ -47,8 +47,8 @@ object LiquidGlassIslandBitmapRenderer {
                 HEIGHT * 0.84f,
                 WIDTH * 0.62f,
                 intArrayOf(
-                    withAlpha(brightPrimary, 0x66),
-                    withAlpha(brightPrimary, 0x2E),
+                    withAlpha(brightPrimary, 98),
+                    withAlpha(brightPrimary, 46),
                     withAlpha(brightPrimary, 0x00)
                 ),
                 floatArrayOf(0f, 0.46f, 1f),
@@ -63,8 +63,8 @@ object LiquidGlassIslandBitmapRenderer {
                 HEIGHT * 0.80f,
                 WIDTH * 0.58f,
                 intArrayOf(
-                    withAlpha(brightSecondary, 0x4D),
-                    withAlpha(brightSecondary, 0x20),
+                    withAlpha(brightSecondary, 82),
+                    withAlpha(brightSecondary, 34),
                     withAlpha(brightSecondary, 0x00)
                 ),
                 floatArrayOf(0f, 0.46f, 1f),

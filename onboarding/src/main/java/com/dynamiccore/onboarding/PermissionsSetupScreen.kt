@@ -197,14 +197,8 @@ private fun isNotificationListenerEnabled(context: Context): Boolean {
     val enabled = Settings.Secure.getString(
         context.contentResolver,
         "enabled_notification_listeners"
-    ).orEmpty()
-    val expected = ComponentName(
-        context.packageName,
-        "com.dynamiccore.app.DynamicCoreNotificationListenerService"
     )
-    return enabled.split(':').any { entry ->
-        ComponentName.unflattenFromString(entry) == expected
-    }
+    return enabled?.contains(context.packageName) == true
 }
 
 private fun ignoresBatteryOptimizations(context: Context): Boolean {

@@ -2,11 +2,8 @@ package com.dynamiccore.app
 
 
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -25,7 +22,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -56,7 +52,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -88,10 +83,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -105,7 +98,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -128,7 +120,6 @@ import com.dynamiccore.core.ui.BindFrameRateLock
 import com.dynamiccore.core.ui.glass.LiquidGlassBackdropLayout
 import com.dynamiccore.core.ui.glass.LiquidGlassEdge
 import com.dynamiccore.core.ui.glass.LiquidGlassPalette
-import com.dynamiccore.core.ui.glass.LiquidGlassPreset
 import com.dynamiccore.core.ui.glass.LiquidGlassScrollEdgeFade
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.core.ui.glass.LiquidGlassTokens
@@ -383,17 +374,7 @@ private fun DynamicCoreHome(openAntiReelsRequest: Int = 0) {
     }
     val visibleTabs = remember(enabledModules) {
         HomeTab.entries.filter { tab ->
-            when (tab) {
-                HomeTab.HUB -> true
-                HomeTab.MUSIC -> "lyrics" in enabledModules
-                HomeTab.FOOTBALL -> "football" in enabledModules
-                HomeTab.LOCATION -> "location" in enabledModules
-                HomeTab.WEATHER -> "weather" in enabledModules
-                HomeTab.WATER -> "water" in enabledModules
-                HomeTab.TRACKER -> "tracker" in enabledModules
-                HomeTab.ANTI_REELS -> "anti-reels" in enabledModules
-                HomeTab.MODULES -> false
-            }
+            tab == HomeTab.HUB || (tab != HomeTab.MODULES && tab.id in enabledModules)
         }
     }
     // GUIDA FUTURI MODULI (Capsula centrale con Home al centro + Orb Moduli scalabile):
@@ -445,7 +426,14 @@ private fun DynamicCoreHome(openAntiReelsRequest: Int = 0) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var setupReadiness by remember { mutableStateOf(readSetupReadiness(context)) }
 
-    IslandCoordinatorSync()
+    var syncAfterFirstFrame by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        syncAfterFirstFrame = true
+    }
+    if (syncAfterFirstFrame) {
+        IslandCoordinatorSync()
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -454,6 +442,15 @@ private fun DynamicCoreHome(openAntiReelsRequest: Int = 0) {
                 setupReadiness = updatedReadiness
                 if (updatedReadiness.isReady) {
                     val appCtx = context.applicationContext
+                    if (BitChordListenerService.isNotificationAccessGranted(appCtx) &&
+                        !BitChordListenerService.isServiceConnected.value
+                    ) {
+                        runCatching {
+                            android.service.notification.NotificationListenerService.requestRebind(
+                                android.content.ComponentName(appCtx, BitChordListenerService::class.java)
+                            )
+                        }
+                    }
                     if (DynamicCoreControlStore.isModuleEnabled(appCtx, "lyrics") &&
                         BitChordListenerService.isNotificationAccessGranted(appCtx)
                     ) {
@@ -1105,36 +1102,53 @@ private fun AppleLiquidBottomDock(
                 val haptic = LocalHapticFeedback.current
 
                 val bubbleX = remember { Animatable(slotWidthPx * selectedIndex) }
-                var isPressing by remember { mutableStateOf(false) }
-                var isDragging by remember { mutableStateOf(false) }
-                var dragX by remember { mutableFloatStateOf(slotWidthPx * selectedIndex) }
-                var dragVelPx by remember { mutableFloatStateOf(0f) }
+                val isPressingState = remember { mutableStateOf(false) }
+                val isDraggingState = remember { mutableStateOf(false) }
+                val dragXState = remember { mutableFloatStateOf(slotWidthPx * selectedIndex) }
+                val dragVelPxState = remember { mutableFloatStateOf(0f) }
 
                 val bubblePresenceAlpha by animateFloatAsState(
                     targetValue = if (selectedInCapsule) 1f else 0.24f,
                     animationSpec = tween(180),
                     label = "bubblePresence"
                 )
-                val activeMorph by animateFloatAsState(
-                    targetValue = if (isPressing || isDragging || bubbleX.isRunning) 1f else 0f,
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
-                    label = "bubbleMorph"
-                )
+                val activeMorphAnim = remember { Animatable(0f) }
 
-                LaunchedEffect(selectedIndex, slotWidthPx, isDragging) {
-                    if (isDragging) {
-                        snapshotFlow { dragX }.collect { x ->
-                            bubbleX.snapTo(x)
+                LaunchedEffect(bubbleX) {
+                    var morphJob: kotlinx.coroutines.Job? = null
+                    snapshotFlow { isPressingState.value || isDraggingState.value || bubbleX.isRunning }
+                        .collect { active ->
+                            morphJob?.cancel()
+                            morphJob = launch {
+                                activeMorphAnim.animateTo(
+                                    targetValue = if (active) 1f else 0f,
+                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f)
+                                )
+                            }
                         }
-                    } else {
-                        bubbleX.animateTo(
-                            targetValue = slotWidthPx * selectedIndex,
-                            animationSpec = spring(
-                                dampingRatio = 0.78f,
-                                stiffness = 360f
-                            )
-                        )
-                    }
+                }
+
+                LaunchedEffect(selectedIndex, slotWidthPx, bubbleX) {
+                    var motionJob: kotlinx.coroutines.Job? = null
+                    snapshotFlow { isDraggingState.value }
+                        .collect { dragging ->
+                            motionJob?.cancel()
+                            motionJob = launch {
+                                if (dragging) {
+                                    snapshotFlow { dragXState.floatValue }.collect { x ->
+                                        bubbleX.snapTo(x)
+                                    }
+                                } else {
+                                    bubbleX.animateTo(
+                                        targetValue = slotWidthPx * selectedIndex,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.78f,
+                                            stiffness = 360f
+                                        )
+                                    )
+                                }
+                            }
+                        }
                 }
 
                 Box(
@@ -1143,9 +1157,9 @@ private fun AppleLiquidBottomDock(
                         .pointerInput(slotWidthPx, safeTabs.size) {
                             detectTapGestures(
                                 onPress = {
-                                    isPressing = true
+                                    isPressingState.value = true
                                     tryAwaitRelease()
-                                    isPressing = false
+                                    isPressingState.value = false
                                 },
                                 onTap = { offset ->
                                     val tabsList = currentTabs
@@ -1164,11 +1178,11 @@ private fun AppleLiquidBottomDock(
 
                             detectHorizontalDragGestures(
                                 onDragStart = { start ->
-                                    isDragging = true
-                                    isPressing = true
+                                    isDraggingState.value = true
+                                    isPressingState.value = true
                                     lastNs = System.nanoTime()
-                                    dragVelPx = 0f
-                                    dragX = (start.x - slotWidthPx / 2f).coerceIn(0f, maxBubbleX)
+                                    dragVelPxState.floatValue = 0f
+                                    dragXState.floatValue = (start.x - slotWidthPx / 2f).coerceIn(0f, maxBubbleX)
                                     lastIdx = (start.x / slotWidthPx).toInt().coerceIn(currentTabs.indices)
                                 },
                                 onHorizontalDrag = { change, dragAmount ->
@@ -1176,10 +1190,11 @@ private fun AppleLiquidBottomDock(
                                     val nowNs = System.nanoTime()
                                     val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceAtLeast(0.001f)
                                     lastNs = nowNs
-                                    dragVelPx = dragVelPx * 0.50f + (dragAmount / dt) * 0.50f
-                                    dragX = (dragX + dragAmount).coerceIn(0f, maxBubbleX)
+                                    dragVelPxState.floatValue = dragVelPxState.floatValue * 0.50f + (dragAmount / dt) * 0.50f
+                                    val nextX = (dragXState.floatValue + dragAmount).coerceIn(0f, maxBubbleX)
+                                    dragXState.floatValue = nextX
 
-                                    val idx = ((dragX + slotWidthPx / 2f) / slotWidthPx)
+                                    val idx = ((nextX + slotWidthPx / 2f) / slotWidthPx)
                                         .toInt()
                                         .coerceIn(currentTabs.indices)
                                     if (idx != lastIdx) {
@@ -1189,14 +1204,14 @@ private fun AppleLiquidBottomDock(
                                     }
                                 },
                                 onDragEnd = {
-                                    isDragging = false
-                                    isPressing = false
-                                    dragVelPx = 0f
+                                    isDraggingState.value = false
+                                    isPressingState.value = false
+                                    dragVelPxState.floatValue = 0f
                                 },
                                 onDragCancel = {
-                                    isDragging = false
-                                    isPressing = false
-                                    dragVelPx = 0f
+                                    isDraggingState.value = false
+                                    isPressingState.value = false
+                                    dragVelPxState.floatValue = 0f
                                 }
                             )
                         }
@@ -1280,9 +1295,8 @@ private fun AppleLiquidBottomDock(
                     }
                     Box(
                         modifier = Modifier
-                            .offset {
-                                val currentX = if (isDragging) dragX else bubbleX.value
-                                IntOffset(x = currentX.roundToInt(), y = 0)
+                            .graphicsLayer {
+                                translationX = if (isDraggingState.value) dragXState.floatValue else bubbleX.value
                             }
                             .width(slotWidth)
                             .fillMaxHeight()
@@ -1290,42 +1304,47 @@ private fun AppleLiquidBottomDock(
                                 backdrop = activeLensBackdrop,
                                 shape = { capsuleShape },
                                 effects = {
+                                    val inMotion = isDraggingState.value || bubbleX.isRunning
                                     vibrancy()
                                     blur(0.dp.toPx())
                                     lens(
                                         refractionHeight = 10.dp.toPx(),
                                         refractionAmount = 22.dp.toPx(),
                                         depthEffect = true,
-                                        chromaticAberration = true
+                                        chromaticAberration = !inMotion
                                     )
                                 },
                                 highlight = {
+                                    val morph = activeMorphAnim.value
                                     Highlight.Default.copy(
-                                        alpha = (0.36f + 0.34f * activeMorph) * bubblePresenceAlpha
+                                        alpha = (0.36f + 0.34f * morph) * bubblePresenceAlpha
                                     )
                                 },
                                 shadow = {
-                                    Shadow(alpha = (0.10f + 0.12f * activeMorph) * bubblePresenceAlpha)
+                                    val morph = activeMorphAnim.value
+                                    Shadow(alpha = (0.10f + 0.12f * morph) * bubblePresenceAlpha)
                                 },
                                 layerBlock = {
                                     // Goccia d'acqua iOS: allungamento lungo X e lieve compressione su Y in movimento
-                                    val vel = if (isDragging) dragVelPx else bubbleX.velocity
+                                    val dragging = isDraggingState.value
+                                    val vel = if (dragging) dragVelPxState.floatValue else bubbleX.velocity
                                     val velRatio = (abs(vel) / maxVelPx).coerceIn(0f, 1f)
-                                    val travelRatio = if (!isDragging && bubbleX.isRunning) {
+                                    val travelRatio = if (!dragging && bubbleX.isRunning) {
                                         (abs(bubbleX.targetValue - bubbleX.value) / slotWidthPx).coerceIn(0f, 1f)
                                     } else {
                                         0f
                                     }
                                     val dropletMotion = (velRatio * 0.72f + travelRatio * 0.55f).coerceIn(0f, 1f)
-                                    val pressLift = if (isPressing || isDragging) 0.04f else 0f
+                                    val pressLift = if (isPressingState.value || dragging) 0.04f else 0f
                                     scaleX = (1f + dropletMotion * 0.19f + pressLift).coerceAtMost(1.22f)
                                     scaleY = (1f - dropletMotion * 0.09f + pressLift * 0.5f).coerceIn(0.89f, 1.04f)
                                     alpha = bubblePresenceAlpha
                                 },
                                 onDrawSurface = {
+                                    val morph = activeMorphAnim.value
                                     drawRect(restingBubbleBrush)
-                                    if (activeMorph > 0.01f) {
-                                        drawRect(Color.White.copy(alpha = 0.07f * activeMorph))
+                                    if (morph > 0.01f) {
+                                        drawRect(Color.White.copy(alpha = 0.07f * morph))
                                     }
                                 }
                             )
@@ -1336,6 +1355,7 @@ private fun AppleLiquidBottomDock(
 
         // 2. Orb circolare staccato "Moduli": accesso ordinato a tutti i moduli senza affollare la capsula
         val isExternalModuleActive = !selectedInCapsule && selectedTab != HomeTab.HUB
+        val orbFullGlass = isGridOpen || isExternalModuleActive
         val orbScale by animateFloatAsState(
             targetValue = if (isGridOpen) 1.06f else 1f,
             animationSpec = spring(dampingRatio = 0.62f, stiffness = 380f),
@@ -1359,18 +1379,22 @@ private fun AppleLiquidBottomDock(
                     backdrop = backdrop,
                     shape = { orbShape },
                     effects = {
-                        vibrancy()
-                        blur(LiquidGlassTokens.ClearGlass.blur.toPx())
-                        lens(
-                            refractionHeight = LiquidGlassTokens.ClearGlass.refractionHeight.toPx(),
-                            refractionAmount = LiquidGlassTokens.ClearGlass.refractionAmount.toPx(),
-                            depthEffect = LiquidGlassTokens.ClearGlass.useDepthEffect,
-                            chromaticAberration = LiquidGlassTokens.ClearGlass.useChromaticAberration
-                        )
+                        if (orbFullGlass) {
+                            vibrancy()
+                            blur(LiquidGlassTokens.ClearGlass.blur.toPx())
+                            lens(
+                                refractionHeight = LiquidGlassTokens.ClearGlass.refractionHeight.toPx(),
+                                refractionAmount = LiquidGlassTokens.ClearGlass.refractionAmount.toPx(),
+                                depthEffect = LiquidGlassTokens.ClearGlass.useDepthEffect,
+                                chromaticAberration = LiquidGlassTokens.ClearGlass.useChromaticAberration
+                            )
+                        } else {
+                            blur(LiquidGlassTokens.ClearGlass.blur.toPx())
+                        }
                     },
                     highlight = {
                         Highlight.Default.copy(
-                            alpha = if (isGridOpen || isExternalModuleActive) 0.72f else LiquidGlassTokens.ClearGlass.highlightAlpha
+                            alpha = if (orbFullGlass) 0.72f else LiquidGlassTokens.ClearGlass.highlightAlpha
                         )
                     },
                     shadow = { Shadow(alpha = LiquidGlassTokens.ClearGlass.shadowAlpha) },

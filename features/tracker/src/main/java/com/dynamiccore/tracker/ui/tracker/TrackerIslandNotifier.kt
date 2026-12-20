@@ -124,98 +124,102 @@ class TrackerIslandNotifier(context: Context) {
         val iconBitmap2 = second?.let { TrackerIconRenderer.getIconBitmap(it.iconKey, secondTextColor) }
         val compactIcon2 = iconBitmap2?.let { Icon.createWithBitmap(it) }
 
-        val expandedRv = RemoteViews(appContext.packageName, R.layout.island_tracker_expanded).apply {
-            setImageViewBitmap(
-                R.id.iv_tracker_bg,
-                getOrCreateDualTrackerGlowBitmap(primaryColor, secondaryColor, hasSecond = second != null)
-            )
-            setTextViewText(
-                R.id.tv_tracker_title,
-                if (second != null) "Tracker" else "Tracker · ${first.label}"
-            )
-            setTextColor(R.id.tv_tracker_title, primaryTextColor)
-            setViewVisibility(
-                R.id.tv_tracker_goal_badge,
-                if (first.isGoalReached || second?.isGoalReached == true) View.VISIBLE else View.GONE
-            )
+        val expandedRv = runCatching {
+            RemoteViews(appContext.packageName, R.layout.island_tracker_expanded).apply {
+                setImageViewBitmap(
+                    R.id.iv_tracker_bg,
+                    getOrCreateDualTrackerGlowBitmap(primaryColor, secondaryColor, hasSecond = second != null)
+                )
+                setTextViewText(
+                    R.id.tv_tracker_title,
+                    if (second != null) "Tracker" else "Tracker · ${first.label}"
+                )
+                setTextColor(R.id.tv_tracker_title, primaryTextColor)
+                setViewVisibility(
+                    R.id.tv_tracker_goal_badge,
+                    if (first.isGoalReached || second?.isGoalReached == true) View.VISIBLE else View.GONE
+                )
 
-            // Left Half: Counter 1
-            setImageViewBitmap(R.id.iv_tracker_icon, iconBitmap1)
-            setTextViewText(R.id.tv_tracker_label_1, first.label)
-            setTextColor(R.id.tv_tracker_label_1, secondaryTextColor)
-            setTextViewText(R.id.tv_tracker_count, first.compactValueText)
-            setTextColor(R.id.tv_tracker_count, primaryTextColor)
-            if (first.hasTarget) {
-                val target = (first.target ?: 1).coerceAtLeast(1)
-                setViewVisibility(R.id.pb_tracker_progress, View.VISIBLE)
-                setProgressBar(R.id.pb_tracker_progress, target, first.count.coerceAtMost(target), false)
-                setColorStateList(R.id.pb_tracker_progress, "setProgressTintList", ColorStateList.valueOf(primaryColor))
-            } else {
-                setViewVisibility(R.id.pb_tracker_progress, View.GONE)
-            }
-            setTextViewText(R.id.btn_tracker_dec, "-${first.step}")
-            setTextColor(R.id.btn_tracker_dec, secondaryTextColor)
-            setTextViewText(R.id.btn_tracker_inc, "+${first.step}")
-            setTextColor(R.id.btn_tracker_inc, primaryTextColor)
-            setTextColor(R.id.btn_tracker_reset, secondaryTextColor)
-
-            setOnClickPendingIntent(
-                R.id.btn_switch_tracker_mode,
-                IslandModuleSwitchReceiver.nextPendingIntent(appContext, "tracker")
-            )
-            setOnClickPendingIntent(
-                R.id.btn_tracker_dec,
-                actionPendingIntent(TrackerActionReceiver.ACTION_DECREMENT, REQUEST_DEC_1, first.id)
-            )
-            setOnClickPendingIntent(
-                R.id.btn_tracker_inc,
-                actionPendingIntent(TrackerActionReceiver.ACTION_INCREMENT, REQUEST_INC_1, first.id)
-            )
-            setOnClickPendingIntent(
-                R.id.btn_tracker_reset,
-                actionPendingIntent(TrackerActionReceiver.ACTION_RESET, REQUEST_RESET_1, first.id)
-            )
-
-            // Right Half: Counter 2 (50/50 split when present)
-            if (second != null && iconBitmap2 != null) {
-                setViewVisibility(R.id.v_tracker_divider, View.VISIBLE)
-                setViewVisibility(R.id.ll_tracker_row_2, View.VISIBLE)
-                setImageViewBitmap(R.id.iv_tracker_icon_2, iconBitmap2)
-                setTextViewText(R.id.tv_tracker_label_2, second.label)
-                setTextColor(R.id.tv_tracker_label_2, secondSubColor)
-                setTextViewText(R.id.tv_tracker_count_2, second.compactValueText)
-                setTextColor(R.id.tv_tracker_count_2, secondTextColor)
-                if (second.hasTarget) {
-                    val target2 = (second.target ?: 1).coerceAtLeast(1)
-                    setViewVisibility(R.id.pb_tracker_progress_2, View.VISIBLE)
-                    setProgressBar(R.id.pb_tracker_progress_2, target2, second.count.coerceAtMost(target2), false)
-                    setColorStateList(R.id.pb_tracker_progress_2, "setProgressTintList", ColorStateList.valueOf(secondaryColor))
+                // Left Half: Counter 1
+                setImageViewBitmap(R.id.iv_tracker_icon, iconBitmap1)
+                setTextViewText(R.id.tv_tracker_label_1, first.label)
+                setTextColor(R.id.tv_tracker_label_1, secondaryTextColor)
+                setTextViewText(R.id.tv_tracker_count, first.compactValueText)
+                setTextColor(R.id.tv_tracker_count, primaryTextColor)
+                if (first.hasTarget) {
+                    val target = (first.target ?: 1).coerceAtLeast(1)
+                    setViewVisibility(R.id.pb_tracker_progress, View.VISIBLE)
+                    setProgressBar(R.id.pb_tracker_progress, target, first.count.coerceAtMost(target), false)
+                    setColorStateList(R.id.pb_tracker_progress, "setProgressTintList", ColorStateList.valueOf(primaryColor))
                 } else {
-                    setViewVisibility(R.id.pb_tracker_progress_2, View.GONE)
+                    setViewVisibility(R.id.pb_tracker_progress, View.GONE)
                 }
-                setTextViewText(R.id.btn_tracker_dec_2, "-${second.step}")
-                setTextColor(R.id.btn_tracker_dec_2, secondSubColor)
-                setTextViewText(R.id.btn_tracker_inc_2, "+${second.step}")
-                setTextColor(R.id.btn_tracker_inc_2, secondTextColor)
-                setTextColor(R.id.btn_tracker_reset_2, secondSubColor)
+                setTextViewText(R.id.btn_tracker_dec, "-${first.step}")
+                setTextColor(R.id.btn_tracker_dec, secondaryTextColor)
+                setTextViewText(R.id.btn_tracker_inc, "+${first.step}")
+                setTextColor(R.id.btn_tracker_inc, primaryTextColor)
+                setTextColor(R.id.btn_tracker_reset, secondaryTextColor)
 
                 setOnClickPendingIntent(
-                    R.id.btn_tracker_dec_2,
-                    actionPendingIntent(TrackerActionReceiver.ACTION_DECREMENT, REQUEST_DEC_2, second.id)
+                    R.id.btn_switch_tracker_mode,
+                    IslandModuleSwitchReceiver.nextPendingIntent(appContext, "tracker")
                 )
                 setOnClickPendingIntent(
-                    R.id.btn_tracker_inc_2,
-                    actionPendingIntent(TrackerActionReceiver.ACTION_INCREMENT, REQUEST_INC_2, second.id)
+                    R.id.btn_tracker_dec,
+                    actionPendingIntent(TrackerActionReceiver.ACTION_DECREMENT, REQUEST_DEC_1, first.id)
                 )
                 setOnClickPendingIntent(
-                    R.id.btn_tracker_reset_2,
-                    actionPendingIntent(TrackerActionReceiver.ACTION_RESET, REQUEST_RESET_2, second.id)
+                    R.id.btn_tracker_inc,
+                    actionPendingIntent(TrackerActionReceiver.ACTION_INCREMENT, REQUEST_INC_1, first.id)
                 )
-            } else {
-                setViewVisibility(R.id.v_tracker_divider, View.GONE)
-                setViewVisibility(R.id.ll_tracker_row_2, View.GONE)
+                setOnClickPendingIntent(
+                    R.id.btn_tracker_reset,
+                    actionPendingIntent(TrackerActionReceiver.ACTION_RESET, REQUEST_RESET_1, first.id)
+                )
+
+                // Right Half: Counter 2 (50/50 split when present)
+                if (second != null && iconBitmap2 != null) {
+                    setViewVisibility(R.id.v_tracker_divider, View.VISIBLE)
+                    setViewVisibility(R.id.ll_tracker_row_2, View.VISIBLE)
+                    setViewVisibility(R.id.ll_tracker_actions_2, View.VISIBLE)
+                    setImageViewBitmap(R.id.iv_tracker_icon_2, iconBitmap2)
+                    setTextViewText(R.id.tv_tracker_label_2, second.label)
+                    setTextColor(R.id.tv_tracker_label_2, secondSubColor)
+                    setTextViewText(R.id.tv_tracker_count_2, second.compactValueText)
+                    setTextColor(R.id.tv_tracker_count_2, secondTextColor)
+                    if (second.hasTarget) {
+                        val target2 = (second.target ?: 1).coerceAtLeast(1)
+                        setViewVisibility(R.id.pb_tracker_progress_2, View.VISIBLE)
+                        setProgressBar(R.id.pb_tracker_progress_2, target2, second.count.coerceAtMost(target2), false)
+                        setColorStateList(R.id.pb_tracker_progress_2, "setProgressTintList", ColorStateList.valueOf(secondaryColor))
+                    } else {
+                        setViewVisibility(R.id.pb_tracker_progress_2, View.GONE)
+                    }
+                    setTextViewText(R.id.btn_tracker_dec_2, "-${second.step}")
+                    setTextColor(R.id.btn_tracker_dec_2, secondSubColor)
+                    setTextViewText(R.id.btn_tracker_inc_2, "+${second.step}")
+                    setTextColor(R.id.btn_tracker_inc_2, secondTextColor)
+                    setTextColor(R.id.btn_tracker_reset_2, secondSubColor)
+
+                    setOnClickPendingIntent(
+                        R.id.btn_tracker_dec_2,
+                        actionPendingIntent(TrackerActionReceiver.ACTION_DECREMENT, REQUEST_DEC_2, second.id)
+                    )
+                    setOnClickPendingIntent(
+                        R.id.btn_tracker_inc_2,
+                        actionPendingIntent(TrackerActionReceiver.ACTION_INCREMENT, REQUEST_INC_2, second.id)
+                    )
+                    setOnClickPendingIntent(
+                        R.id.btn_tracker_reset_2,
+                        actionPendingIntent(TrackerActionReceiver.ACTION_RESET, REQUEST_RESET_2, second.id)
+                    )
+                } else {
+                    setViewVisibility(R.id.v_tracker_divider, View.GONE)
+                    setViewVisibility(R.id.ll_tracker_row_2, View.GONE)
+                    setViewVisibility(R.id.ll_tracker_actions_2, View.GONE)
+                }
             }
-        }
+        }.getOrNull()
 
         val picKey1 = "miui.focus.pic_tracker_1_${first.iconKey}_$primaryColor"
         val picKey2 = second?.let { "miui.focus.pic_tracker_2_${it.iconKey}_$secondaryColor" }
@@ -236,14 +240,6 @@ class TrackerIslandNotifier(context: Context) {
                 putParcelable(picKey2, compactIcon2)
             }
         }
-        val extras = Bundle().apply {
-            putString("miui.focus.param", focusJson)
-            putString("miui.focus.param.custom", customFocusJson)
-            putBundle("miui.focus.pics", focusPics)
-            putParcelable("miui.focus.rv", expandedRv)
-            putParcelable("miui.focus.rv.island.expand", expandedRv)
-        }
-
         val launchIntent = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
             ?.apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP }
             ?: Intent()
@@ -254,7 +250,7 @@ class TrackerIslandNotifier(context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return Notification.Builder(appContext, CHANNEL_ID)
+        val builder = Notification.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(compactIcon1)
             .setLargeIcon(iconBitmap1)
             .setContentTitle("${first.label} · ${first.expandedValueText}")
@@ -263,11 +259,22 @@ class TrackerIslandNotifier(context: Context) {
             .setColorized(false)
             .setShowWhen(false)
             .setOnlyAlertOnce(true)
-            .setCategory(Notification.CATEGORY_STATUS)
+            .setCategory(Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(pi)
-            .addExtras(extras)
-            .build()
+
+        if (expandedRv != null) {
+            val extras = Bundle().apply {
+                putString("miui.focus.param", focusJson)
+                putString("miui.focus.param.custom", customFocusJson)
+                putBundle("miui.focus.pics", focusPics)
+                putParcelable("miui.focus.rv", expandedRv)
+                putParcelable("miui.focus.rv.island.expand", expandedRv)
+            }
+            builder.addExtras(extras)
+        }
+
+        return builder.build()
     }
 
     private fun buildFocusJsonPair(
@@ -318,6 +325,7 @@ class TrackerIslandNotifier(context: Context) {
         }
         val paramIsland = JSONObject().apply {
             put("islandProperty", 1)
+            put("dismissible", false)
             put("highlightColor", accentHex)
             put("bigIslandArea", bigIslandArea)
             put("smallIslandArea", smallIslandArea)
@@ -327,10 +335,9 @@ class TrackerIslandNotifier(context: Context) {
             put("protocol", 1)
             put("business", "dynamiccore_tracker")
             put("updatable", true)
-            put("reopen", true)
+            put("reopen", "reopen")
             put("islandFirstFloat", false)
             put("enableFloat", false)
-            put("isShowNotification", true)
             put("aodTitle", tickerText)
             put("aodPic", picKey1)
             put("ticker", tickerText)
@@ -380,8 +387,8 @@ class TrackerIslandNotifier(context: Context) {
                 h * 0.72f,
                 w * 0.44f,
                 intArrayOf(
-                    ColorUtils.setAlphaComponent(leftColor, 0x5C),
-                    ColorUtils.setAlphaComponent(leftColor, 0x24),
+                    ColorUtils.setAlphaComponent(leftColor, 98),
+                    ColorUtils.setAlphaComponent(leftColor, 38),
                     ColorUtils.setAlphaComponent(leftColor, 0x00)
                 ),
                 floatArrayOf(0f, 0.50f, 1f),
@@ -391,7 +398,7 @@ class TrackerIslandNotifier(context: Context) {
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, leftPaint)
 
         val rightAccent = if (hasSecond) rightColor else leftColor
-        val rightAlpha = if (hasSecond) 0x5C else 0x42
+        val rightAlpha = if (hasSecond) 98 else 72
         val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 w * 0.84f,
