@@ -45,6 +45,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 enum class OutputPillStyle { EMERALD, ACCENT_BLUE, NEUTRAL }
 data class OutputPillInfo(val text: String, val style: OutputPillStyle)
@@ -57,7 +58,7 @@ class HyperIslandNotifier(private val context: Context) {
 
         private const val MAX_PAGE_CHARS = 10
         private const val PAUSE_SINGLE_WORD_MAX_CHARS = 13
-        private const val PAUSE_WING_MAX_CHARS = 11
+        private const val PAUSE_WING_MAX_CHARS = 9
         private const val EXPANDED_BG_WIDTH = 320
         private const val EXPANDED_BG_HEIGHT = 120
         private const val PHASE_1_END_MS = 4_500L
@@ -77,13 +78,27 @@ class HyperIslandNotifier(private val context: Context) {
         private const val SPIN_INTERVAL_MS = 125L
         private const val WING_ICON_SIZE = 96
 
-        private const val PROGRESS_STEP_MAX = 10
+        private const val PROGRESS_STEP_MAX = 60
+        private val TIMER_FLIP_IDS = intArrayOf(
+            R.id.tv_timer_f0, R.id.tv_timer_f1, R.id.tv_timer_f2, R.id.tv_timer_f3,
+            R.id.tv_timer_f4, R.id.tv_timer_f5, R.id.tv_timer_f6, R.id.tv_timer_f7,
+            R.id.tv_timer_f8, R.id.tv_timer_f9, R.id.tv_timer_f10, R.id.tv_timer_f11,
+            R.id.tv_timer_f12, R.id.tv_timer_f13, R.id.tv_timer_f14, R.id.tv_timer_f15,
+            R.id.tv_timer_f16, R.id.tv_timer_f17, R.id.tv_timer_f18, R.id.tv_timer_f19,
+            R.id.tv_timer_f20, R.id.tv_timer_f21, R.id.tv_timer_f22, R.id.tv_timer_f23,
+            R.id.tv_timer_f24, R.id.tv_timer_f25, R.id.tv_timer_f26, R.id.tv_timer_f27,
+            R.id.tv_timer_f28, R.id.tv_timer_f29, R.id.tv_timer_f30, R.id.tv_timer_f31
+        )
 
         const val PIC_DISC = "miui.focus.pic_disc"
         const val PIC_ALBUM_THUMBNAIL = "miui.focus.pic_album_thumbnail"
         const val PIC_WAVE = "miui.focus.pic_wave"
         const val PIC_PAUSE = "miui.focus.pic_pause"
         const val PIC_SMALL = "miui.focus.pic_icon"
+        // Compact pre-scheduling window aligned to typical short lines to avoid stale/delayed animations.
+        internal const val PRE_SCHEDULE_WINDOW_MS = 2_200L
+        // Anticipo refill finestra slice (overlap 450 ms prima della fine dell'ultima slice schedulata: zero micro-stalli).
+        internal const val SLICE_REFILL_LEAD_MS = 450L
 
         // Regex pre-compilate una sola volta
         private val REGEX_MULTI_SPACE = Regex("\\s+")
@@ -141,8 +156,16 @@ class HyperIslandNotifier(private val context: Context) {
         val isPlaying: Boolean,
         val outputPillText: String,
         val chronometerAnchorBucket: Long,
-        val ringProgressStep: Int
+        val ringProgressStep: Int,
+        val blurIntensity: Int = 100,
+        val sliceStageEpoch: Int = 0,
+        val visibleTimerText: String = "",
+        val deferDiscSpin: Boolean = false,
+        val adaptiveVocalKey: String = ""
     )
+
+    @Volatile
+    var nextSliceWakeupPosMs: Long = Long.MAX_VALUE
 
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val powerManager = context.getSystemService(PowerManager::class.java)
@@ -167,8 +190,64 @@ class HyperIslandNotifier(private val context: Context) {
     private var cachedSixColorThemePair: Pair<String, SixColorAlbumTheme>? = null
     private var cachedMeshBitmapPair: Pair<String, Bitmap>? = null
 
+    private data class SweepRenderSnapshot(
+        val cleanTitleFallback: String,
+        val wingState: DualWingState,
+        val albumArtHash: Int,
+        val theme: ExpandedTwoToneTheme,
+        val title: String,
+        val artist: String,
+        val durationMs: Long,
+        val losslessBadgeText: String?,
+        val outputPillInfo: OutputPillInfo,
+        val prevText: String,
+        val currText: String,
+        val nextText: String,
+        val currentLine: LyricLine?,
+        val cover: Bitmap?,
+        val hasSyncedLyrics: Boolean,
+        val hasActiveLyric: Boolean,
+        val isPlaying: Boolean,
+        val suppressWingBanner: Boolean,
+        val anchorBaseMs: Long,
+        val prevBmp: Bitmap,
+        val nextBmp: Bitmap
+    )
+
+    private var lastLyricSignature: String = ""
+    private var activeFlipperSlot: Int = 0
+    private var lastFlipElapsedMs: Long = 0L
+    private var lastSweepCursorX: Float = -1f
+    private var lastSweepProgress: Float = -1f
+    private var lastSubmitElapsedMs: Long = 0L
+    private var cachedLineSliceKey: String = ""
+    private var cachedLineMultiResult: LyricIslandBitmapRenderer.MultiSliceActiveResult? = null
+    private var lastStageLineSig: String = ""
+    private var lastStageIdxForLine: Int = -1
+    private var lastStageStartElapsedMs: Long = 0L
+    private var lastStageTargetDurMs: Long = 0L
+    private var lastDiscPlaying: Boolean = false
+    private var lastDiscTrackKey: String = ""
+    private var lastTrackKeyForDisc: String = ""
+    private var trackDiscSettleUntilMs: Long = 0L
+    private var lastDiscAngleDeg: Float = 0f
+    private var prevSlotPrevBmp: Bitmap? = null
+    private var prevSlotNextBmp: Bitmap? = null
+    private var prevSlotActiveStaticBmp: Bitmap? = null
+    private var lastRenderSnapshot: SweepRenderSnapshot? = null
+    private val sweepHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var isSweepLoopScheduled: Boolean = false
+    private val sweepRunnable: Runnable = object : Runnable {
+        override fun run() {
+            isSweepLoopScheduled = false
+            onSweepTick()
+        }
+    }
+
     // Cache anelli di progresso HD indicizzati per albumArtHash + step 0..10
-    private val progressRingIconCache = LruCache<String, Icon>(44)
+    private val progressRingIconCache = LruCache<String, Icon>(68)
+    @Volatile
+    private var lastLoggedFocusJson: String? = null
     // Cache sfondi pillola espansa indicizzati per albumArtHash + colori
     private val expandedBgCache = LruCache<String, Bitmap>(16)
 
@@ -185,12 +264,18 @@ class HyperIslandNotifier(private val context: Context) {
 
     // Cache JSON HyperIsland
     private var cachedFocusJsonKey: String = ""
+    private var cachedFocusAodTitle: String = ""
     private var cachedFocusJsonPair: Pair<String, String>? = null
+    private var cachedFocusSubLabel: String = ""
+    private var cachedFocusRightIconKey: String = PIC_WAVE
+    private var cachedFocusRightIcon: Icon? = null
 
     // Deduplicazione notifiche
     private var lastFullStateKey: String = ""
     private var lastPublishedFingerprint: RenderFingerprint? = null
     private var lastPublishedChronoBaseMs: Long = Long.MIN_VALUE
+    private var lastPublishedTimerPosMs: Long = 0L
+    private var lastPublishedTimerElapsedMs: Long = 0L
 
     init {
         AppPreferences.init(context)
@@ -564,110 +649,12 @@ class HyperIslandNotifier(private val context: Context) {
             )
         }
 
-        val codecLabel = audioCodecBadge.ifBlank { "Audio" }
-        val realSpecLabel = audioSpecBadge.takeIf { hasRealAudioSpec(it) }.orEmpty()
-        val hasRealSpec = realSpecLabel.isNotEmpty()
-        val safePos = posMs.coerceAtLeast(0L)
-        val step = computeProgressStep(safePos, durationMs)
-        val ringKey = "miui.focus.pic_progress_$step"
-
-        // Flash one-shot 4.5s quando AccessibilityService rileva kHz/Bit reali a brano iniziato
-        if (forcePhase3Flash && hasRealSpec) {
-            return DualWingState(
-                leftText = codecLabel,
-                leftIconKey = PIC_DISC,
-                rightText = realSpecLabel,
-                rightIconKey = ringKey,
-                progressStep = step
-            )
-        }
-
-        val bounds = computePhaseBounds(title, artist, codecLabel, hasRealSpec)
-
-        // 2. Fase 1 — Attacco Simmetrico del Titolo a Parole Intere (0 <= posMs < 4_500)
-        if (safePos < PHASE_1_END_MS) {
-            val firstArtistPage = bounds.artistPages.firstOrNull().orEmpty()
-            val (leftText, rightText) = when {
-                bounds.cleanTitle.length <= MAX_PAGE_CHARS -> splitTitleForWings(bounds.cleanTitle)
-                bounds.cleanTitle.length <= MAX_PAGE_CHARS * 2 -> {
-                    splitMediumTitleSymmetrically(bounds.cleanTitle)
-                }
-                else -> {
-                    if (bounds.titlePages.size <= 2) {
-                        val p0 = bounds.titlePages.firstOrNull().orEmpty()
-                        val p1 = bounds.titlePages.getOrNull(1) ?: firstArtistPage
-                        p0 to p1
-                    } else {
-                        val slot = if (safePos < PHASE_1_GIANT_STEP_MS) 0 else 1
-                        val baseIdx = slot * 2
-                        val leftPage = bounds.titlePages.getOrNull(baseIdx)
-                            ?: bounds.titlePages.lastOrNull().orEmpty()
-                        val rightPage = bounds.titlePages.getOrNull(baseIdx + 1)
-                            ?: firstArtistPage
-                        leftPage to rightPage
-                    }
-                }
-            }
-            return DualWingState(
-                leftText = leftText,
-                leftIconKey = PIC_DISC,
-                rightText = rightText,
-                rightIconKey = PIC_WAVE,
-                progressStep = -1
-            )
-        }
-
-        // 3. Fase 2 — Artista (Sx) + Titolo (Dx) a Parole Intere
-        if (!bounds.skipPhase2 && safePos < bounds.phase2EndMs) {
-            if (bounds.singleScreenMediumPhase2) {
-                val leftArtist = bounds.artistPages.firstOrNull() ?: bounds.cleanArtist.take(MAX_PAGE_CHARS)
-                val rightCompactTitle = formatCompactLeftTitle(bounds.cleanTitle, MAX_PAGE_CHARS)
-                return DualWingState(
-                    leftText = leftArtist,
-                    leftIconKey = PIC_DISC,
-                    rightText = rightCompactTitle,
-                    rightIconKey = ringKey,
-                    progressStep = step
-                )
-            }
-            val pageStep = ((safePos - PHASE_1_END_MS) / PHASE_2_STEP_MS).toInt().coerceAtLeast(0)
-            val leftPage = if (bounds.artistPages.isEmpty()) {
-                bounds.cleanArtist.take(MAX_PAGE_CHARS)
-            } else {
-                bounds.artistPages[pageStep.coerceAtMost(bounds.artistPages.lastIndex)]
-            }
-            val rightPage = if (bounds.titlePages.isEmpty()) {
-                bounds.cleanTitle.take(MAX_PAGE_CHARS)
-            } else {
-                bounds.titlePages[pageStep.coerceAtMost(bounds.titlePages.lastIndex)]
-            }
-            return DualWingState(
-                leftText = leftPage,
-                leftIconKey = PIC_DISC,
-                rightText = rightPage,
-                rightIconKey = ringKey,
-                progressStep = step
-            )
-        }
-
-        // 4. Fase 3 — Doppia Ala Qualità Audio (4.5s SOLO se audioSpecBadge reale con k/Bit presente)
-        if (hasRealSpec && safePos < bounds.phase3EndMs) {
-            return DualWingState(
-                leftText = codecLabel,
-                leftIconKey = PIC_DISC,
-                rightText = realSpecLabel,
-                rightIconKey = ringKey,
-                progressStep = step
-            )
-        }
-
-        // 5. Fase 4 — Riposo Minimal con Disco + Anello Colorato dalla Copertina
         return DualWingState(
             leftText = "",
             leftIconKey = PIC_DISC,
             rightText = "",
-            rightIconKey = ringKey,
-            progressStep = step
+            rightIconKey = PIC_WAVE,
+            progressStep = -1
         )
     }
 
@@ -682,95 +669,82 @@ class HyperIslandNotifier(private val context: Context) {
                 return clean to ""
             }
             // Only if a single unbroken token exceeds the wing budget, check natural separators like '-' or '/'
-            val sepIdx = clean.indexOfFirst { it == '-' || it == '/' || it == '•' || it == ':' }
-            if (sepIdx in 2 until (clean.length - 1)) {
+            val sepIdx = clean.indexOfFirst { it == '-' || it == '–' || it == '—' || it == '/' || it == '•' || it == ':' }
+            if (sepIdx in 3 until (clean.length - 3)) {
                 val left = clean.substring(0, sepIdx).trim().take(PAUSE_WING_MAX_CHARS)
                 val right = clean.substring(sepIdx + 1).trim().take(PAUSE_WING_MAX_CHARS)
-                if (left.isNotEmpty() && right.isNotEmpty()) return left to right
+                if (left.length >= 3 && right.length >= 3) return left to right
             }
             return clean.take(PAUSE_SINGLE_WORD_MAX_CHARS - 1).trimEnd() + "…" to ""
         }
 
-        if (clean.length <= PAUSE_WING_MAX_CHARS) {
-            return clean to ""
-        }
-
-        // Multi-word titles: find the most balanced natural split (space or separator) within per-wing budget.
+        // Multi-word titles: maximize symmetry between left and right wings within per-wing budget.
         val maxWing = PAUSE_WING_MAX_CHARS
-        if (clean.length <= maxWing * 2 + 1) {
-            val mid = clean.length / 2
+        fun findBestSymmetricSplit(text: String, limit: Int): Pair<String, String>? {
             var bestIdx = -1
+            var bestDiff = Int.MAX_VALUE
             var bestMaxWing = Int.MAX_VALUE
-            var bestDist = Int.MAX_VALUE
-            for (i in 1 until clean.lastIndex) {
-                val ch = clean[i]
+            for (i in 1 until text.lastIndex) {
+                val ch = text[i]
                 if (ch == ' ' || ch == '-' || ch == '–' || ch == '—' || ch == '/' || ch == '&' || ch == ':') {
-                    val leftCandidate = clean.substring(0, i).trimEnd(' ', ',', ';', ':', '-', '–', '—')
-                    val rightCandidate = clean.substring(i + 1).trimStart(' ', ',', ';', ':', '-', '–', '—')
+                    val leftCandidate = text.substring(0, i).trimEnd(' ', ',', ';', ':', '-', '–', '—')
+                    val rightCandidate = text.substring(i + 1).trimStart(' ', ',', ';', ':', '-', '–', '—')
                     if (leftCandidate.isEmpty() || rightCandidate.isEmpty()) continue
-                    if (leftCandidate.length <= maxWing && rightCandidate.length <= maxWing) {
+                    val isPunctSeparator = ch == '-' || ch == '–' || ch == '—' || ch == '/' || ch == ':'
+                    if (isPunctSeparator && (leftCandidate.length < 3 || rightCandidate.length < 3)) continue
+                    if (leftCandidate.length <= limit && rightCandidate.length <= limit) {
+                        val diff = abs(leftCandidate.length - rightCandidate.length)
                         val candidateMax = max(leftCandidate.length, rightCandidate.length)
-                        val dist = abs(leftCandidate.length - rightCandidate.length) + abs(i - mid)
-                        if (candidateMax < bestMaxWing || (candidateMax == bestMaxWing && dist < bestDist)) {
+                        if (diff < bestDiff || (diff == bestDiff && candidateMax < bestMaxWing)) {
+                            bestDiff = diff
                             bestMaxWing = candidateMax
-                            bestDist = dist
                             bestIdx = i
                         }
                     }
                 }
             }
-            if (bestIdx > 0) {
-                val left = clean.substring(0, bestIdx).trimEnd(' ', ',', ';', ':', '-', '–', '—')
-                val right = clean.substring(bestIdx + 1).trimStart(' ', ',', ';', ':', '-', '–', '—')
-                return left to right
-            }
+            if (bestIdx <= 0) return null
+            val left = text.substring(0, bestIdx).trimEnd(' ', ',', ';', ':', '-', '–', '—')
+            val right = text.substring(bestIdx + 1).trimStart(' ', ',', ';', ':', '-', '–', '—')
+            return left to right
         }
 
-        // Longer multi-word titles: pack whole words into left wing, then whole words into right wing.
+        findBestSymmetricSplit(clean, maxWing)?.let { return it }
+
+        if (clean.length <= PAUSE_SINGLE_WORD_MAX_CHARS) {
+            return clean to ""
+        }
+
+        // Title longer than 2 * maxWing: fit the longest word prefix inside (maxWing * 2 - 1), add '…', split symmetrically.
+        val maxTotal = maxWing * 2 - 1
         val words = clean.split(' ').filter { it.isNotEmpty() }
-        val leftSb = StringBuilder()
-        var wordIdx = 0
-        while (wordIdx < words.size) {
-            val w = words[wordIdx].trimEnd(',', ';', ':').ifEmpty { words[wordIdx] }
-            if (leftSb.isEmpty()) {
-                if (w.length <= maxWing) {
-                    leftSb.append(w)
-                    wordIdx++
+        val prefixSb = StringBuilder()
+        for (word in words) {
+            val w = word.trimEnd(',', ';', ':').ifEmpty { word }
+            if (prefixSb.isEmpty()) {
+                if (w.length <= maxTotal) {
+                    prefixSb.append(w)
                 } else {
-                    leftSb.append(w.take(maxWing - 1)).append('…')
-                    wordIdx++
+                    prefixSb.append(w.take(maxTotal))
                     break
                 }
-            } else if (leftSb.length + 1 + w.length <= maxWing) {
-                leftSb.append(' ').append(w)
-                wordIdx++
+            } else if (prefixSb.length + 1 + w.length <= maxTotal) {
+                prefixSb.append(' ').append(w)
             } else {
                 break
             }
         }
+        val fittedBase = if (prefixSb.length >= maxWing + 1) {
+            prefixSb.toString().trimEnd()
+        } else {
+            clean.take(maxTotal).trimEnd()
+        }
+        val fitted = "$fittedBase…"
+        findBestSymmetricSplit(fitted, maxWing)?.let { return it }
 
-        val rightSb = StringBuilder()
-        while (wordIdx < words.size) {
-            val w = words[wordIdx].trimEnd(',', ';', ':').ifEmpty { words[wordIdx] }
-            if (rightSb.isEmpty()) {
-                if (w.length <= maxWing) {
-                    rightSb.append(w)
-                    wordIdx++
-                } else {
-                    rightSb.append(w.take(maxWing - 1)).append('…')
-                    break
-                }
-            } else if (rightSb.length + 1 + w.length <= maxWing) {
-                rightSb.append(' ').append(w)
-                wordIdx++
-            } else {
-                if (rightSb.length + 1 <= maxWing) {
-                    rightSb.append('…')
-                }
-                break
-            }
-        }
-        return leftSb.toString() to rightSb.toString()
+        val leftFallback = clean.take(maxWing).trimEnd()
+        val rightFallback = clean.drop(leftFallback.length).trimStart().take(maxWing - 1).trimEnd() + "…"
+        return leftFallback to rightFallback
     }
 
     private fun splitTitleForWings(title: String): Pair<String, String> {
@@ -834,6 +808,9 @@ class HyperIslandNotifier(private val context: Context) {
 
         if (showLyrics && curr.isNotBlank()) {
             return Triple(prev, curr, next)
+        }
+        if (showLyrics && hasSyncedLyrics && prev.isNotBlank()) {
+            return Triple(prev, "•  •  •", next)
         }
 
         val cleanTitle = cleanLine(title).ifBlank { "DynamicLyrics" }
@@ -951,9 +928,17 @@ class HyperIslandNotifier(private val context: Context) {
         prev: String,
         curr: String,
         next: String,
+        currentLine: LyricLine?,
         hasActiveLyric: Boolean,
-        isPlaying: Boolean
-    ): RemoteViews {
+        isPlaying: Boolean,
+        cachedPrevBmp: Bitmap? = null,
+        cachedNextBmp: Bitmap? = null,
+        precomputedSweep: LyricIslandBitmapRenderer.ActiveSweepResult? = null,
+        forceNoFlip: Boolean = false,
+        lyricPosMs: Long = posMs,
+        deferDiscSpin: Boolean = false,
+        activeVocalFrame: ActiveVocalFrame? = null
+    ): Triple<RemoteViews, Bitmap, Bitmap> {
         val rv = RemoteViews(context.packageName, R.layout.island_lyrics_expanded)
         val trackKey = "$albumArtHash|$title|$artist"
         rv.setImageViewBitmap(
@@ -963,27 +948,32 @@ class HyperIslandNotifier(private val context: Context) {
 
         val cleanTitle = getCleanTitle(title).ifBlank { "Music" }
         val cleanArtist = artist.trim()
-        val headerText = if (cleanArtist.isNotEmpty()) "$cleanTitle · $cleanArtist" else cleanTitle
-        rv.setTextViewText(R.id.tv_track_header, headerText)
-        rv.setViewVisibility(R.id.tv_lossless_badge, View.VISIBLE)
-        if (!losslessBadgeText.isNullOrBlank()) {
-            rv.setTextViewText(R.id.tv_lossless_badge, losslessBadgeText)
-            rv.setInt(R.id.tv_lossless_badge, "setBackgroundResource", R.drawable.bg_airy_lossless_pill)
-            rv.setTextColor(R.id.tv_lossless_badge, 0xFF10B981.toInt())
+        rv.setTextViewText(R.id.tv_track_header, cleanTitle)
+        if (cleanArtist.isNotEmpty()) {
+            rv.setViewVisibility(R.id.tv_track_artist, View.VISIBLE)
+            rv.setTextViewText(R.id.tv_track_artist, cleanArtist)
         } else {
-            rv.setTextViewText(R.id.tv_lossless_badge, outputPillInfo.text)
-            val (bgRes, textColor) = when (outputPillInfo.style) {
-                OutputPillStyle.EMERALD -> R.drawable.bg_airy_lossless_pill to 0xFF10B981.toInt()
-                OutputPillStyle.ACCENT_BLUE -> R.drawable.bg_airy_bt_pill to 0xFFE0F2FE.toInt()
-                OutputPillStyle.NEUTRAL -> R.drawable.bg_airy_lossy_pill to 0xFFD9FFFFFF.toInt()
-            }
-            rv.setInt(R.id.tv_lossless_badge, "setBackgroundResource", bgRes)
-            rv.setTextColor(R.id.tv_lossless_badge, textColor)
+            rv.setViewVisibility(R.id.tv_track_artist, View.GONE)
         }
 
-        rv.setViewVisibility(R.id.iv_disc_cover, View.VISIBLE)
-        rv.setImageViewBitmap(R.id.iv_disc_cover, vinyl.baseDisc)
-        rv.setViewVisibility(R.id.pb_vinyl_spin, if (isPlaying) View.VISIBLE else View.GONE)
+        val nowDiscMs = SystemClock.elapsedRealtime()
+        if (trackKey != lastTrackKeyForDisc) {
+            lastTrackKeyForDisc = trackKey
+            trackDiscSettleUntilMs = nowDiscMs + 650L
+        }
+        val canSpinDisc = isPlaying && !deferDiscSpin && nowDiscMs >= trackDiscSettleUntilMs
+        if (canSpinDisc) {
+            lastDiscAngleDeg = ((nowDiscMs % 12000L) / 12000f) * 360f
+        }
+        val discBmp = rotateDiscBitmap(vinyl.baseDisc, lastDiscAngleDeg)
+        rv.setViewVisibility(R.id.iv_disc_cover, View.GONE)
+        rv.setViewVisibility(R.id.pb_vinyl_spin, View.GONE)
+        rv.setViewVisibility(R.id.vf_disc_rotator, View.VISIBLE)
+        rv.setImageViewBitmap(R.id.iv_disc_cover_idle, discBmp)
+        rv.setImageViewBitmap(R.id.iv_disc_cover_spin, discBmp)
+        rv.setDisplayedChild(R.id.vf_disc_rotator, if (canSpinDisc) 1 else 0)
+        lastDiscPlaying = isPlaying
+        lastDiscTrackKey = trackKey
 
         val progress = if (durationMs > 0L) {
             ((posMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) * 1000f).toInt()
@@ -992,42 +982,649 @@ class HyperIslandNotifier(private val context: Context) {
         }
         rv.setProgressBar(R.id.pb_track_progress, 1000, progress, false)
 
-        val primaryTextColor = theme.activeLyricColor
-        val sideLineColor = 0x99FFFFFF.toInt()
-
         val effectivePrev = prev
         val effectiveCurr = curr
-
-        if (effectivePrev.isNotBlank()) {
-            rv.setViewVisibility(R.id.tv_lyric_prev, View.VISIBLE)
-            rv.setTextViewTextSize(R.id.tv_lyric_prev, TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            rv.setTextColor(R.id.tv_lyric_prev, sideLineColor)
-            rv.setTextViewText(R.id.tv_lyric_prev, effectivePrev)
-        } else {
-            rv.setViewVisibility(R.id.tv_lyric_prev, View.GONE)
-        }
-
-        val styledCurrentLine = SpannableStringBuilder(effectiveCurr).apply {
-            setSpan(TypefaceSpan("sans-serif-medium"), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        rv.setViewVisibility(R.id.tv_lyric_curr, View.VISIBLE)
-        rv.setTextViewTextSize(R.id.tv_lyric_curr, TypedValue.COMPLEX_UNIT_SP, 16.0f)
-        rv.setTextViewText(R.id.tv_lyric_curr, styledCurrentLine)
-        rv.setTextColor(R.id.tv_lyric_curr, primaryTextColor)
-
         val effectiveNext = if (hasActiveLyric) {
             next
         } else {
             next.ifBlank { if (isPlaying) "In riproduzione" else "In pausa" }
         }
-        if (effectiveNext.isNotBlank()) {
-            rv.setViewVisibility(R.id.tv_lyric_next, View.VISIBLE)
-            rv.setTextViewTextSize(R.id.tv_lyric_next, TypedValue.COMPLEX_UNIT_SP, 12.0f)
-            rv.setTextColor(R.id.tv_lyric_next, sideLineColor)
-            rv.setTextViewText(R.id.tv_lyric_next, effectiveNext)
+
+        val anchorLineForSig = activeVocalFrame?.primary ?: activeVocalFrame?.secondaryOrDuet ?: currentLine
+        val lyricSignature = "$trackKey|${anchorLineForSig?.startMs ?: -1L}|${anchorLineForSig?.fullText ?: effectiveCurr}"
+        val isFirstPublish = lastLyricSignature.isEmpty()
+        val lineChanged = !forceNoFlip && !isFirstPublish && (lyricSignature != lastLyricSignature)
+
+        val useAdaptiveMultiVocal = activeVocalFrame != null &&
+            hasActiveLyric &&
+            (activeVocalFrame.hasOverlap || activeVocalFrame.isOnlySecondaryOrDuet)
+        val density = context.resources.displayMetrics.density
+        val adaptiveSig = if (useAdaptiveMultiVocal && activeVocalFrame != null) {
+            "|p=${activeVocalFrame.primary?.startMs ?: -1L}|s=${activeVocalFrame.secondaryOrDuet?.startMs ?: -1L}|r=${activeVocalFrame.secondaryOrDuet?.vocalRole}"
         } else {
-            rv.setViewVisibility(R.id.tv_lyric_next, View.GONE)
+            ""
+        }
+        val sliceCacheKey = "$trackKey|$lyricSignature$adaptiveSig|${theme.activeLyricColor}|${currentLine?.startMs}|${currentLine?.endMs}|${currentLine?.words?.size ?: 0}|${currentLine?.words?.firstOrNull()?.startMs ?: -1L}|${currentLine?.words?.lastOrNull()?.endMs ?: -1L}"
+        val isWordSyncedLine = currentLine != null &&
+            currentLine.hasWordTimestamps &&
+            currentLine.words.isNotEmpty()
+        val voicePalette = AlbumPaletteExtractor.albumVoicePalette(
+            count = 6,
+            extractedSeeds = listOf(theme.activeLyricColor, theme.accentColor, theme.dominantRingColor),
+            backgroundArgb = theme.bgStartColor
+        )
+        val multiResult = if (isPlaying && hasActiveLyric && (isWordSyncedLine || useAdaptiveMultiVocal)) {
+            if (cachedLineSliceKey == sliceCacheKey && cachedLineMultiResult != null) {
+                cachedLineMultiResult
+            } else {
+                LyricIslandBitmapRenderer.renderMultiSliceVocalFrame(
+                    frame = if (useAdaptiveMultiVocal) activeVocalFrame else ActiveVocalFrame(primary = currentLine),
+                    fallbackText = effectiveCurr,
+                    lyricPosMs = lyricPosMs,
+                    activeColor = theme.activeLyricColor,
+                    voicePalette = voicePalette
+                ).also {
+                    cachedLineSliceKey = sliceCacheKey
+                    cachedLineMultiResult = it
+                }
+            }
+        } else {
+            null
+        }
+        val useCompactBlurred = (multiResult?.lineCount ?: 1) >= 2 || (activeVocalFrame?.hasOverlap == true)
+        val blurPercent = AppPreferences.pillBlurIntensity.value
+        val prevBmp = cachedPrevBmp ?: LyricIslandBitmapRenderer.renderBlurredLine(
+            text = effectivePrev,
+            widthPx = LyricIslandBitmapRenderer.CONTENT_WIDTH_PX,
+            density = density,
+            isPrev = true,
+            cacheKey = trackKey,
+            compactMode = useCompactBlurred,
+            blurIntensityPercent = blurPercent,
+            tintColor = theme.activeLyricColor
+        )
+        val nextBmp = cachedNextBmp ?: LyricIslandBitmapRenderer.renderBlurredLine(
+            text = effectiveNext,
+            widthPx = LyricIslandBitmapRenderer.CONTENT_WIDTH_PX,
+            density = density,
+            isPrev = false,
+            cacheKey = trackKey,
+            compactMode = useCompactBlurred,
+            blurIntensityPercent = blurPercent,
+            tintColor = theme.activeLyricColor
+        )
+
+        fun populateRowSlices(
+            rowContainerId: Int,
+            slices: List<LyricIslandBitmapRenderer.TimedSlice>,
+            scheduledSlices: List<LyricSweepLayoutRegistry.ScheduledSlice>
+        ) {
+            rv.removeAllViews(rowContainerId)
+            rv.setViewVisibility(rowContainerId, View.VISIBLE)
+            for (i in slices.indices) {
+                val slice = slices[i]
+                val sel = scheduledSlices[i]
+                val sliceRv = if (sel.isInstantLit) {
+                    RemoteViews(context.packageName, R.layout.island_sweep_slice_instant_lit).apply {
+                        setImageViewBitmap(R.id.iv_sweep_instant_lit, slice.lit)
+                    }
+                } else {
+                    RemoteViews(context.packageName, sel.layoutId).apply {
+                        setImageViewBitmap(R.id.iv_sweep_dim, slice.dim)
+                        // Reuse the exact same Bitmap reference for all 3 feather layers (RemoteViews BitmapCache dedup)
+                        setImageViewBitmap(R.id.iv_sweep_lit, slice.lit)
+                        setImageViewBitmap(R.id.iv_sweep_lit_f2, slice.lit)
+                        setImageViewBitmap(R.id.iv_sweep_lit_f3, slice.lit)
+                        if (sel.isHeldLayout) {
+                            setDisplayedChild(R.id.vf_slice_grow, 1)
+                        }
+                        setDisplayedChild(R.id.vf_sweep_mask, 1)
+                        setDisplayedChild(R.id.vf_sweep_counter, 1)
+                        setDisplayedChild(R.id.vf_sweep_mask_f2, 1)
+                        setDisplayedChild(R.id.vf_sweep_counter_f2, 1)
+                        setDisplayedChild(R.id.vf_sweep_mask_f3, 1)
+                        setDisplayedChild(R.id.vf_sweep_counter_f3, 1)
+                    }
+                }
+                rv.addView(rowContainerId, sliceRv)
+            }
+        }
+
+        val stageAllRaw: List<LyricIslandBitmapRenderer.TimedSlice>
+        val stageR0Raw: List<LyricIslandBitmapRenderer.TimedSlice>
+        val stageR1Raw: List<LyricIslandBitmapRenderer.TimedSlice>
+        val stageActiveGlobalIdx: Int
+        val stageEffectiveFrac: Float
+        val stageTargetEndMs: Long
+        val stageNowElapsed = SystemClock.elapsedRealtime()
+
+        val effectiveLyricPosMs = SharedMonotonicTrackLatch.latchTrackMs(trackKey, lyricPosMs)
+
+        fun computeEarlyRefillWakeupMs(
+            slices: List<LyricIslandBitmapRenderer.TimedSlice>,
+            fromIndex: Int = 0
+        ): Long {
+            val tail = if (fromIndex > 0) slices.drop(fromIndex) else slices
+            val firstUnscheduledStart = tail
+                .filter { (it.startMs - effectiveLyricPosMs) > PRE_SCHEDULE_WINDOW_MS }
+                .minOfOrNull { it.startMs } ?: return Long.MAX_VALUE
+            val lastScheduledEnd = tail
+                .filter { (it.startMs - effectiveLyricPosMs) <= PRE_SCHEDULE_WINDOW_MS }
+                .maxOfOrNull { it.endMs }
+            val refillAnchorMs = if (lastScheduledEnd != null && lastScheduledEnd > effectiveLyricPosMs) {
+                minOf(firstUnscheduledStart, lastScheduledEnd)
+            } else {
+                firstUnscheduledStart
+            }
+            return (refillAnchorMs - SLICE_REFILL_LEAD_MS).coerceAtLeast(effectiveLyricPosMs + 80L)
+        }
+
+        if (multiResult != null && currentLine != null) {
+            val stageLineKey = "$trackKey|$lyricSignature$adaptiveSig|${currentLine.startMs}|${currentLine.endMs}|${currentLine.words.size}"
+            if (stageLineKey != lastStageLineSig) {
+                lastStageLineSig = stageLineKey
+                lastStageIdxForLine = -1
+                lastStageStartElapsedMs = 0L
+                lastStageTargetDurMs = 0L
+                lastSweepCursorX = -1f
+                lastSweepProgress = -1f
+                nextSliceWakeupPosMs = Long.MAX_VALUE
+            }
+            val rawLineEnd = currentLine.effectiveEndMs.takeIf { it > effectiveLyricPosMs }
+            val safeVocalEnd = multiResult.vocalEndMs.coerceAtLeast(effectiveLyricPosMs + 320L)
+            stageR0Raw = multiResult.row0Slices
+            stageR1Raw = multiResult.row1Slices.orEmpty()
+            stageAllRaw = stageR0Raw + stageR1Raw
+            val lastSliceEnd = stageAllRaw.maxOfOrNull { it.endMs } ?: safeVocalEnd
+            stageTargetEndMs = maxOf(
+                lastSliceEnd,
+                if (rawLineEnd != null && !useAdaptiveMultiVocal) minOf(rawLineEnd, safeVocalEnd) else safeVocalEnd
+            )
+
+            if (stageAllRaw.isEmpty()) {
+                stageActiveGlobalIdx = -1
+                stageEffectiveFrac = 0f
+                nextSliceWakeupPosMs = Long.MAX_VALUE
+            } else if (useAdaptiveMultiVocal) {
+                // Multi-voce unificato: refill anticipato di SLICE_REFILL_LEAD_MS (450 ms) prima della fine finestra.
+                stageActiveGlobalIdx = -1
+                stageEffectiveFrac = 0f
+                nextSliceWakeupPosMs = computeEarlyRefillWakeupMs(stageAllRaw, fromIndex = 0)
+            } else {
+                if (effectiveLyricPosMs < stageAllRaw[0].startMs - 350L && lastStageIdxForLine < 0) {
+                    stageActiveGlobalIdx = -1
+                    stageEffectiveFrac = 0f
+                    nextSliceWakeupPosMs = computeEarlyRefillWakeupMs(stageAllRaw, fromIndex = 0)
+                } else {
+                    val rawIdx = stageAllRaw.indexOfLast { effectiveLyricPosMs >= it.startMs }.coerceAtLeast(0)
+                    // Blocco monotono assoluto sullo stage slice della stessa riga: mai arretrare
+                    stageActiveGlobalIdx = maxOf(rawIdx, lastStageIdxForLine).coerceAtMost(stageAllRaw.lastIndex)
+                    nextSliceWakeupPosMs = computeEarlyRefillWakeupMs(stageAllRaw, fromIndex = stageActiveGlobalIdx + 1)
+
+                    val activeSlice = stageAllRaw[stageActiveGlobalIdx]
+                    val isSameRunningStage = !lineChanged &&
+                        stageActiveGlobalIdx >= 0 &&
+                        stageActiveGlobalIdx == lastStageIdxForLine &&
+                        lastStageStartElapsedMs > 0L &&
+                        lastStageTargetDurMs > 0L
+                    val rawClockFrac = computeWordVisualState(
+                        trackMs = effectiveLyricPosMs,
+                        startMs = activeSlice.startMs,
+                        endMs = activeSlice.endMs,
+                        offsetMs = PRE_ROLL_OFFSET_MS,
+                        density = density
+                    ).fillProgress
+                    val clockFrac = SharedMonotonicTrackLatch.latchWordProgress(
+                        trackKey = trackKey,
+                        lineKey = stageLineKey,
+                        sliceKey = "s$stageActiveGlobalIdx",
+                        rawFillProgress = rawClockFrac
+                    )
+                    val wallFrac = if (isSameRunningStage) {
+                        ((stageNowElapsed - lastStageStartElapsedMs).toFloat() / lastStageTargetDurMs.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    stageEffectiveFrac = maxOf(clockFrac, wallFrac)
+                    val nextStartBound = if (stageActiveGlobalIdx + 1 < stageAllRaw.size) {
+                        stageAllRaw[stageActiveGlobalIdx + 1].startMs
+                    } else {
+                        stageTargetEndMs
+                    }
+                    if (!isSameRunningStage) {
+                        val previewDur = if (stageEffectiveFrac >= 0.05f) {
+                            ((activeSlice.endMs - activeSlice.startMs) * (1f - stageEffectiveFrac)).roundToLong().coerceAtLeast(240L)
+                        } else {
+                            (activeSlice.endMs - maxOf(lyricPosMs, activeSlice.startMs) - 20L).coerceAtLeast(240L)
+                        }
+                        val previewMax = (nextStartBound - lyricPosMs).coerceAtLeast(260L)
+                        val previewSel = LyricSweepLayoutRegistry.selectImmediateSliceLayout(
+                            durMs = previewDur,
+                            maxDurMs = previewMax,
+                            isHeld = activeSlice.isHeld && stageEffectiveFrac < 0.35f
+                        )
+                        lastStageIdxForLine = stageActiveGlobalIdx
+                        lastStageStartElapsedMs = stageNowElapsed
+                        lastStageTargetDurMs = previewSel.chosenDurMs
+                    }
+                }
+            }
+        } else {
+            stageAllRaw = emptyList()
+            stageR0Raw = emptyList()
+            stageR1Raw = emptyList()
+            stageActiveGlobalIdx = -1
+            stageEffectiveFrac = 0f
+            stageTargetEndMs = lyricPosMs + 320L
+            nextSliceWakeupPosMs = if (useAdaptiveMultiVocal && isPlaying && activeVocalFrame != null) {
+                LyricIslandBitmapRenderer.computeNextAdaptiveWakeupMs(
+                    frame = activeVocalFrame,
+                    trackMs = lyricPosMs,
+                    maxWindowMs = PRE_SCHEDULE_WINDOW_MS
+                )
+            } else {
+                Long.MAX_VALUE
+            }
+        }
+
+        fun populateActiveSlot(r0Id: Int, r1Id: Int) {
+            if (multiResult != null && currentLine != null) {
+                fun addLitSlice(rowContainerId: Int, bmp: Bitmap) {
+                    val litRv = RemoteViews(context.packageName, R.layout.island_sweep_slice_instant_lit).apply {
+                        setImageViewBitmap(R.id.iv_sweep_instant_lit, bmp)
+                    }
+                    rv.addView(rowContainerId, litRv)
+                }
+
+                fun addAnimatedSlice(
+                    rowContainerId: Int,
+                    dimBmp: Bitmap,
+                    litBmp: Bitmap,
+                    durMs: Long,
+                    maxDurMs: Long,
+                    isHeld: Boolean,
+                    delayMs: Long = 0L,
+                    minDelayMs: Long = 0L
+                ): Long {
+                    val effectiveMaxDur = if (isHeld) maxOf(durMs, maxDurMs) else maxDurMs
+                    val sel = if (delayMs > 40L || minDelayMs > 0L) {
+                        val effectiveStartDelay = maxOf(delayMs, minDelayMs)
+                        val chained = LyricSweepLayoutRegistry.selectChainedSliceLayout(
+                            delayMs = delayMs,
+                            durMs = durMs,
+                            minDelayMs = minDelayMs,
+                            maxFinishMs = effectiveStartDelay + effectiveMaxDur,
+                            isHeld = isHeld,
+                            maxDelayMs = PRE_SCHEDULE_WINDOW_MS
+                        )
+                        LyricSweepLayoutRegistry.ScheduledSlice(
+                            isInstantLit = false,
+                            layoutId = chained.layoutId,
+                            chosenDelayMs = chained.chosenDelayMs,
+                            chosenDurMs = chained.chosenDurMs,
+                            isHeldLayout = chained.isHeldLayout
+                        )
+                    } else {
+                        LyricSweepLayoutRegistry.selectImmediateSliceLayout(
+                            durMs = durMs,
+                            maxDurMs = effectiveMaxDur,
+                            isHeld = isHeld
+                        )
+                    }
+                    val animRv = RemoteViews(context.packageName, sel.layoutId).apply {
+                        setImageViewBitmap(R.id.iv_sweep_dim, dimBmp)
+                        // Reuse the exact same Bitmap reference for all 3 feather layers (RemoteViews BitmapCache dedup)
+                        setImageViewBitmap(R.id.iv_sweep_lit, litBmp)
+                        setImageViewBitmap(R.id.iv_sweep_lit_f2, litBmp)
+                        setImageViewBitmap(R.id.iv_sweep_lit_f3, litBmp)
+                        if (sel.isHeldLayout) {
+                            setDisplayedChild(R.id.vf_slice_grow, 1)
+                        }
+                        setDisplayedChild(R.id.vf_sweep_mask, 1)
+                        setDisplayedChild(R.id.vf_sweep_counter, 1)
+                        setDisplayedChild(R.id.vf_sweep_mask_f2, 1)
+                        setDisplayedChild(R.id.vf_sweep_counter_f2, 1)
+                        setDisplayedChild(R.id.vf_sweep_mask_f3, 1)
+                        setDisplayedChild(R.id.vf_sweep_counter_f3, 1)
+                    }
+                    rv.addView(rowContainerId, animRv)
+                    return sel.chosenDelayMs + sel.chosenDurMs
+                }
+
+                var lastScheduledEndOffsetMs = 0L
+
+                fun populateStageRow(
+                    rowContainerId: Int,
+                    rowSlices: List<LyricIslandBitmapRenderer.TimedSlice>,
+                    globalOffset: Int
+                ) {
+                    rv.removeAllViews(rowContainerId)
+                    rv.setViewVisibility(rowContainerId, View.VISIBLE)
+                    if (useAdaptiveMultiVocal) {
+                        // Ogni slice è valutata in modo monotono e contiguo sul proprio [startMs, endMs] rispetto a lyricPosMs:
+                        // - già finita (lyricPosMs >= endMs): ferma al 100% (addLitSlice)
+                        // - in corso (startMs <= lyricPosMs < endMs): split esatto leftLit + rightDim/rightLit
+                        // - futura (lyricPosMs < startMs): pre-schedulata con minDelayMs = rowLastEndOffsetMs (zero buchi/skip).
+                        var rowLastEndOffsetMs = 0L
+                        for (slice in rowSlices) {
+                            when {
+                                lyricPosMs >= slice.endMs -> {
+                                    addLitSlice(rowContainerId, slice.lit)
+                                }
+                                lyricPosMs >= slice.startMs -> {
+                                    val rawFrac = computeWordVisualState(
+                                        trackMs = effectiveLyricPosMs,
+                                        startMs = slice.startMs,
+                                        endMs = slice.endMs,
+                                        offsetMs = PRE_ROLL_OFFSET_MS,
+                                        density = density
+                                    ).fillProgress
+                                    val frac = SharedMonotonicTrackLatch.latchWordProgress(
+                                        trackKey = trackKey,
+                                        lineKey = lastStageLineSig,
+                                        sliceKey = "mv_${slice.startMs}_${slice.endMs}",
+                                        rawFillProgress = rawFrac
+                                    )
+                                    val remDur = (slice.endMs - lyricPosMs).coerceAtLeast(180L)
+                                    val w = slice.dim.width
+                                    val h = slice.dim.height
+                                    val splitPx = ((w * frac).roundToInt() and 1.inv()).coerceIn(0, w)
+                                    val remW = w - splitPx
+                                    when {
+                                        frac >= 0.92f || remW < 6 -> {
+                                            addLitSlice(rowContainerId, slice.lit)
+                                        }
+                                        frac >= 0.05f && splitPx >= 4 -> {
+                                            val leftLit = Bitmap.createBitmap(slice.lit, 0, 0, splitPx, h).apply {
+                                                this.density = slice.lit.density
+                                            }
+                                            val rightDim = Bitmap.createBitmap(slice.dim, splitPx, 0, remW, h).apply {
+                                                this.density = slice.dim.density
+                                            }
+                                            val rightLit = Bitmap.createBitmap(slice.lit, splitPx, 0, remW, h).apply {
+                                                this.density = slice.lit.density
+                                            }
+                                            addLitSlice(rowContainerId, leftLit)
+                                            rowLastEndOffsetMs = maxOf(
+                                                rowLastEndOffsetMs,
+                                                addAnimatedSlice(
+                                                    rowContainerId = rowContainerId,
+                                                    dimBmp = rightDim,
+                                                    litBmp = rightLit,
+                                                    durMs = remDur,
+                                                    maxDurMs = remDur.coerceAtLeast(240L),
+                                                    isHeld = false,
+                                                    delayMs = 0L
+                                                )
+                                            )
+                                        }
+                                        else -> {
+                                            rowLastEndOffsetMs = maxOf(
+                                                rowLastEndOffsetMs,
+                                                addAnimatedSlice(
+                                                    rowContainerId = rowContainerId,
+                                                    dimBmp = slice.dim,
+                                                    litBmp = slice.lit,
+                                                    durMs = remDur,
+                                                    maxDurMs = remDur.coerceAtLeast(240L),
+                                                    isHeld = false,
+                                                    delayMs = 0L
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    val futureDelay = (slice.startMs - lyricPosMs).coerceAtLeast(0L)
+                                    if (futureDelay <= PRE_SCHEDULE_WINDOW_MS) {
+                                        val targetDur = (slice.endMs - slice.startMs).coerceAtLeast(150L)
+                                        rowLastEndOffsetMs = maxOf(
+                                            rowLastEndOffsetMs,
+                                            addAnimatedSlice(
+                                                rowContainerId = rowContainerId,
+                                                dimBmp = slice.dim,
+                                                litBmp = slice.lit,
+                                                durMs = targetDur,
+                                                maxDurMs = targetDur.coerceAtLeast(240L),
+                                                isHeld = false,
+                                                delayMs = futureDelay,
+                                                minDelayMs = rowLastEndOffsetMs
+                                            )
+                                        )
+                                    } else {
+                                        val dimRv = RemoteViews(context.packageName, R.layout.island_sweep_slice_dim).apply {
+                                            setImageViewBitmap(R.id.iv_sweep_dim_only, slice.dim)
+                                        }
+                                        rv.addView(rowContainerId, dimRv)
+                                    }
+                                }
+                            }
+                        }
+                        return
+                    }
+                    for (localIdx in rowSlices.indices) {
+                        val slice = rowSlices[localIdx]
+                        val gIdx = globalOffset + localIdx
+                        when {
+                            stageActiveGlobalIdx >= 0 && gIdx < stageActiveGlobalIdx -> {
+                                addLitSlice(rowContainerId, slice.lit)
+                            }
+                            gIdx == stageActiveGlobalIdx -> {
+                                val nextStartBound = if (gIdx + 1 < stageAllRaw.size) {
+                                    stageAllRaw[gIdx + 1].startMs
+                                } else {
+                                    stageTargetEndMs
+                                }
+                                val rawSliceEnd = if (
+                                    gIdx + 1 < stageAllRaw.size &&
+                                    (stageAllRaw[gIdx + 1].startMs - slice.endMs) in 1L..220L
+                                ) {
+                                    stageAllRaw[gIdx + 1].startMs
+                                } else {
+                                    slice.endMs
+                                }
+                                if (stageEffectiveFrac >= 0.05f && !(slice.isHeld && stageEffectiveFrac < 0.25f)) {
+                                    val w = slice.dim.width
+                                    val h = slice.dim.height
+                                    val splitPx = ((w * stageEffectiveFrac).roundToInt() and 1.inv()).coerceIn(0, w)
+                                    val remW = w - splitPx
+                                    when {
+                                        remW < 6 -> addLitSlice(rowContainerId, slice.lit)
+                                        splitPx >= 4 -> {
+                                            val leftLit = Bitmap.createBitmap(slice.lit, 0, 0, splitPx, h).apply {
+                                                this.density = slice.lit.density
+                                            }
+                                            val rightDim = Bitmap.createBitmap(slice.dim, splitPx, 0, remW, h).apply {
+                                                this.density = slice.dim.density
+                                            }
+                                            val rightLit = Bitmap.createBitmap(slice.lit, splitPx, 0, remW, h).apply {
+                                                this.density = slice.lit.density
+                                            }
+                                            val remDur = ((rawSliceEnd - slice.startMs) * (1f - stageEffectiveFrac))
+                                                .roundToLong().coerceAtLeast(240L)
+                                            val maxRemDur = (nextStartBound - lyricPosMs).coerceAtLeast(260L)
+                                            addLitSlice(rowContainerId, leftLit)
+                                            lastScheduledEndOffsetMs = addAnimatedSlice(
+                                                rowContainerId,
+                                                rightDim,
+                                                rightLit,
+                                                remDur,
+                                                maxRemDur,
+                                                isHeld = false
+                                            )
+                                        }
+                                        else -> {
+                                            val targetDur = (rawSliceEnd - lyricPosMs - 20L).coerceAtLeast(240L)
+                                            val maxDur = (nextStartBound - lyricPosMs).coerceAtLeast(260L)
+                                            lastScheduledEndOffsetMs = addAnimatedSlice(rowContainerId, slice.dim, slice.lit, targetDur, maxDur, slice.isHeld)
+                                        }
+                                    }
+                                } else {
+                                    val preScrollDelay = (slice.startMs - lyricPosMs).coerceAtLeast(0L)
+                                    val targetDur = if (slice.isHeld && stageEffectiveFrac >= 0.05f) {
+                                        ((rawSliceEnd - slice.startMs) * (1f - stageEffectiveFrac)).roundToLong().coerceAtLeast(240L)
+                                    } else {
+                                        (rawSliceEnd - maxOf(lyricPosMs, slice.startMs) - 20L).coerceAtLeast(240L)
+                                    }
+                                    val maxDur = (nextStartBound - maxOf(lyricPosMs, slice.startMs)).coerceAtLeast(260L)
+                                    lastScheduledEndOffsetMs = addAnimatedSlice(
+                                        rowContainerId,
+                                        slice.dim,
+                                        slice.lit,
+                                        targetDur,
+                                        maxDur,
+                                        slice.isHeld,
+                                        delayMs = preScrollDelay
+                                    )
+                                }
+                            }
+                            else -> {
+                                val futureDelay = (slice.startMs - lyricPosMs).coerceAtLeast(0L)
+                                val nextStartBound = if (gIdx + 1 < stageAllRaw.size) {
+                                    stageAllRaw[gIdx + 1].startMs
+                                } else {
+                                    stageTargetEndMs
+                                }
+                                if (futureDelay <= PRE_SCHEDULE_WINDOW_MS) {
+                                    val targetDur = (slice.endMs - slice.startMs).coerceAtLeast(150L)
+                                    val maxDur = (nextStartBound - slice.startMs).coerceAtLeast(260L)
+                                    val endOffset = addAnimatedSlice(
+                                        rowContainerId,
+                                        slice.dim,
+                                        slice.lit,
+                                        targetDur,
+                                        maxDur,
+                                        isHeld = slice.isHeld,
+                                        delayMs = futureDelay,
+                                        minDelayMs = lastScheduledEndOffsetMs
+                                    )
+                                    lastScheduledEndOffsetMs = maxOf(lastScheduledEndOffsetMs, endOffset)
+                                } else {
+                                    val dimRv = RemoteViews(context.packageName, R.layout.island_sweep_slice_dim).apply {
+                                        setImageViewBitmap(R.id.iv_sweep_dim_only, slice.dim)
+                                    }
+                                    rv.addView(rowContainerId, dimRv)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                populateStageRow(r0Id, stageR0Raw, 0)
+                if (stageR1Raw.isNotEmpty()) {
+                    populateStageRow(r1Id, stageR1Raw, stageR0Raw.size)
+                } else {
+                    rv.removeAllViews(r1Id)
+                    rv.setViewVisibility(r1Id, View.GONE)
+                }
+            } else {
+                rv.removeAllViews(r0Id)
+                rv.setViewVisibility(r0Id, View.VISIBLE)
+                val staticSweep = if (useAdaptiveMultiVocal && activeVocalFrame != null) {
+                    LyricIslandBitmapRenderer.renderAdaptiveVocalFrame(
+                        frame = activeVocalFrame,
+                        fallbackText = effectiveCurr,
+                        trackMs = lyricPosMs,
+                        activeColor = theme.activeLyricColor,
+                        voicePalette = voicePalette
+                    )
+                } else {
+                    precomputedSweep ?: LyricIslandBitmapRenderer.renderActiveSweepLine(
+                        line = currentLine,
+                        fallbackText = effectiveCurr,
+                        positionMs = if (!isWordSyncedLine) (currentLine?.endMs ?: lyricPosMs) else lyricPosMs,
+                        widthPx = LyricIslandBitmapRenderer.CONTENT_WIDTH_PX,
+                        density = density,
+                        activeColor = theme.activeLyricColor
+                    )
+                }
+                val staticRv = RemoteViews(context.packageName, R.layout.island_sweep_row_static)
+                staticRv.setImageViewBitmap(R.id.iv_sweep_static, staticSweep.bitmap)
+                rv.addView(r0Id, staticRv)
+                rv.removeAllViews(r1Id)
+                rv.setViewVisibility(r1Id, View.GONE)
+            }
+        }
+
+        if (isFirstPublish) {
+            activeFlipperSlot = 0
+            lastSweepProgress = -1f
+            rv.setImageViewBitmap(R.id.iv_lyric_prev_a, prevBmp)
+            rv.setImageViewBitmap(R.id.iv_lyric_next_a, nextBmp)
+            populateActiveSlot(R.id.ll_lyric_active_a_r0, R.id.ll_lyric_active_a_r1)
+            rv.removeAllViews(R.id.ll_lyric_active_b_r0)
+            rv.removeAllViews(R.id.ll_lyric_active_b_r1)
+            rv.setViewVisibility(R.id.ll_lyric_active_b_r1, View.GONE)
+            rv.setDisplayedChild(R.id.vf_lyric_prev, 0)
+            rv.setDisplayedChild(R.id.vf_lyric_active, 0)
+            rv.setDisplayedChild(R.id.vf_lyric_next, 0)
+        } else if (lineChanged) {
+            val oldSlot = activeFlipperSlot
+            activeFlipperSlot = (activeFlipperSlot + 1) % 2
+            lastFlipElapsedMs = SystemClock.elapsedRealtime()
+            lastSweepProgress = -1f
+
+            val oldPrevSlotId = if (oldSlot == 0) R.id.iv_lyric_prev_a else R.id.iv_lyric_prev_b
+            val oldR0SlotId = if (oldSlot == 0) R.id.ll_lyric_active_a_r0 else R.id.ll_lyric_active_b_r0
+            val oldR1SlotId = if (oldSlot == 0) R.id.ll_lyric_active_a_r1 else R.id.ll_lyric_active_b_r1
+            val oldNextSlotId = if (oldSlot == 0) R.id.iv_lyric_next_a else R.id.iv_lyric_next_b
+            rv.setImageViewBitmap(oldPrevSlotId, prevSlotPrevBmp ?: prevBmp)
+            rv.setImageViewBitmap(oldNextSlotId, prevSlotNextBmp ?: nextBmp)
+            val oldActiveStatic = prevSlotActiveStaticBmp
+            if (oldActiveStatic != null && !oldActiveStatic.isRecycled) {
+                rv.removeAllViews(oldR0SlotId)
+                rv.setViewVisibility(oldR0SlotId, View.VISIBLE)
+                val outRv = RemoteViews(context.packageName, R.layout.island_sweep_row_static)
+                outRv.setImageViewBitmap(R.id.iv_sweep_static, oldActiveStatic)
+                rv.addView(oldR0SlotId, outRv)
+                rv.removeAllViews(oldR1SlotId)
+                rv.setViewVisibility(oldR1SlotId, View.GONE)
+            } else {
+                populateActiveSlot(oldR0SlotId, oldR1SlotId)
+            }
+
+            val prevSlotId = if (activeFlipperSlot == 0) R.id.iv_lyric_prev_a else R.id.iv_lyric_prev_b
+            val activeR0SlotId = if (activeFlipperSlot == 0) R.id.ll_lyric_active_a_r0 else R.id.ll_lyric_active_b_r0
+            val activeR1SlotId = if (activeFlipperSlot == 0) R.id.ll_lyric_active_a_r1 else R.id.ll_lyric_active_b_r1
+            val nextSlotId = if (activeFlipperSlot == 0) R.id.iv_lyric_next_a else R.id.iv_lyric_next_b
+            rv.setImageViewBitmap(prevSlotId, prevBmp)
+            populateActiveSlot(activeR0SlotId, activeR1SlotId)
+            rv.setImageViewBitmap(nextSlotId, nextBmp)
+            rv.setDisplayedChild(R.id.vf_lyric_prev, activeFlipperSlot)
+            rv.setDisplayedChild(R.id.vf_lyric_active, activeFlipperSlot)
+            rv.setDisplayedChild(R.id.vf_lyric_next, activeFlipperSlot)
+        } else {
+            // Stessa strofa (pausa, ripresa, cambio BT/timer, avanzamento slice): MAI chiamare setDisplayedChild.
+            if (activeFlipperSlot == 0) {
+                rv.setImageViewBitmap(R.id.iv_lyric_prev_a, prevBmp)
+                rv.setImageViewBitmap(R.id.iv_lyric_next_a, nextBmp)
+                populateActiveSlot(R.id.ll_lyric_active_a_r0, R.id.ll_lyric_active_a_r1)
+                rv.removeAllViews(R.id.ll_lyric_active_b_r0)
+                rv.removeAllViews(R.id.ll_lyric_active_b_r1)
+                rv.setViewVisibility(R.id.ll_lyric_active_b_r1, View.GONE)
+            } else {
+                // Re-inflate su HyperOS inizializza i ViewFlipper su child 0:
+                // mirror su Slot A + Slot B con le stesse istanze Bitmap (dedup RemoteViews.BitmapCache, 0 KB extra).
+                rv.setImageViewBitmap(R.id.iv_lyric_prev_b, prevBmp)
+                rv.setImageViewBitmap(R.id.iv_lyric_next_b, nextBmp)
+                populateActiveSlot(R.id.ll_lyric_active_b_r0, R.id.ll_lyric_active_b_r1)
+                rv.setImageViewBitmap(R.id.iv_lyric_prev_a, prevBmp)
+                rv.setImageViewBitmap(R.id.iv_lyric_next_a, nextBmp)
+                populateActiveSlot(R.id.ll_lyric_active_a_r0, R.id.ll_lyric_active_a_r1)
+            }
+        }
+        lastLyricSignature = lyricSignature
+        prevSlotPrevBmp = prevBmp
+        prevSlotNextBmp = nextBmp
+        if ((isFirstPublish || lineChanged) && effectiveCurr.isNotBlank()) {
+            prevSlotActiveStaticBmp = LyricIslandBitmapRenderer.renderActiveSweepLine(
+                line = currentLine,
+                fallbackText = effectiveCurr,
+                positionMs = (currentLine?.effectiveEndMs ?: lyricPosMs) + 400L,
+                widthPx = LyricIslandBitmapRenderer.CONTENT_WIDTH_PX,
+                density = density,
+                activeColor = theme.activeLyricColor
+            ).bitmap
         }
 
         val togglePendingIntent = buildPlayPausePendingIntent()
@@ -1055,23 +1652,36 @@ class HyperIslandNotifier(private val context: Context) {
             if (isPlaying) R.drawable.bg_airy_green_dot else R.drawable.bg_airy_gray_dot
         )
         val currentPosMs = posMs.coerceIn(0L, if (durationMs > 0L) durationMs else Long.MAX_VALUE)
-        val chronoBase = SystemClock.elapsedRealtime() - currentPosMs
+        val durationSec = if (durationMs > 0L) (durationMs / 1000L).toInt() else Int.MAX_VALUE
         if (isPlaying) {
-            rv.setViewVisibility(R.id.timer_chronometer, View.VISIBLE)
+            val adjPosMs = (currentPosMs + 45L).coerceAtLeast(0L)
+            val baseSec = (adjPosMs / 1000L).toInt()
+            val subQuarter = ((adjPosMs % 1000L) / 250L).toInt().coerceIn(0, 3)
+            val remainingQuarters = 4 - subQuarter
+            for (i in TIMER_FLIP_IDS.indices) {
+                val secOffset = if (i < remainingQuarters) 0 else 1 + (i - remainingQuarters) / 4
+                val displaySec = (baseSec + secOffset).coerceAtMost(durationSec)
+                rv.setTextViewText(TIMER_FLIP_IDS[i], formatElapsedDuration(displaySec.toLong() * 1000L, 0L))
+            }
             rv.setViewVisibility(R.id.timer_paused_text, View.GONE)
-            rv.setChronometer(R.id.timer_chronometer, chronoBase, null, true)
+            rv.setViewVisibility(R.id.vf_timer_live, View.VISIBLE)
+            rv.setDisplayedChild(R.id.vf_timer_live, 0)
         } else {
-            rv.setChronometer(R.id.timer_chronometer, chronoBase, null, false)
-            rv.setViewVisibility(R.id.timer_chronometer, View.GONE)
-            rv.setTextViewText(R.id.timer_paused_text, formatElapsedDuration(currentPosMs, 0L))
-            rv.setViewVisibility(R.id.timer_paused_text, View.VISIBLE)
+            val pausedSec = (currentPosMs / 1000L).toInt().coerceAtMost(durationSec)
+            val pausedText = formatElapsedDuration(pausedSec.toLong() * 1000L, 0L)
+            for (i in TIMER_FLIP_IDS.indices) {
+                rv.setTextViewText(TIMER_FLIP_IDS[i], pausedText)
+            }
+            rv.setViewVisibility(R.id.timer_paused_text, View.GONE)
+            rv.setViewVisibility(R.id.vf_timer_live, View.VISIBLE)
+            rv.setDisplayedChild(R.id.vf_timer_live, 0)
         }
         rv.setTextViewText(
             R.id.tv_track_timer_dur,
             if (durationMs > 0L) " / ${formatElapsedDuration(durationMs, 0L)}" else ""
         )
 
-        return rv
+        return Triple(rv, prevBmp, nextBmp)
     }
 
     private fun buildIslandJson(
@@ -1160,34 +1770,28 @@ class HyperIslandNotifier(private val context: Context) {
         accentHex: String,
         keepStableFocusParam: Boolean = false
     ): Pair<String, String> {
-        val effectiveAccentHex = if (keepStableFocusParam) "#FFFFFF" else accentHex
-        val key = "${wingState.leftText}|${wingState.rightText}|${wingState.leftIconKey}|${wingState.rightIconKey}|$effectiveAccentHex|$keepStableFocusParam"
+        val songAodTitle = fallbackTitle.ifBlank { "DynamicLyrics" }
+        if (keepStableFocusParam && cachedFocusAodTitle == songAodTitle) {
+            cachedFocusJsonPair?.let { return it }
+        }
+        val effectiveAccentHex = "#FFFFFF"
+        val key = "$songAodTitle|${wingState.leftText}|${wingState.rightText}|${wingState.leftIconKey}|${wingState.rightIconKey}|$effectiveAccentHex|$keepStableFocusParam"
         val existing = cachedFocusJsonPair
         if (existing != null && cachedFocusJsonKey == key) {
             return existing
         }
 
         val islandJson = buildIslandJson(wingState, effectiveAccentHex)
-        val combinedTicker = if (keepStableFocusParam) {
-            "DynamicLyrics"
-        } else {
-            listOf(wingState.leftText, wingState.rightText)
-                .filter { it.isNotBlank() }
-                .joinToString(" • ")
-                .ifBlank { fallbackTitle }
-        }
-
         val paramV2 = JSONObject().apply {
             put("protocol", 1)
             put("business", "bitchord_lyrics")
             put("updatable", true)
-            put("reopen", "reopen")
             put("islandFirstFloat", false)
             put("enableFloat", false)
-            put("aodTitle", combinedTicker)
+            put("aodTitle", songAodTitle)
             put("aodPic", PIC_ALBUM_THUMBNAIL)
-            put("ticker", combinedTicker)
-            put("tickerPic", wingState.rightIconKey)
+            put("ticker", songAodTitle)
+            put("tickerPic", PIC_WAVE)
             put("param_island", islandJson)
         }
 
@@ -1196,12 +1800,11 @@ class HyperIslandNotifier(private val context: Context) {
         }.toString()
 
         val customFocusJson = JSONObject().apply {
-            put("ticker", combinedTicker)
-            put("tickerPic", wingState.rightIconKey)
-            put("aodTitle", combinedTicker)
+            put("ticker", songAodTitle)
+            put("tickerPic", PIC_WAVE)
+            put("aodTitle", songAodTitle)
             put("aodPic", PIC_ALBUM_THUMBNAIL)
             put("updatable", true)
-            put("reopen", true)
             put("enableFloat", false)
             put("islandFirstFloat", false)
             put("param_island", islandJson)
@@ -1209,6 +1812,7 @@ class HyperIslandNotifier(private val context: Context) {
 
         val pair = focusJson to customFocusJson
         cachedFocusJsonKey = key
+        cachedFocusAodTitle = songAodTitle
         cachedFocusJsonPair = pair
         return pair
     }
@@ -1249,17 +1853,26 @@ class HyperIslandNotifier(private val context: Context) {
         hasSyncedLyrics: Boolean,
         hasActiveLyric: Boolean = false,
         isPlaying: Boolean,
-        suppressWingBanner: Boolean = false
+        suppressWingBanner: Boolean = false,
+        currentLine: LyricLine? = null,
+        cachedPrevBmp: Bitmap? = null,
+        cachedNextBmp: Bitmap? = null,
+        precomputedSweep: LyricIslandBitmapRenderer.ActiveSweepResult? = null,
+        forceNoFlip: Boolean = false,
+        anchorBaseMs: Long? = null,
+        lyricPosMs: Long = posMs,
+        deferDiscSpin: Boolean = false,
+        activeVocalFrame: ActiveVocalFrame? = null
     ): Notification = synchronized(renderLock) {
         val accentColor = theme.activeLyricColor
         val accentHex = String.format("#%06X", 0xFFFFFF and accentColor)
         val expandedBody = formatStyledExpandedLyrics(prevText, currText, nextText, accentColor, hasSyncedLyrics)
         val vinyl = getOrCreateVinylAssets(cover, theme.dominantRingColor)
         val albumThumbnailIcon = getOrCreateAlbumThumbnailIcon(cover, albumArtHash, vinyl.icon)
-        val smallIcon = if (isPlaying) smallWaveIcon else smallPauseIcon
+        val smallIcon = smallWaveIcon
         val rightIcon = resolveRightWingIcon(wingState, albumArtHash, theme.dominantRingColor)
 
-        val expandedRv = runCatching {
+        val expandedTriple = runCatching {
             buildExpandedRemoteViews(
                 vinyl = vinyl,
                 albumArtHash = albumArtHash,
@@ -1273,33 +1886,89 @@ class HyperIslandNotifier(private val context: Context) {
                 prev = prevText,
                 curr = currText,
                 next = nextText,
+                currentLine = currentLine,
                 hasActiveLyric = hasActiveLyric,
-                isPlaying = isPlaying
+                isPlaying = isPlaying,
+                cachedPrevBmp = cachedPrevBmp,
+                cachedNextBmp = cachedNextBmp,
+                precomputedSweep = precomputedSweep,
+                forceNoFlip = forceNoFlip,
+                lyricPosMs = lyricPosMs,
+                deferDiscSpin = deferDiscSpin,
+                activeVocalFrame = activeVocalFrame
             )
         }.getOrElse { err ->
             Log.e("HyperIslandNotifier", "RemoteViews inflate failed, using standard notification: ${err.message}", err)
             null
         }
+        val expandedRv = expandedTriple?.first
+        if (expandedTriple != null && anchorBaseMs != null) {
+            lastRenderSnapshot = SweepRenderSnapshot(
+                cleanTitleFallback = cleanTitleFallback,
+                wingState = wingState,
+                albumArtHash = albumArtHash,
+                theme = theme,
+                title = title,
+                artist = artist,
+                durationMs = durationMs,
+                losslessBadgeText = losslessBadgeText,
+                outputPillInfo = outputPillInfo,
+                prevText = prevText,
+                currText = currText,
+                nextText = nextText,
+                currentLine = currentLine,
+                cover = cover,
+                hasSyncedLyrics = hasSyncedLyrics,
+                hasActiveLyric = hasActiveLyric,
+                isPlaying = isPlaying,
+                suppressWingBanner = suppressWingBanner,
+                anchorBaseMs = anchorBaseMs,
+                prevBmp = expandedTriple.second,
+                nextBmp = expandedTriple.third
+            )
+        }
+        val songAodTitle = cleanTitleFallback.ifBlank { "DynamicLyrics" }
+        val useFrozenFocus = isPlaying && suppressWingBanner &&
+            cachedFocusJsonPair != null && cachedFocusAodTitle == songAodTitle
         val (focusJson, customFocusJson) = getOrBuildFocusParamJson(
             wingState = wingState,
             fallbackTitle = cleanTitleFallback,
             accentHex = accentHex,
-            keepStableFocusParam = suppressWingBanner
+            keepStableFocusParam = isPlaying && suppressWingBanner
+        )
+        val focusChanged = focusJson != lastLoggedFocusJson
+        lastLoggedFocusJson = focusJson
+        com.dynamiccore.core.PillDiagnosticLog.log(
+            "BUILD",
+            "track=$cleanTitleFallback playing=$isPlaying frozen=$useFrozenFocus focusChanged=$focusChanged hasExpand=${expandedRv != null} pos=$posMs"
         )
 
         val focusPics = Bundle().apply {
             putParcelable(PIC_DISC, vinyl.icon)
             putParcelable(PIC_ALBUM_THUMBNAIL, albumThumbnailIcon)
             putParcelable(PIC_SMALL, smallIcon)
-            putParcelable(wingState.rightIconKey, rightIcon)
+            putParcelable(PIC_WAVE, wingWaveIcon)
+            if (useFrozenFocus) {
+                putParcelable(cachedFocusRightIconKey, cachedFocusRightIcon ?: rightIcon)
+            } else {
+                putParcelable(wingState.rightIconKey, rightIcon)
+            }
         }
 
-        val subLabel = if (suppressWingBanner) {
-            ""
+        val subLabel = if (useFrozenFocus) {
+            cachedFocusSubLabel
         } else {
-            listOf(wingState.leftText, wingState.rightText)
-                .filter { it.isNotBlank() }
-                .joinToString(" • ")
+            val computed = if (suppressWingBanner) {
+                ""
+            } else {
+                listOf(wingState.leftText, wingState.rightText)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" • ")
+            }
+            cachedFocusSubLabel = computed
+            cachedFocusRightIconKey = wingState.rightIconKey
+            cachedFocusRightIcon = rightIcon
+            computed
         }
 
         val builder = Notification.Builder(context, CHANNEL_ID)
@@ -1325,9 +1994,7 @@ class HyperIslandNotifier(private val context: Context) {
                 putParcelable("miui.focus.rv.island.expand", expandedRv)
             }
             builder.addExtras(extras)
-        }
-
-        if (subLabel.isNotBlank()) {
+        } else if (subLabel.isNotBlank()) {
             builder.setSubText(subLabel)
         }
 
@@ -1434,7 +2101,13 @@ class HyperIslandNotifier(private val context: Context) {
         }
         val colors = theme.sixColorTheme?.bgColors
             ?: intArrayOf(theme.bgStartColor, theme.bgStartColor, theme.bgEndColor, theme.bgStartColor, theme.bgEndColor)
-        val bmp = AlbumColorEngine.renderFiveColorGlassBitmap(colors)
+        val weights = theme.sixColorTheme?.bgWeights
+            ?: floatArrayOf(0.40f, 0.25f, 0.15f, 0.12f, 0.08f)
+        val bmp = AlbumColorEngine.renderFiveColorGlassBitmap(
+            bgColors = colors,
+            bgWeights = weights,
+            seed = trackKey.hashCode().toLong()
+        )
         cachedMeshBitmapPair = trackKey to bmp
         return bmp
     }
@@ -1484,7 +2157,7 @@ class HyperIslandNotifier(private val context: Context) {
             isPlaying = isPlaying
         )
 
-        val losslessBadgeText = formatLosslessBadge(audioCodecBadge, audioSpecBadge)
+        val losslessBadgeText = formatLosslessBadge(visibleAudioBadge(audioCodecBadge), visibleAudioBadge(audioSpecBadge))
 
         return@synchronized buildNotificationInternal(
             cleanTitleFallback = getCleanTitle(title),
@@ -1557,9 +2230,53 @@ class HyperIslandNotifier(private val context: Context) {
     }
 
     fun resetCache() = synchronized(renderLock) {
+        com.dynamiccore.core.PillDiagnosticLog.log("RESET", "notifier.resetCache called")
+        stopSweepLoop()
         lastFullStateKey = ""
         lastPublishedFingerprint = null
         lastPublishedChronoBaseMs = Long.MIN_VALUE
+        lastPublishedTimerPosMs = 0L
+        lastPublishedTimerElapsedMs = 0L
+        lastLyricSignature = ""
+        lastSweepCursorX = -1f
+        lastSweepProgress = -1f
+        lastDiscPlaying = false
+        lastDiscTrackKey = ""
+        lastTrackKeyForDisc = ""
+        trackDiscSettleUntilMs = 0L
+        lastDiscAngleDeg = 0f
+        cachedFocusJsonKey = ""
+        cachedFocusAodTitle = ""
+        cachedFocusJsonPair = null
+        cachedFocusSubLabel = ""
+        cachedFocusRightIconKey = PIC_WAVE
+        cachedFocusRightIcon = null
+        prevSlotPrevBmp = null
+        prevSlotNextBmp = null
+        prevSlotActiveStaticBmp = null
+        lastRenderSnapshot = null
+        nextSliceWakeupPosMs = Long.MAX_VALUE
+        cachedLineSliceKey = ""
+        cachedLineMultiResult = null
+        lastStageLineSig = ""
+        lastStageIdxForLine = -1
+        lastStageStartElapsedMs = 0L
+        lastStageTargetDurMs = 0L
+        LyricIslandBitmapRenderer.clearCache()
+    }
+
+    private fun scheduleSweepLoop(@Suppress("UNUSED_PARAMETER") delayMs: Long = 220L) {
+        // M3.6: sweep 120fps nativo sul RenderThread (1 solo notify() per strofa, zero loop periodico)
+        stopSweepLoop()
+    }
+
+    private fun stopSweepLoop() {
+        isSweepLoopScheduled = false
+        sweepHandler.removeCallbacks(sweepRunnable)
+    }
+
+    private fun onSweepTick() {
+        stopSweepLoop()
     }
 
     fun update(
@@ -1579,7 +2296,11 @@ class HyperIslandNotifier(private val context: Context) {
         hasSyncedLyrics: Boolean,
         forcePhase3Flash: Boolean = false,
         outputPillInfo: OutputPillInfo = OutputPillInfo("SPEAKER", OutputPillStyle.NEUTRAL),
-        suppressWingBanner: Boolean = false
+        suppressWingBanner: Boolean = false,
+        lyricPosMs: Long = posMs,
+        sliceStageEpoch: Int = 0,
+        deferDiscSpin: Boolean = false,
+        activeVocalFrame: ActiveVocalFrame? = null
     ) {
         val isScreenOn = powerManager?.isInteractive ?: true
         if (!isScreenOn) return
@@ -1590,71 +2311,99 @@ class HyperIslandNotifier(private val context: Context) {
         val prevText: String
         val currText: String
         val nextText: String
+        val fingerprint: RenderFingerprint
+        val anchorBaseMs: Long
+        val chronoChanged: Boolean
         val hasActiveLyric = AppPreferences.showLyricsOnPill.value && !currentLine?.fullText.isNullOrBlank()
-        synchronized(renderLock) {
-            wingState = computeDualWingState(
-                title = title,
-                artist = artist,
-                isPlaying = isPlaying,
-                posMs = posMs,
-                durationMs = durationMs,
-                audioCodecBadge = visibleAudioBadge(audioCodecBadge),
-                audioSpecBadge = visibleAudioBadge(audioSpecBadge),
-                forcePhase3Flash = forcePhase3Flash
-            )
-            theme = resolveExpandedTheme("$albumArtHash|$title|$artist", safeCover, palette)
-            val linesTriple = resolveDisplayLines(
-                prevLyric = prevLyric,
-                currentLine = currentLine,
-                nextLyric1 = nextLyric1,
-                title = title,
-                artist = artist,
-                posMs = posMs,
-                durationMs = durationMs,
-                audioCodecBadge = visibleAudioBadge(audioCodecBadge),
-                audioSpecBadge = visibleAudioBadge(audioSpecBadge),
-                hasSyncedLyrics = hasSyncedLyrics && AppPreferences.showLyricsOnPill.value,
-                isPlaying = isPlaying
-            )
-            prevText = linesTriple.first
-            currText = linesTriple.second
-            nextText = linesTriple.third
-
-            val ringProgress = if (durationMs > 0L) {
-                ((posMs.coerceAtLeast(0L) * 1000L) / durationMs).toInt().coerceIn(0, 1000)
-            } else {
-                0
-            }
-            val trackKey = "$albumArtHash|$title|$artist"
-            val currentPosMs = posMs.coerceIn(0L, if (durationMs > 0L) durationMs else Long.MAX_VALUE)
-            val anchorBaseMs = SystemClock.elapsedRealtime() - currentPosMs
-            val chronoChanged = lastPublishedChronoBaseMs == Long.MIN_VALUE ||
-                abs(anchorBaseMs - lastPublishedChronoBaseMs) > 1200L ||
-                lastPublishedFingerprint?.trackKey != trackKey ||
-                lastPublishedFingerprint?.isPlaying != isPlaying
-            val stableChronoBucket = if (chronoChanged) {
-                anchorBaseMs / 1000L
-            } else {
-                lastPublishedFingerprint?.chronometerAnchorBucket ?: (anchorBaseMs / 1000L)
-            }
-            val fingerprint = RenderFingerprint(
-                trackKey = trackKey,
-                prevLyric = prevText,
-                currentLyric = currText,
-                nextLyric = nextText,
-                isPlaying = isPlaying,
-                outputPillText = outputPillInfo.text,
-                chronometerAnchorBucket = stableChronoBucket,
-                ringProgressStep = ringProgress / 15
-            )
-            if (fingerprint == lastPublishedFingerprint) return
-            lastPublishedFingerprint = fingerprint
-            if (chronoChanged) {
-                lastPublishedChronoBaseMs = anchorBaseMs
-            }
-        }
-
         try {
+            synchronized(renderLock) {
+                wingState = computeDualWingState(
+                    title = title,
+                    artist = artist,
+                    isPlaying = isPlaying,
+                    posMs = posMs,
+                    durationMs = durationMs,
+                    audioCodecBadge = visibleAudioBadge(audioCodecBadge),
+                    audioSpecBadge = visibleAudioBadge(audioSpecBadge),
+                    forcePhase3Flash = forcePhase3Flash,
+                    suppressWingBanner = suppressWingBanner
+                )
+                theme = resolveExpandedTheme("$albumArtHash|$title|$artist", safeCover, palette)
+                val linesTriple = resolveDisplayLines(
+                    prevLyric = prevLyric,
+                    currentLine = currentLine,
+                    nextLyric1 = nextLyric1,
+                    title = title,
+                    artist = artist,
+                    posMs = posMs,
+                    durationMs = durationMs,
+                    audioCodecBadge = visibleAudioBadge(audioCodecBadge),
+                    audioSpecBadge = visibleAudioBadge(audioSpecBadge),
+                    hasSyncedLyrics = hasSyncedLyrics && AppPreferences.showLyricsOnPill.value,
+                    isPlaying = isPlaying
+                )
+                prevText = linesTriple.first
+                currText = linesTriple.second
+                nextText = linesTriple.third
+
+                val ringProgress = if (durationMs > 0L) {
+                    ((posMs.coerceAtLeast(0L) * 1000L) / durationMs).toInt().coerceIn(0, 1000)
+                } else {
+                    0
+                }
+                val trackKey = "$albumArtHash|$title|$artist"
+                if (lastPublishedFingerprint?.trackKey != trackKey) {
+                    lastPublishedChronoBaseMs = Long.MIN_VALUE
+        lastPublishedTimerPosMs = 0L
+        lastPublishedTimerElapsedMs = 0L
+                }
+                val currentPosMs = posMs.coerceIn(0L, if (durationMs > 0L) durationMs else Long.MAX_VALUE)
+                anchorBaseMs = SystemClock.elapsedRealtime() - currentPosMs
+                chronoChanged = lastPublishedFingerprint?.trackKey != trackKey ||
+                    lastPublishedFingerprint?.isPlaying != isPlaying ||
+                    (lastPublishedChronoBaseMs != Long.MIN_VALUE && abs(anchorBaseMs - lastPublishedChronoBaseMs) > 950L)
+                val stableChronoBucket = if (chronoChanged) {
+                    anchorBaseMs / 1000L
+                } else {
+                    lastPublishedFingerprint?.chronometerAnchorBucket ?: (anchorBaseMs / 1000L)
+                }
+                val inActiveLyricSweep = isPlaying && hasSyncedLyrics && currentLine != null && currText != "•  •  •"
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val expectedPosMs = if (lastPublishedFingerprint?.isPlaying == true && lastPublishedTimerElapsedMs > 0L) {
+                    lastPublishedTimerPosMs + (nowElapsed - lastPublishedTimerElapsedMs)
+                } else {
+                    lastPublishedTimerPosMs
+                }
+                val timerDriftedOrSeeked = lastPublishedTimerElapsedMs <= 0L || abs(currentPosMs - expectedPosMs) > 1500L
+                val visibleTimerText = if (isPlaying) {
+                    val win = currentPosMs / 9_000L
+                    if (timerDriftedOrSeeked) "S_${currentPosMs / 1000L}" else "W_$win"
+                } else {
+                    "P_${formatElapsedDuration(currentPosMs, 0L)}"
+                }
+                val adaptiveKey = if (activeVocalFrame != null && (activeVocalFrame.hasOverlap || activeVocalFrame.isOnlySecondaryOrDuet)) {
+                    "${activeVocalFrame.primaryIndex}|${activeVocalFrame.duetIndex}|${activeVocalFrame.backgroundIndex}"
+                } else {
+                    ""
+                }
+                fingerprint = RenderFingerprint(
+                    trackKey = trackKey,
+                    prevLyric = prevText,
+                    currentLyric = currText,
+                    nextLyric = nextText,
+                    isPlaying = isPlaying,
+                    outputPillText = outputPillInfo.text,
+                    chronometerAnchorBucket = 0L,
+                    ringProgressStep = if (inActiveLyricSweep) 0 else ringProgress / 10,
+                    blurIntensity = AppPreferences.pillBlurIntensity.value,
+                    sliceStageEpoch = sliceStageEpoch,
+                    visibleTimerText = visibleTimerText,
+                    deferDiscSpin = deferDiscSpin,
+                    adaptiveVocalKey = adaptiveKey
+                )
+                if (fingerprint == lastPublishedFingerprint) return
+            }
+
             val cleanTitle = getCleanTitle(title).ifBlank { "DynamicLyrics" }
             val coordState = HyperIslandCoordinator.shared.state.value
             val selectedNow = coordState.selectedModuleId
@@ -1668,7 +2417,7 @@ class HyperIslandNotifier(private val context: Context) {
                 ),
                 markAvailable = true
             )
-            val losslessBadgeText = formatLosslessBadge(audioCodecBadge, audioSpecBadge)
+            val losslessBadgeText = formatLosslessBadge(visibleAudioBadge(audioCodecBadge), visibleAudioBadge(audioSpecBadge))
             HyperIslandNotificationRouter.shared.submitBase(
                 moduleId = "lyrics",
                 notification = buildNotificationInternal(
@@ -1689,19 +2438,41 @@ class HyperIslandNotifier(private val context: Context) {
                     hasSyncedLyrics = hasSyncedLyrics,
                     hasActiveLyric = hasActiveLyric,
                     isPlaying = isPlaying,
-                    suppressWingBanner = suppressWingBanner
+                    suppressWingBanner = suppressWingBanner,
+                    currentLine = currentLine,
+                    anchorBaseMs = anchorBaseMs,
+                    lyricPosMs = lyricPosMs,
+                    deferDiscSpin = deferDiscSpin,
+                    activeVocalFrame = activeVocalFrame
                 ),
-                deferUntilSelected = !isPlaying && hasLiveMatch && selectedNow == "football"
+                deferUntilSelected = !isPlaying && hasLiveMatch && selectedNow == "football",
+                immediate = (lastPublishedFingerprint?.trackKey != fingerprint.trackKey) ||
+                    (lastPublishedFingerprint?.isPlaying != fingerprint.isPlaying)
             )
+            synchronized(renderLock) {
+                lastPublishedFingerprint = fingerprint
+                lastSubmitElapsedMs = SystemClock.elapsedRealtime()
+                lastPublishedChronoBaseMs = anchorBaseMs
+                lastPublishedTimerPosMs = posMs.coerceIn(0L, if (durationMs > 0L) durationMs else Long.MAX_VALUE)
+                lastPublishedTimerElapsedMs = lastSubmitElapsedMs
+            }
+            stopSweepLoop()
         } catch (t: Throwable) {
             Log.e("HyperIslandNotifier", "Notification update failed: ${t.message}", t)
         }
     }
 
     fun cancel() {
+        stopSweepLoop()
         lastFullStateKey = ""
         lastPublishedFingerprint = null
         lastPublishedChronoBaseMs = Long.MIN_VALUE
+        lastPublishedTimerPosMs = 0L
+        lastPublishedTimerElapsedMs = 0L
+        lastLyricSignature = ""
+        lastSweepCursorX = -1f
+        lastSweepProgress = -1f
+        lastRenderSnapshot = null
         HyperIslandNotificationRouter.shared.removeBase("lyrics")
         HyperIslandCoordinator.shared.clearModuleContent("lyrics")
     }
@@ -1730,8 +2501,8 @@ class HyperIslandNotifier(private val context: Context) {
     private fun renderProgressRingBitmap(size: Int, progressFraction: Float, dominantColor: Int): Bitmap {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        val strokeW = 13f
-        val pad = 12f
+        val strokeW = 15f
+        val pad = 10f
         val oval = RectF(pad, pad, size - pad, size - pad)
 
         // Colore dominante della copertina potenziato in HSV (S >= 0.78, V >= 0.90) con alpha 255
@@ -1743,22 +2514,23 @@ class HyperIslandNotifier(private val context: Context) {
         activeHsv[2] = activeHsv[2].coerceAtLeast(0.90f)
         val activeArcColor = Color.HSVToColor(255, activeHsv)
 
-        // Traccia di sfondo dello stesso colore dominante scuro e discreto (alpha = 70)
+        // Traccia di sfondo dello stesso colore dominante ben leggibile (alpha = 110)
         val trackHsv = floatArrayOf(
             activeHsv[0],
             activeHsv[1] * 0.75f,
-            (activeHsv[2] * 0.42f).coerceIn(0.20f, 0.38f)
+            (activeHsv[2] * 0.52f).coerceIn(0.36f, 0.52f)
         )
         val trackBase = Color.HSVToColor(255, trackHsv)
         val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(70, Color.red(trackBase), Color.green(trackBase), Color.blue(trackBase))
+            color = Color.argb(110, Color.red(trackBase), Color.green(trackBase), Color.blue(trackBase))
             style = Paint.Style.STROKE
             strokeWidth = strokeW
             strokeCap = Paint.Cap.ROUND
         }
         canvas.drawOval(oval, trackPaint)
 
-        val sweepDeg = (progressFraction.coerceIn(0f, 1f) * 360f).coerceAtLeast(38f)
+        val clampedFrac = progressFraction.coerceIn(0f, 1f)
+        val sweepDeg = if (clampedFrac <= 0f) 10f else (clampedFrac * 360f).coerceIn(14f, 360f)
 
         // Arco principale visibile e luminoso ad alto contrasto sul nero della pillola
         val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1854,6 +2626,17 @@ class HyperIslandNotifier(private val context: Context) {
         return rotated
     }
 
+    private fun rotateDiscBitmap(source: Bitmap, angleDeg: Float): Bitmap {
+        if (angleDeg % 360f == 0f) return source
+        val w = source.width.coerceAtLeast(1)
+        val h = source.height.coerceAtLeast(1)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(out)
+        c.rotate(angleDeg, w / 2f, h / 2f)
+        c.drawBitmap(source, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
     private fun renderRotatedDisc(baseDisc: Bitmap, targetSize: Int, degrees: Float): Bitmap {
         val out = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -1867,7 +2650,7 @@ class HyperIslandNotifier(private val context: Context) {
     }
 
     private fun renderVinylDiscBitmap(cover: Bitmap?, accentColor: Int): Bitmap {
-        val size = 128
+        val size = 96
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val cx = size / 2f

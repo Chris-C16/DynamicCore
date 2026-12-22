@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:background="@null"
+    android:clipChildren="true"
+    android:clipToPadding="true">
+    <ImageView
+        android:id="@+id/iv_sweep_dim"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:adjustViewBounds="false"
+        android:background="@null"
+        android:contentDescription="@null"
+        android:scaleType="fitXY" />
+
+    <ViewFlipper
+        android:id="@+id/vf_sweep_mask"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:autoStart="false"
+        android:background="@null"
+        android:clipChildren="true"
+        android:clipToPadding="true"
+        android:inAnimation="@anim/sweep_mask_d7200_t3300"
+        android:measureAllChildren="false">
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@null" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@null"
+            android:clipChildren="true"
+            android:clipToPadding="true">
+            <ViewFlipper
+                android:id="@+id/vf_sweep_counter"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:autoStart="false"
+                android:background="@null"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:inAnimation="@anim/sweep_counter_d7200_t3300"
+                android:measureAllChildren="false">
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@null" />
+                <ImageView
+                    android:id="@+id/iv_sweep_lit"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:adjustViewBounds="false"
+                    android:alpha="0.33"
+                    android:background="@null"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY" />
+            </ViewFlipper>
+        </FrameLayout>
+    </ViewFlipper>
+
+    <ViewFlipper
+        android:id="@+id/vf_sweep_mask_f2"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:autoStart="false"
+        android:background="@null"
+        android:clipChildren="true"
+        android:clipToPadding="true"
+        android:inAnimation="@anim/sweep_mask_f2_d7200_t3300"
+        android:measureAllChildren="false">
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@null" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@null"
+            android:clipChildren="true"
+            android:clipToPadding="true">
+            <ViewFlipper
+                android:id="@+id/vf_sweep_counter_f2"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:autoStart="false"
+                android:background="@null"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:inAnimation="@anim/sweep_counter_f2_d7200_t3300"
+                android:measureAllChildren="false">
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@null" />
+                <ImageView
+                    android:id="@+id/iv_sweep_lit_f2"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:adjustViewBounds="false"
+                    android:alpha="0.66"
+                    android:background="@null"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY" />
+            </ViewFlipper>
+        </FrameLayout>
+    </ViewFlipper>
+
+    <ViewFlipper
+        android:id="@+id/vf_sweep_mask_f3"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:autoStart="false"
+        android:background="@null"
+        android:clipChildren="true"
+        android:clipToPadding="true"
+        android:inAnimation="@anim/sweep_mask_f3_d7200_t3300"
+        android:measureAllChildren="false">
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@null" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@null"
+            android:clipChildren="true"
+            android:clipToPadding="true">
+            <ViewFlipper
+                android:id="@+id/vf_sweep_counter_f3"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:autoStart="false"
+                android:background="@null"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:inAnimation="@anim/sweep_counter_f3_d7200_t3300"
+                android:measureAllChildren="false">
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@null" />
+                <ImageView
+                    android:id="@+id/iv_sweep_lit_f3"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:adjustViewBounds="false"
+                    android:alpha="1.0"
+                    android:background="@null"
+                    android:contentDescription="@null"
+                    android:scaleType="fitXY" />
+            </ViewFlipper>
+        </FrameLayout>
+    </ViewFlipper>
+</FrameLayout>

@@ -19,7 +19,7 @@
         android:focusable="false"
         android:scaleType="fitXY" />
 
-    <!-- LAYER 2: Contenuto 3-Zone Flex -->
+    <!-- LAYER 2: Contenuto 2-Colonne Simmetriche (padding 12dp su tutti e 4 i lati) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -28,244 +28,297 @@
         android:clipChildren="false"
         android:clipToPadding="false"
         android:focusable="false"
-        android:orientation="vertical"
-        android:paddingStart="14dp"
-        android:paddingTop="14dp"
-        android:paddingEnd="14dp"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="12dp"
         android:paddingBottom="12dp">
 
-        <!-- ZONA 1: Header (32dp) con clearance a sinistra per ancora ⇄ -->
+        <!-- COLONNA SINISTRA: Header (Titolo + Autori mini a capo) + Area Lyrics estesa fino al bordo inferiore -->
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="32dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="@dimen/island_header_clearance_start">
-
-            <TextView
-                android:id="@+id/tv_track_header"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:shadowColor="#80000000"
-                android:shadowDy="1"
-                android:shadowRadius="3"
-                android:singleLine="true"
-                android:textColor="#F2FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tv_lossless_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="20dp"
-                android:background="@drawable/bg_airy_lossless_pill"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:letterSpacing="0.06"
-                android:maxLines="1"
-                android:paddingStart="7dp"
-                android:paddingEnd="7dp"
-                android:singleLine="true"
-                android:text="LOSSLESS"
-                android:textColor="#34D399"
-                android:textSize="9sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-        </LinearLayout>
-
-        <!-- ZONA 2: Area Centrale elastica (weight=1) -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="vertical"
+            android:paddingEnd="8dp">
 
+            <!-- Header (32dp = @dimen/island_switch_btn_size): Titolo riga 1 + Autori mini riga 2 -->
             <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/island_switch_btn_size"
+                android:gravity="center_vertical"
                 android:orientation="vertical"
-                android:paddingEnd="10dp">
+                android:paddingStart="@dimen/island_header_clearance_start">
 
                 <TextView
-                    android:id="@+id/tv_lyric_prev"
+                    android:id="@+id/tv_track_header"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
-                    android:fontFamily="sans-serif"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:shadowColor="#80000000"
                     android:shadowDy="1"
                     android:shadowRadius="3"
                     android:singleLine="true"
-                    android:textColor="#99FFFFFF"
-                    android:textSize="11.5sp" />
-
-                <TextView
-                    android:id="@+id/tv_lyric_curr"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:layout_marginBottom="2dp"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:includeFontPadding="false"
-                    android:lineSpacingMultiplier="1.08"
-                    android:maxLines="2"
-                    android:shadowColor="#80000000"
-                    android:shadowDx="0"
-                    android:shadowDy="1"
-                    android:shadowRadius="3"
-                    android:singleLine="false"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="16sp"
+                    android:textColor="#F5FFFFFF"
+                    android:textSize="12.5sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/tv_lyric_next"
+                    android:id="@+id/tv_track_artist"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="1.5dp"
                     android:ellipsize="end"
-                    android:fontFamily="sans-serif"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:shadowColor="#80000000"
+                    android:shadowColor="#66000000"
                     android:shadowDy="1"
-                    android:shadowRadius="3"
+                    android:shadowRadius="2"
                     android:singleLine="true"
-                    android:textColor="#99FFFFFF"
-                    android:textSize="12sp" />
+                    android:textColor="#B8FFFFFF"
+                    android:textSize="9.5sp"
+                    android:textStyle="normal" />
             </LinearLayout>
 
-            <FrameLayout
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:background="@android:color/transparent">
+            <!-- Area Lyrics estesa da subito sotto il bottone modulo fino al bordo inferiore -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="2dp"
+                android:layout_weight="1"
+                android:clipChildren="true"
+                android:clipToPadding="true"
+                android:gravity="center_vertical"
+                android:orientation="vertical">
 
-                <ImageView
-                    android:id="@+id/iv_disc_cover"
-                    android:layout_width="58dp"
-                    android:layout_height="58dp"
-                    android:layout_gravity="center"
-                    android:background="@android:color/transparent"
-                    android:contentDescription="@null"
-                    android:scaleType="fitCenter" />
+                <ViewFlipper
+                    android:id="@+id/vf_lyric_prev"
+                    android:layout_width="match_parent"
+                    android:layout_height="14dp"
+                    android:autoStart="false"
+                    android:background="@null"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:inAnimation="@anim/lyric_cascade_in_0"
+                    android:measureAllChildren="false"
+                    android:outAnimation="@anim/lyric_cascade_out_0">
 
-                <ProgressBar
-                    android:id="@+id/pb_track_progress"
-                    style="@android:style/Widget.ProgressBar.Horizontal"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
-                    android:layout_gravity="center"
-                    android:indeterminate="false"
-                    android:max="1000"
-                    android:progress="0"
-                    android:progressDrawable="@drawable/progress_vinyl_ring" />
+                    <ImageView
+                        android:id="@+id/iv_lyric_prev_a"
+                        android:layout_width="match_parent"
+                        android:layout_height="14dp"
+                        android:adjustViewBounds="false"
+                        android:background="@null"
+                        android:contentDescription="@null"
+                        android:scaleType="fitStart" />
 
-                <ProgressBar
-                    android:id="@+id/pb_vinyl_spin"
-                    android:layout_width="58dp"
-                    android:layout_height="58dp"
-                    android:layout_gravity="center"
-                    android:clickable="false"
-                    android:focusable="false"
-                    android:indeterminateBehavior="repeat"
-                    android:indeterminateDrawable="@drawable/avd_vinyl_spin"
-                    android:indeterminateOnly="true"
-                    android:visibility="gone" />
-            </FrameLayout>
+                    <ImageView
+                        android:id="@+id/iv_lyric_prev_b"
+                        android:layout_width="match_parent"
+                        android:layout_height="14dp"
+                        android:adjustViewBounds="false"
+                        android:background="@null"
+                        android:contentDescription="@null"
+                        android:scaleType="fitStart" />
+                </ViewFlipper>
+
+                <ViewFlipper
+                    android:id="@+id/vf_lyric_active"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:layout_marginBottom="5dp"
+                    android:autoStart="false"
+                    android:background="@null"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:inAnimation="@anim/lyric_cascade_in_1"
+                    android:measureAllChildren="false"
+                    android:outAnimation="@anim/lyric_cascade_out_1">
+
+                    <LinearLayout
+                        android:id="@+id/ll_lyric_active_a"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@null"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:gravity="center_vertical|start"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:id="@+id/ll_lyric_active_a_r0"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="0dp"
+                            android:layout_marginBottom="0dp"
+                            android:background="@null"
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:orientation="horizontal"
+                            android:paddingTop="0dp"
+                            android:paddingBottom="0dp" />
+
+                        <LinearLayout
+                            android:id="@+id/ll_lyric_active_a_r1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="0dp"
+                            android:layout_marginBottom="0dp"
+                            android:background="@null"
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:orientation="horizontal"
+                            android:paddingTop="0dp"
+                            android:paddingBottom="0dp"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/ll_lyric_active_b"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@null"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:gravity="center_vertical|start"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:id="@+id/ll_lyric_active_b_r0"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="0dp"
+                            android:layout_marginBottom="0dp"
+                            android:background="@null"
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:orientation="horizontal"
+                            android:paddingTop="0dp"
+                            android:paddingBottom="0dp" />
+
+                        <LinearLayout
+                            android:id="@+id/ll_lyric_active_b_r1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="0dp"
+                            android:layout_marginBottom="0dp"
+                            android:background="@null"
+                            android:clipChildren="false"
+                            android:clipToPadding="false"
+                            android:orientation="horizontal"
+                            android:paddingTop="0dp"
+                            android:paddingBottom="0dp"
+                            android:visibility="gone" />
+                    </LinearLayout>
+                </ViewFlipper>
+
+                <ViewFlipper
+                    android:id="@+id/vf_lyric_next"
+                    android:layout_width="match_parent"
+                    android:layout_height="14dp"
+                    android:autoStart="false"
+                    android:background="@null"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:inAnimation="@anim/lyric_cascade_in_2"
+                    android:measureAllChildren="false"
+                    android:outAnimation="@anim/lyric_cascade_out_2">
+
+                    <ImageView
+                        android:id="@+id/iv_lyric_next_a"
+                        android:layout_width="match_parent"
+                        android:layout_height="14dp"
+                        android:adjustViewBounds="false"
+                        android:background="@null"
+                        android:contentDescription="@null"
+                        android:scaleType="fitStart" />
+
+                    <ImageView
+                        android:id="@+id/iv_lyric_next_b"
+                        android:layout_width="match_parent"
+                        android:layout_height="14dp"
+                        android:adjustViewBounds="false"
+                        android:background="@null"
+                        android:contentDescription="@null"
+                        android:scaleType="fitStart" />
+                </ViewFlipper>
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- ZONA 3: Bottom Bar (30dp) -->
+        <!-- COLONNA DESTRA SIMMETRICA (108dp): Timer compatto + Vinile grande (74dp) + Controlli sullo stesso asse verticale -->
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="30dp"
+            android:layout_width="108dp"
+            android:layout_height="match_parent"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
 
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/btn_prev"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_airy_circle_btn_subtle"
-                    android:clickable="true"
-                    android:contentDescription="Brano precedente"
-                    android:focusable="true"
-                    android:padding="6dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/ic_skip_previous" />
-
-                <ImageView
-                    android:id="@+id/btn_play_pause"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/bg_pill_circle_btn"
-                    android:clickable="true"
-                    android:contentDescription="Play o Pausa"
-                    android:focusable="true"
-                    android:padding="6dp"
-                    android:scaleType="fitCenter" />
-
-                <ImageView
-                    android:id="@+id/btn_next"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
-                    android:background="@drawable/bg_airy_circle_btn_subtle"
-                    android:clickable="true"
-                    android:contentDescription="Brano successivo"
-                    android:focusable="true"
-                    android:padding="6dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/ic_skip_next" />
-            </LinearLayout>
-
+            <!-- Pillola Timer compattissima centrata sull'asse di Vinile e Play -->
             <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="24dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center_horizontal"
                 android:background="@drawable/bg_airy_timer_pill"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp">
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp">
 
                 <ImageView
                     android:id="@+id/iv_timer_dot"
-                    android:layout_width="5dp"
-                    android:layout_height="5dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_width="4dp"
+                    android:layout_height="4dp"
+                    android:layout_marginEnd="4dp"
                     android:background="@drawable/bg_airy_green_dot"
                     android:contentDescription="@null" />
 
-                <Chronometer
-                    android:id="@+id/timer_chronometer"
+                <ViewFlipper
+                    android:id="@+id/vf_timer_live"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:includeFontPadding="false"
-                    android:singleLine="true"
-                    android:textColor="#F5FFFFFF"
-                    android:textSize="10.5sp"
-                    android:textStyle="bold" />
+                    android:autoStart="true"
+                    android:flipInterval="250"
+                    android:measureAllChildren="false">
+
+                    <TextView android:id="@+id/tv_timer_f0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f5" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f6" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f7" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f8" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f9" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f10" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f11" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f12" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f13" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f14" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f15" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f16" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f17" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f18" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f19" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f20" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f21" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f22" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f23" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f24" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f25" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f26" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f27" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f28" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f29" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f30" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tv_timer_f31" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:includeFontPadding="false" android:singleLine="true" android:textColor="#F5FFFFFF" android:textSize="8.5sp" android:textStyle="bold" />
+                </ViewFlipper>
 
                 <TextView
                     android:id="@+id/timer_paused_text"
@@ -275,7 +328,7 @@
                     android:includeFontPadding="false"
                     android:singleLine="true"
                     android:textColor="#F5FFFFFF"
-                    android:textSize="10.5sp"
+                    android:textSize="8.5sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
 
@@ -288,10 +341,129 @@
                     android:maxLines="1"
                     android:singleLine="true"
                     android:textColor="#8CFFFFFF"
-                    android:textSize="10.5sp" />
+                    android:textSize="8.5sp" />
+            </LinearLayout>
+
+            <!-- Vinile/Artwork circolare ingrandito (74dp ring / 66dp disco), centrato verticalmente e orizzontalmente -->
+            <FrameLayout
+                android:layout_width="74dp"
+                android:layout_height="0dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_weight="1"
+                android:background="@android:color/transparent"
+                android:clipChildren="false"
+                android:clipToPadding="false">
+
+                <ImageView
+                    android:id="@+id/iv_disc_cover"
+                    android:layout_width="66dp"
+                    android:layout_height="66dp"
+                    android:layout_gravity="center"
+                    android:background="@android:color/transparent"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter"
+                    android:visibility="gone" />
+
+                <ViewFlipper
+                    android:id="@+id/vf_disc_rotator"
+                    android:layout_width="66dp"
+                    android:layout_height="66dp"
+                    android:layout_gravity="center"
+                    android:autoStart="false"
+                    android:background="@null"
+                    android:inAnimation="@anim/disc_rotate_infinite"
+                    android:visibility="visible">
+
+                    <ImageView
+                        android:id="@+id/iv_disc_cover_idle"
+                        android:layout_width="66dp"
+                        android:layout_height="66dp"
+                        android:background="@null"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter" />
+
+                    <ImageView
+                        android:id="@+id/iv_disc_cover_spin"
+                        android:layout_width="66dp"
+                        android:layout_height="66dp"
+                        android:background="@null"
+                        android:contentDescription="@null"
+                        android:scaleType="fitCenter" />
+                </ViewFlipper>
+
+                <ProgressBar
+                    android:id="@+id/pb_track_progress"
+                    style="@android:style/Widget.ProgressBar.Horizontal"
+                    android:layout_width="74dp"
+                    android:layout_height="74dp"
+                    android:layout_gravity="center"
+                    android:indeterminate="false"
+                    android:max="1000"
+                    android:progress="0"
+                    android:progressDrawable="@drawable/progress_vinyl_ring" />
+
+                <ProgressBar
+                    android:id="@+id/pb_vinyl_spin"
+                    android:layout_width="66dp"
+                    android:layout_height="66dp"
+                    android:layout_gravity="center"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:indeterminateBehavior="repeat"
+                    android:indeterminateDrawable="@drawable/avd_vinyl_spin"
+                    android:indeterminateOnly="true"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <!-- Controlli multimediali in basso, Play centrato sullo stesso asse di Timer e Vinile -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="2dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_vertical|center_horizontal"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/btn_prev"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/bg_airy_circle_btn_subtle"
+                    android:clickable="true"
+                    android:contentDescription="Brano precedente"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_skip_previous" />
+
+                <ImageView
+                    android:id="@+id/btn_play_pause"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="10dp"
+                    android:background="@drawable/bg_pill_circle_btn"
+                    android:clickable="true"
+                    android:contentDescription="Play o Pausa"
+                    android:focusable="true"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter" />
+
+                <ImageView
+                    android:id="@+id/btn_next"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:background="@drawable/bg_airy_circle_btn_subtle"
+                    android:clickable="true"
+                    android:contentDescription="Brano successivo"
+                    android:focusable="true"
+                    android:padding="5dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_skip_next" />
             </LinearLayout>
         </LinearLayout>
-
     </LinearLayout>
 
     <!-- LAYER 3: Ancora FISSA tasto ⇄ -->

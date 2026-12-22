@@ -58,9 +58,20 @@ class HyperIslandNotificationRouter(
     private val refreshExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "HyperIslandRefreshWorker").apply { isDaemon = true }
     }
+    private val notifyCoalesceLock = Any()
+    private val pendingNonAlertNotify = mutableMapOf<String, DispatchOp.Notify>()
+    private val notifyHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val notifyFlushRunnables = mutableMapOf<String, Runnable>()
+    private val lastNonAlertDispatchMs = mutableMapOf<String, Long>()
 
     private sealed interface DispatchOp {
-        data class Notify(val notification: Notification, val moduleLabel: String, val isAlert: Boolean) : DispatchOp
+        data class Notify(
+            val notification: Notification,
+            val moduleLabel: String,
+            val isAlert: Boolean,
+            val reason: String = "unknown",
+            val immediate: Boolean = false
+        ) : DispatchOp
         data class Cancel(val moduleId: String) : DispatchOp
     }
 
@@ -120,22 +131,29 @@ class HyperIslandNotificationRouter(
                 }
             }
 
-            // Bypass deduplica su cold start / forceRepublish
-            lastRenderedNotification = null
-            lastRenderedModuleId = null
-            lastRenderedAlertId = null
-
             val hasActiveAlert = currentState.activeAlert != null &&
                 alertNotifications.containsKey(currentState.activeAlert?.id)
             if (hasActiveAlert) {
-                render(forceNotify = true)
+                lastRenderedNotification = null
+                lastRenderedModuleId = null
+                lastRenderedAlertId = null
+                render(forceNotify = true, reason = "syncActive")
                 return@synchronized null
             }
 
             val hasBase = targetModule in baseNotifications && targetModule !in deferredBaseModules
             if (hasBase) {
                 pendingModuleIds.remove(targetModule)
-                render(forceNotify = true)
+                val alreadyActiveIdentical = actuallyPosted &&
+                    lastRenderedModuleId == targetModule &&
+                    lastRenderedAlertId == null &&
+                    lastRenderedNotification === baseNotifications[targetModule]
+                if (!alreadyActiveIdentical) {
+                    lastRenderedNotification = null
+                    lastRenderedModuleId = null
+                    lastRenderedAlertId = null
+                    render(forceNotify = true, reason = "syncActive")
+                }
                 moduleRefreshHandlers[targetModule]?.let { targetModule to it }
             } else if (targetModule == "lyrics" && lastSelected == "lyrics") {
                 // Keep MUSIC selected while BitChordListenerService binds; do not fall back to WATER.
@@ -204,7 +222,7 @@ class HyperIslandNotificationRouter(
                                 eventKeyByAlertId.clear()
                                 notificationByEventKey.clear()
                             }
-                            render()
+                            render(reason = "collector")
                             val activeModuleId = state.selectedModuleId
                             if (modulesChanged &&
                                 activeModuleId in baseNotifications &&
@@ -255,7 +273,7 @@ class HyperIslandNotificationRouter(
                     coordinator.dismissActiveAlert()
                 }
                 coordinator.setModuleAvailable(moduleId, false)
-                render(forceNotify = true)
+                render(forceNotify = true, reason = "enable")
                 null
             }
         }
@@ -292,7 +310,8 @@ class HyperIslandNotificationRouter(
     fun submitBase(
         moduleId: String,
         notification: Notification,
-        deferUntilSelected: Boolean = false
+        deferUntilSelected: Boolean = false,
+        immediate: Boolean = false
     ) {
         synchronized(lock) {
             if (moduleId !in enabledModules) {
@@ -353,7 +372,7 @@ class HyperIslandNotificationRouter(
                 moduleId !in deferredBaseModules &&
                 !coordinator.shouldSuppressBaseNotificationUpdatesFor(moduleId)
             if (shouldRender) {
-                render()
+                render(reason = "submitBase", immediate = immediate)
             }
         }
     }
@@ -386,7 +405,7 @@ class HyperIslandNotificationRouter(
             notificationByEventKey[eventKey] = id
             eventKeyByAlertId[id] = eventKey
             alertNotifications[id] = notification
-            render(forceNotify = isStillActive)
+            render(forceNotify = isStillActive, reason = "submitAlert")
         }
     }
 
@@ -400,18 +419,21 @@ class HyperIslandNotificationRouter(
             alertNotifications.remove(active.id)
             eventKeyByAlertId.remove(active.id)?.let(notificationByEventKey::remove)
             coordinator.dismissAllAlertsForUserAction()
-            render(forceNotify = true)
+            render(forceNotify = true, reason = "submitAlert")
         }
     }
 
     fun removeBase(moduleId: String) {
+        val caller = Throwable().stackTrace.drop(1).take(5).joinToString(" <- ") { "${it.fileName}:${it.lineNumber}" }
+        android.util.Log.e("Cancel7901", "removeBase($moduleId) caller=$caller")
+        PillDiagnosticLog.log("REMOVE_BASE", "mod=$moduleId caller=$caller")
         synchronized(lock) {
             baseNotifications.remove(moduleId)
             deferredBaseModules.remove(moduleId)
             pendingModuleIds.remove(moduleId)
             val keepAvailable = moduleId == MODULE_WATER && moduleId in enabledModules
             coordinator.setModuleAvailable(moduleId, keepAvailable)
-            render(forceNotify = true)
+            render(forceNotify = true, reason = "removeBase")
         }
     }
 
@@ -497,7 +519,7 @@ class HyperIslandNotificationRouter(
             coordinator.selectExpandedModule(moduleId)
             appContext?.let { DynamicCoreControlStore.setLastSelectedModule(it, moduleId) }
             if (hasBaseNotification) {
-                render(forceNotify = true)
+                render(forceNotify = true, reason = "switch")
             }
             refreshHandler
         }
@@ -569,7 +591,7 @@ class HyperIslandNotificationRouter(
             coordinator.setModuleAvailable("football", true)
             coordinator.selectCompactModule("football", manualOverride = false)
             coordinator.selectExpandedModule("football")
-            render(forceNotify = true)
+            render(forceNotify = true, reason = "switch")
             postGoalHoldJob = collectorScope?.launch {
                 delay(durationMs)
                 releasePostGoalHold()
@@ -600,7 +622,7 @@ class HyperIslandNotificationRouter(
             coordinator.selectCompactModule(nextModuleId, manualOverride = false)
             coordinator.selectExpandedModule(nextModuleId)
             appContext?.let { DynamicCoreControlStore.setLastSelectedModule(it, nextModuleId) }
-            render(forceNotify = true)
+            render(forceNotify = true, reason = "duration")
             moduleRefreshHandlers[nextModuleId]?.let { nextModuleId to it }
         }
         refreshPair?.second?.invoke()
@@ -652,7 +674,7 @@ class HyperIslandNotificationRouter(
                 baseNotifications.remove(moduleId)
                 deferredBaseModules.remove(moduleId)
                 pendingModuleIds.remove(moduleId)
-                render(forceNotify = true)
+                render(forceNotify = true, reason = "duration")
                 null
             }
         }
@@ -681,41 +703,134 @@ class HyperIslandNotificationRouter(
     }
 
     private fun enqueueNotificationDispatch(manager: NotificationManager, op: DispatchOp) {
+        if (op is DispatchOp.Notify && !op.isAlert) {
+            if (op.immediate) {
+                synchronized(notifyCoalesceLock) {
+                    pendingNonAlertNotify.remove(op.moduleLabel)
+                    notifyFlushRunnables.remove(op.moduleLabel)?.let { notifyHandler.removeCallbacks(it) }
+                    lastNonAlertDispatchMs[op.moduleLabel] = SystemClock.elapsedRealtime()
+                }
+                dispatchImmediate(manager, op)
+                return
+            }
+            var immediateOp: DispatchOp.Notify? = null
+            synchronized(notifyCoalesceLock) {
+                val now = SystemClock.elapsedRealtime()
+                val lastSent = lastNonAlertDispatchMs[op.moduleLabel] ?: 0L
+                val elapsed = now - lastSent
+                if (elapsed >= BASE_NOTIFY_COALESCE_MS && !notifyFlushRunnables.containsKey(op.moduleLabel)) {
+                    lastNonAlertDispatchMs[op.moduleLabel] = now
+                    pendingNonAlertNotify.remove(op.moduleLabel)
+                    immediateOp = op
+                } else {
+                    pendingNonAlertNotify[op.moduleLabel] = op
+                    if (!notifyFlushRunnables.containsKey(op.moduleLabel)) {
+                        val waitMs = (BASE_NOTIFY_COALESCE_MS - elapsed).coerceIn(15L, BASE_NOTIFY_COALESCE_MS)
+                        val runnable = Runnable {
+                            val flushed = synchronized(notifyCoalesceLock) {
+                                notifyFlushRunnables.remove(op.moduleLabel)
+                                val next = pendingNonAlertNotify.remove(op.moduleLabel)
+                                if (next != null) {
+                                    lastNonAlertDispatchMs[op.moduleLabel] = SystemClock.elapsedRealtime()
+                                }
+                                next
+                            }
+                            if (flushed != null) {
+                                dispatchImmediate(manager, flushed)
+                            }
+                        }
+                        notifyFlushRunnables[op.moduleLabel] = runnable
+                        notifyHandler.postDelayed(runnable, waitMs)
+                    }
+                }
+            }
+            immediateOp?.let { dispatchImmediate(manager, it) }
+            return
+        }
+        if (op is DispatchOp.Cancel) {
+            synchronized(notifyCoalesceLock) {
+                pendingNonAlertNotify.remove(op.moduleId)
+                notifyFlushRunnables.remove(op.moduleId)?.let { notifyHandler.removeCallbacks(it) }
+                lastNonAlertDispatchMs.remove(op.moduleId)
+            }
+        }
+        dispatchImmediate(manager, op)
+    }
+
+    private fun dispatchImmediate(manager: NotificationManager, op: DispatchOp) {
         notifyExecutor.execute {
             when (op) {
                 is DispatchOp.Notify -> runCatching {
+                    val sizeBytes = runCatching {
+                        val p = android.os.Parcel.obtain()
+                        try {
+                            op.notification.writeToParcel(p, 0)
+                            p.dataSize()
+                        } finally {
+                            p.recycle()
+                        }
+                    }.getOrDefault(-1)
                     logIslandEvent("NOTIFY", "mod=${op.moduleLabel} alert=${op.isAlert}")
-                    manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, op.notification)
+                    PillDiagnosticLog.log(
+                        "NOTIFY",
+                        "mod=${op.moduleLabel} kb=${if (sizeBytes >= 0) sizeBytes / 1024 else -1} ch=${op.notification.channelId} alert=${op.isAlert} gen=$renderGeneration reason=${op.reason}"
+                    )
+                    try {
+                        manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, op.notification)
+                    } catch (t: Throwable) {
+                        PillDiagnosticLog.log("ERR", "notify failed: ${t.javaClass.simpleName}: ${t.message}")
+                        throw t
+                    }
                 }.onFailure { err ->
                     Log.e(
                         TAG,
                         if (op.isAlert) "Impossibile pubblicare alert ${op.moduleLabel}" else "Impossibile pubblicare notifica base per modulo=${op.moduleLabel}",
                         err
                     )
-                    val ctx = appContext
-                    if (ctx != null) {
-                        runCatching {
-                            val title = op.notification.extras?.getCharSequence(Notification.EXTRA_TITLE) ?: "DynamicCore"
-                            val text = op.notification.extras?.getCharSequence(Notification.EXTRA_TEXT) ?: "Servizio attivo"
-                            val fallback = Notification.Builder(ctx, op.notification.channelId)
-                                .setSmallIcon(op.notification.smallIcon)
-                                .setContentTitle(title)
-                                .setContentText(text)
-                                .setContentIntent(op.notification.contentIntent)
-                                .setOnlyAlertOnce(true)
-                                .setShowWhen(false)
-                                .setOngoing((op.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0)
-                                .setCategory(op.notification.category ?: Notification.CATEGORY_SERVICE)
-                                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                                .build()
-                            manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, fallback)
-                        }.onFailure { fallbackErr ->
-                            Log.e(TAG, "Fallback notifica standard fallito per modulo=${op.moduleLabel}", fallbackErr)
+                    if (!op.isAlert && _isNotificationPosted.value) {
+                        Log.e(
+                            TAG,
+                            "Skip fallback standard per non distruggere HyperIsland attiva (modulo=${op.moduleLabel})",
+                            err
+                        )
+                    } else {
+                        val ctx = appContext
+                        if (ctx != null) {
+                            runCatching {
+                                val lyricsTrackTitle = if (op.moduleLabel == "lyrics") {
+                                    (coordinator.state.value.moduleContent["lyrics"] as? IslandContent.Music)
+                                        ?.title?.takeIf { it.isNotBlank() }
+                                } else {
+                                    null
+                                }
+                                val title = op.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: lyricsTrackTitle
+                                    ?: "DynamicCore"
+                                val text = op.notification.extras?.getCharSequence(Notification.EXTRA_TEXT) ?: "Servizio attivo"
+                                val fallback = Notification.Builder(ctx, op.notification.channelId)
+                                    .setSmallIcon(op.notification.smallIcon)
+                                    .setContentTitle(title)
+                                    .setContentText(text)
+                                    .setContentIntent(op.notification.contentIntent)
+                                    .setOnlyAlertOnce(true)
+                                    .setShowWhen(false)
+                                    .setOngoing((op.notification.flags and Notification.FLAG_ONGOING_EVENT) != 0)
+                                    .setCategory(op.notification.category ?: Notification.CATEGORY_SERVICE)
+                                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                                    .build()
+                                manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, fallback)
+                            }.onFailure { fallbackErr ->
+                                Log.e(TAG, "Fallback notifica standard fallito per modulo=${op.moduleLabel}", fallbackErr)
+                            }
                         }
                     }
                 }
                 is DispatchOp.Cancel -> runCatching {
+                    val caller = Throwable().stackTrace.drop(1).take(6).joinToString(" <- ") { "${it.fileName}:${it.lineNumber}" }
+                    android.util.Log.e("Cancel7901", "manager.cancel(7901) mod=${op.moduleId} caller=$caller")
                     logIslandEvent("CANCEL", "mod=${op.moduleId}")
+                    PillDiagnosticLog.log("CANCEL", "id=7901 mod=${op.moduleId} caller=$caller")
                     manager.cancel(HyperIslandCoordinator.NOTIFICATION_ID)
                 }.onFailure { err ->
                     Log.w(TAG, "Impossibile cancellare notifica isola per ${op.moduleId}", err)
@@ -731,7 +846,7 @@ class HyperIslandNotificationRouter(
      */
     private fun scheduleAutoBorderSettlementLocked(moduleId: String?, expectedGeneration: Long) {
         borderSettlementJob?.cancel()
-        if (moduleId.isNullOrBlank()) {
+        if (moduleId.isNullOrBlank() || moduleId == "lyrics") {
             borderSettlementJob = null
             return
         }
@@ -752,7 +867,7 @@ class HyperIslandNotificationRouter(
                 // Ri-applica subito la notifica sul container Focus già attivo per fissare il bordo traslucido su HyperOS 4
                 enqueueNotificationDispatch(
                     manager,
-                    DispatchOp.Notify(notifToRepublish, moduleId, isAlert = false)
+                    DispatchOp.Notify(notifToRepublish, moduleId, isAlert = false, reason = "borderSettle")
                 )
             }
             if (handlerToInvoke != null) {
@@ -761,7 +876,7 @@ class HyperIslandNotificationRouter(
         }
     }
 
-    private fun render(forceNotify: Boolean = false) {
+    private fun render(forceNotify: Boolean = false, reason: String = "unknown", immediate: Boolean = false) {
         val manager = notificationManager ?: return
         val currentState = coordinator.state.value
         val activeAlert = currentState.activeAlert
@@ -775,7 +890,7 @@ class HyperIslandNotificationRouter(
                 // Aggiorna in-place sullo stesso NOTIFICATION_ID su worker ordinato senza bloccare lock/MainThread
                 enqueueNotificationDispatch(
                     manager,
-                    DispatchOp.Notify(notification, activeAlert.id, isAlert = true)
+                    DispatchOp.Notify(notification, activeAlert.id, isAlert = true, reason = reason)
                 )
             }
             if (alertChanged || channelChanged) {
@@ -802,13 +917,19 @@ class HyperIslandNotificationRouter(
             }
             val channelChanged = lastRenderedNotification?.channelId != notification.channelId
             val moduleChanged = lastRenderedModuleId != moduleId
-            val needsPublish = forceNotify || channelChanged || notification !== lastRenderedNotification
+            val isDuplicateLyricsNotify = moduleId == "lyrics" &&
+                _isNotificationPosted.value &&
+                !channelChanged &&
+                !moduleChanged &&
+                notification === lastRenderedNotification
+            val needsPublish = !isDuplicateLyricsNotify &&
+                (forceNotify || channelChanged || notification !== lastRenderedNotification)
             val currentGen = if (needsPublish) {
                 renderGeneration += 1
                 lastRenderedNotification = notification
                 enqueueNotificationDispatch(
                     manager,
-                    DispatchOp.Notify(notification, moduleId, isAlert = false)
+                    DispatchOp.Notify(notification, moduleId, isAlert = false, reason = reason, immediate = immediate)
                 )
                 renderGeneration
             } else {
@@ -832,6 +953,7 @@ class HyperIslandNotificationRouter(
         private const val SYNC_DEBOUNCE_MS = 1_500L
         private const val REFRESH_COOLDOWN_MS = 350L
         private const val AUTO_BORDER_SETTLEMENT_DELAY_MS = 320L
+        private const val BASE_NOTIFY_COALESCE_MS = 140L
         private val eventLogLock = Any()
         private val eventLogBuffer = ArrayDeque<String>()
         private val _recentEvents = MutableStateFlow<List<String>>(emptyList())

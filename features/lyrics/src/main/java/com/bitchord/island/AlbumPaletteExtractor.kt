@@ -13,8 +13,31 @@ data class ExtractedAlbumTheme(
     val lyricColor: Int,
     val ringAccentColor: Int,
     val hasDistinctSecondColor: Boolean = false,
-    val isAchromatic: Boolean = false
+    val isAchromatic: Boolean = false,
+    val voiceSeedColors: List<Int> = emptyList()
 )
+
+/**
+ * Palette estensibile per N voci (v1, v2, v3, v4, ...):
+ * supporta colori estratti dalla cover, varianti deterministiche anti-collisione
+ * e override configurabili per singolo slot.
+ */
+data class VoiceColorPalette(
+    val slots: List<Int>,
+    val overrides: Map<Int, Int> = emptyMap()
+) {
+    fun colorForSlot(slot: Int): Int {
+        val safeSlot = slot.coerceAtLeast(0)
+        overrides[safeSlot]?.let { return it }
+        if (slots.isEmpty()) return 0xFFFFFFFF.toInt()
+        if (safeSlot < slots.size) return slots[safeSlot]
+        return AlbumPaletteExtractor.albumVoicePalette(
+            count = safeSlot + 1,
+            extractedSeeds = slots,
+            overrides = overrides
+        ).slots[safeSlot]
+    }
+}
 
 /**
  * Estrae palette reali dalla copertina tramite AndroidX Palette senza mai ricadere
@@ -111,13 +134,24 @@ object AlbumPaletteExtractor {
             minRatio = MIN_WCAG_LYRIC_CONTRAST
         )
 
+        val voiceSeeds = buildList {
+            add(lyricColor)
+            for ((candSwatch, _, _) in scoredSwatches) {
+                if (size >= 6) break
+                val c = candSwatch.rgb
+                if (none { it == c }) add(c)
+            }
+            if (size < 2) add(bgColor2)
+        }
+
         return ExtractedAlbumTheme(
             bgColor1 = bgColor1,
             bgColor2 = bgColor2,
             lyricColor = lyricColor,
             ringAccentColor = bgColor1,
             hasDistinctSecondColor = hasDistinctSecond,
-            isAchromatic = false
+            isAchromatic = false,
+            voiceSeedColors = voiceSeeds
         )
     }
 
@@ -343,7 +377,184 @@ object AlbumPaletteExtractor {
     }
 
     private fun hueDistance(h1: Float, h2: Float): Float {
-        val raw = abs(h1 - h2)
+        val raw = abs(h1 - h2) % 360f
         return min(raw, 360f - raw)
+    }
+
+    // Conversioni pure Kotlin RGB <-> HSL e contrasto WCAG (100% JVM-safe)
+    internal fun rgbToHslPure(argb: Int, outHsl: FloatArray) {
+        val r = ((argb ushr 16) and 0xFF) / 255f
+        val g = ((argb ushr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        val delta = max - min
+        val l = (max + min) / 2f
+        val s: Float
+        val h: Float
+        if (delta < 1e-5f) {
+            h = 0f
+            s = 0f
+        } else {
+            s = delta / (1f - abs(2f * l - 1f)).coerceAtLeast(1e-5f)
+            val rawH = when (max) {
+                r -> ((g - b) / delta) % 6f
+                g -> ((b - r) / delta) + 2f
+                else -> ((r - g) / delta) + 4f
+            } * 60f
+            h = if (rawH < 0f) rawH + 360f else rawH
+        }
+        outHsl[0] = h.coerceIn(0f, 360f)
+        outHsl[1] = s.coerceIn(0f, 1f)
+        outHsl[2] = l.coerceIn(0f, 1f)
+    }
+
+    internal fun hslToArgbPure(hDeg: Float, sIn: Float, lIn: Float): Int {
+        val h = ((hDeg % 360f) + 360f) % 360f
+        val s = sIn.coerceIn(0f, 1f)
+        val l = lIn.coerceIn(0f, 1f)
+        val c = (1f - abs(2f * l - 1f)) * s
+        val x = c * (1f - abs((h / 60f) % 2f - 1f))
+        val m = l - c / 2f
+        val (rf, gf, bf) = when {
+            h < 60f -> Triple(c, x, 0f)
+            h < 120f -> Triple(x, c, 0f)
+            h < 180f -> Triple(0f, c, x)
+            h < 240f -> Triple(0f, x, c)
+            h < 300f -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+        val r = ((rf + m) * 255f).toInt().coerceIn(0, 255)
+        val g = ((gf + m) * 255f).toInt().coerceIn(0, 255)
+        val b = ((bf + m) * 255f).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    internal fun relativeLuminancePure(argb: Int): Double {
+        fun lin(c: Int): Double {
+            val v = c / 255.0
+            return if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4)
+        }
+        val r = lin((argb ushr 16) and 0xFF)
+        val g = lin((argb ushr 8) and 0xFF)
+        val b = lin(argb and 0xFF)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    internal fun contrastRatioPure(fgArgb: Int, bgArgb: Int): Double {
+        val l1 = relativeLuminancePure(fgArgb)
+        val l2 = relativeLuminancePure(bgArgb)
+        val hi = maxOf(l1, l2)
+        val lo = minOf(l1, l2)
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    private fun ensureReadableOnBg(h: Float, s: Float, l: Float, bgArgb: Int, minContrast: Double = 4.6): Int {
+        var curL = l.coerceIn(0.68f, 0.94f)
+        var curS = s.coerceIn(0.45f, 0.92f)
+        var candidate = hslToArgbPure(h, curS, curL)
+        var guard = 0
+        while (contrastRatioPure(candidate, bgArgb) < minContrast && curL < 0.96f && guard < 12) {
+            curL = (curL + 0.04f).coerceAtMost(0.96f)
+            curS = (curS * 0.95f).coerceAtLeast(0.30f)
+            candidate = hslToArgbPure(h, curS, curL)
+            guard++
+        }
+        return candidate
+    }
+
+    /**
+     * Genera una palette dinamica estensibile per N voci (v1, v2, v3, v4, ...):
+     * - Usa i colori reali estratti dalla cover (se distinguibili e leggibili).
+     * - Per voci oltre i colori estratti, genera varianti deterministiche tramite shift controllato
+     *   di hue (angolo aureo 137.5°), saturazione e lightness, garantendo contrasto WCAG e zero collisioni.
+     */
+    fun albumVoicePalette(
+        count: Int,
+        extractedSeeds: List<Int>,
+        backgroundArgb: Int = 0xFF14111C.toInt(),
+        overrides: Map<Int, Int> = emptyMap()
+    ): VoiceColorPalette {
+        val targetCount = count.coerceAtLeast(2)
+        val chosenColors = ArrayList<Int>(targetCount)
+        val chosenHues = ArrayList<Float>(targetCount)
+        val hsl = FloatArray(3)
+
+        val validSeeds = extractedSeeds.ifEmpty { listOf(0xFFFFFFFF.toInt(), 0xFF8EC5FC.toInt()) }
+        rgbToHslPure(validSeeds.first(), hsl)
+        val baseHue = if (hsl[1] < 0.08f) 210f else hsl[0]
+        val baseSat = hsl[1].coerceIn(0.55f, 0.88f)
+
+        val slot0 = overrides[0] ?: run {
+            rgbToHslPure(validSeeds.first(), hsl)
+            if (hsl[1] < 0.08f) {
+                0xFFFFFFFF.toInt()
+            } else {
+                ensureReadableOnBg(hsl[0], hsl[1].coerceIn(0.28f, 0.72f), hsl[2].coerceAtLeast(0.86f), backgroundArgb, minContrast = 6.0)
+            }
+        }
+        chosenColors.add(slot0)
+        rgbToHslPure(slot0, hsl)
+        chosenHues.add(if (hsl[1] < 0.08f) baseHue else hsl[0])
+
+        val usedSeedIndices = HashSet<Int>().apply { add(0) }
+        val goldenStep = 137.508f
+        for (slotIdx in 1 until targetCount) {
+            val ov = overrides[slotIdx]
+            if (ov != null) {
+                chosenColors.add(ov)
+                rgbToHslPure(ov, hsl)
+                chosenHues.add(hsl[0])
+                continue
+            }
+
+            var pickedFromSeed: Int? = null
+            var pickedHue = 0f
+            for (sIdx in validSeeds.indices) {
+                if (sIdx in usedSeedIndices) continue
+                rgbToHslPure(validSeeds[sIdx], hsl)
+                if (hsl[1] < 0.14f) continue
+                val distinctEnough = chosenHues.all { hueDistance(it, hsl[0]) >= 38f }
+                if (distinctEnough) {
+                    usedSeedIndices.add(sIdx)
+                    pickedHue = hsl[0]
+                    pickedFromSeed = ensureReadableOnBg(
+                        h = hsl[0],
+                        s = hsl[1].coerceIn(0.56f, 0.90f),
+                        l = hsl[2].coerceIn(0.74f, 0.86f),
+                        bgArgb = backgroundArgb
+                    )
+                    break
+                }
+            }
+
+            if (pickedFromSeed != null) {
+                chosenColors.add(pickedFromSeed)
+                chosenHues.add(pickedHue)
+            } else {
+                var candidateHue = (baseHue + goldenStep * slotIdx) % 360f
+                var tries = 0
+                while (chosenHues.any { hueDistance(it, candidateHue) < 34f } && tries < 10) {
+                    candidateHue = (candidateHue + 41f) % 360f
+                    tries++
+                }
+                val satShift = if (slotIdx % 2 == 1) 0.78f else 0.66f
+                val lightShift = when (slotIdx % 3) {
+                    1 -> 0.78f
+                    2 -> 0.83f
+                    else -> 0.75f
+                }
+                val generated = ensureReadableOnBg(
+                    h = candidateHue,
+                    s = (baseSat * 0.5f + satShift * 0.5f).coerceIn(0.55f, 0.90f),
+                    l = lightShift,
+                    bgArgb = backgroundArgb
+                )
+                chosenColors.add(generated)
+                chosenHues.add(candidateHue)
+            }
+        }
+
+        return VoiceColorPalette(slots = chosenColors, overrides = overrides)
     }
 }

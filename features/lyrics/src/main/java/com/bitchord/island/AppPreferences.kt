@@ -60,6 +60,7 @@ object AppPreferences {
     private const val KEY_TARGET_FPS = "target_fps"
     private const val KEY_SHOW_AUDIO_QUALITY_ON_PILL = "show_audio_quality_on_pill"
     private const val KEY_SHOW_LYRICS_ON_PILL = "show_lyrics_on_pill"
+    private const val KEY_PILL_BLUR_INTENSITY = "pill_blur_intensity"
     private const val KEY_LAST_CRASH = "last_uncaught_crash"
     private const val KEY_SHADER_SAFE_MODE = "shader_safe_mode"
     private const val KEY_SHADER_PENDING_FRAME = "shader_pending_frame"
@@ -99,6 +100,7 @@ object AppPreferences {
     val targetFps = MutableStateFlow(TargetFps.FPS_60)
     val showAudioQualityOnPill = MutableStateFlow(true)
     val showLyricsOnPill = MutableStateFlow(true)
+    val pillBlurIntensity = MutableStateFlow(100)
     val lastUncaughtCrash = MutableStateFlow("")
     val shaderSafeMode = MutableStateFlow(false)
 
@@ -151,6 +153,7 @@ object AppPreferences {
         targetFps.value = TargetFps.fromFps(safeInt(sp, KEY_TARGET_FPS, TargetFps.FPS_60.fps))
         showAudioQualityOnPill.value = safeBoolean(sp, KEY_SHOW_AUDIO_QUALITY_ON_PILL, true)
         showLyricsOnPill.value = safeBoolean(sp, KEY_SHOW_LYRICS_ON_PILL, true)
+        pillBlurIntensity.value = safeInt(sp, KEY_PILL_BLUR_INTENSITY, 100).coerceIn(0, 150)
         lastUncaughtCrash.value = safeString(sp, KEY_LAST_CRASH, "")
         loadQualityCacheLocked(sp)
         loadTrackOffsetsLocked(sp)
@@ -296,6 +299,15 @@ object AppPreferences {
         init(context)
         showLyricsOnPill.value = enabled
         prefs?.edit()?.putBoolean(KEY_SHOW_LYRICS_ON_PILL, enabled)?.apply()
+    }
+
+    fun setPillBlurIntensity(context: Context, percent: Int) {
+        val clamped = percent.coerceIn(0, 150)
+        pillBlurIntensity.value = clamped
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_PILL_BLUR_INTENSITY, clamped)
+            .apply()
     }
 
     fun setDefaultSyncOffsetMs(context: Context, offsetMs: Long) {

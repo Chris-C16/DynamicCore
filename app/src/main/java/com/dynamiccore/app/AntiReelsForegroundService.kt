@@ -27,7 +27,8 @@ import kotlinx.coroutines.launch
 class AntiReelsForegroundService : Service() {
 
     companion object {
-        private const val FOREGROUND_NOTIFICATION_ID = HyperIslandCoordinator.NOTIFICATION_ID
+        // Dedicated ID distinct from Focus Island 7901 so stopping this FGS never cancels lyrics.
+        const val FOREGROUND_NOTIFICATION_ID = 7902
         const val ACTION_SYNC = "com.dynamiccore.app.anti_reels.ACTION_SYNC"
         const val ACTION_STOP = "com.dynamiccore.app.anti_reels.ACTION_STOP"
         const val EXTRA_FORCE_SELECT = "extra_force_select"
@@ -129,7 +130,13 @@ class AntiReelsForegroundService : Service() {
 
     override fun onDestroy() {
         isRunning = false
-        isForegroundActive = false
+        if (isForegroundActive) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            isForegroundActive = false
+        }
+        runCatching {
+            getSystemService(NotificationManager::class.java)?.cancel(FOREGROUND_NOTIFICATION_ID)
+        }
         syncJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
@@ -137,8 +144,7 @@ class AntiReelsForegroundService : Service() {
 
     private fun ensureForegroundStarted() {
         if (isForegroundActive) return
-        val initialNotif = HyperIslandNotificationRouter.shared.currentRenderedNotification()
-            ?: notifier.buildInstantForegroundNotification(AntiReelsPreferences.state.value)
+        val initialNotif = notifier.buildInstantForegroundPlaceholder()
         val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         } else {
@@ -160,19 +166,11 @@ class AntiReelsForegroundService : Service() {
         if (!moduleEnabled) {
             notifier.cancelIsland()
         }
-        val hasActiveOtherNotification = HyperIslandNotificationRouter.shared.currentRenderedNotification() != null
         if (isForegroundActive) {
-            val stopMode = if (hasActiveOtherNotification) {
-                STOP_FOREGROUND_DETACH
-            } else {
-                STOP_FOREGROUND_REMOVE
-            }
-            stopForeground(stopMode)
+            stopForeground(STOP_FOREGROUND_REMOVE)
             isForegroundActive = false
         }
-        if (!moduleEnabled && !hasActiveOtherNotification) {
-            getSystemService(NotificationManager::class.java)?.cancel(FOREGROUND_NOTIFICATION_ID)
-        }
+        getSystemService(NotificationManager::class.java)?.cancel(FOREGROUND_NOTIFICATION_ID)
         stopSelf()
     }
 }

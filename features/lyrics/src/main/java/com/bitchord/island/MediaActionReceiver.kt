@@ -33,6 +33,7 @@ class MediaActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
+        com.dynamiccore.core.PillDiagnosticLog.log("TAP", "action=$action")
         Log.d("MediaAction", "MediaActionReceiver onReceive action=$action")
         AppPreferences.init(context)
 

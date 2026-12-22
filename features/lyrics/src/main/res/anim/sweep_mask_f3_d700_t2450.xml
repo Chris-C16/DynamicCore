@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<translate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="2450"
+    android:fillAfter="true"
+    android:fillBefore="true"
+    android:fillEnabled="true"
+    android:fromXDelta="-100%"
+    android:interpolator="@android:anim/linear_interpolator"
+    android:startOffset="752"
+    android:toXDelta="0%" />

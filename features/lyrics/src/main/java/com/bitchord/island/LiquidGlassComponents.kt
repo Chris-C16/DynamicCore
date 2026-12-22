@@ -2007,6 +2007,13 @@ fun LiquidGlassLyricsPlayerScreen(
                         val lineTimings = remember(lines) {
                             List(lines.size) { idx -> computeLineTimingWindow(lines, idx) }
                         }
+                        val voicePalette = remember(palette) {
+                            palette.voicePalette(count = 6)
+                        }
+                        val vocalFrame = remember(lines, framePosMs) {
+                            resolveActiveVocalFrame(lines, framePosMs)
+                        }
+                        val effectiveAnchorIdx = if (vocalFrame.anchorIndex >= 0) vocalFrame.anchorIndex else activeIndex
                         LazyColumn(
                             state = listState,
                             modifier = Modifier
@@ -2030,8 +2037,18 @@ fun LiquidGlassLyricsPlayerScreen(
                         ) {
                             itemsIndexed(
                                 items = lines,
-                                key = { idx, line -> "${idx}_${line.startMs}" }
+                                key = { idx, line -> "${idx}_${line.startMs}_${line.vocalRole}" }
                             ) { idx, line ->
+                                val lineIsActive = when (line.vocalRole) {
+                                    VocalRole.PRIMARY -> idx == vocalFrame.primaryIndex
+                                    VocalRole.DUET_ALT -> idx == vocalFrame.duetIndex
+                                    VocalRole.SECONDARY -> idx == vocalFrame.backgroundIndex
+                                }
+                                val lineVoiceColor = if (line.voiceSlot == 0 && line.vocalRole == VocalRole.PRIMARY) {
+                                    Color.White
+                                } else {
+                                    Color(voicePalette.colorForSlot(line.voiceSlot))
+                                }
                                 LiquidLyricLineItem(
                                     line = if (translationEnabled) {
                                         line.copy(translation = translatedMap[idx] ?: line.translation)
@@ -2040,14 +2057,15 @@ fun LiquidGlassLyricsPlayerScreen(
                                     },
                                     timing = lineTimings[idx],
                                     isFirstLine = idx == 0,
-                                    isActive = idx == activeIndex,
+                                    isActive = lineIsActive,
                                     isUserScrolling = isUserBrowsing,
-                                    offsetFromActive = idx - activeIndex,
+                                    offsetFromActive = if (lineIsActive) 0 else (idx - effectiveAnchorIdx),
                                     waveState = waveState,
                                     waveElapsedProvider = { waveElapsed.floatValue },
                                     focusIndex = scrollLeadIndex,
                                     index = idx,
                                     font = font,
+                                    voiceColor = lineVoiceColor,
                                     currentPosProvider = { framePosMs },
                                     onClick = {
                                         forceNextLineSync = true
@@ -2786,6 +2804,7 @@ private fun LiquidLyricLineItem(
     focusIndex: Int,
     index: Int,
     font: FontFamily,
+    voiceColor: Color = Color.White,
     currentPosProvider: () -> Long,
     onClick: () -> Unit
 ) {
@@ -2842,6 +2861,14 @@ private fun LiquidLyricLineItem(
         label = "rowScale"
     )
 
+    val isSecondary = line.vocalRole == VocalRole.SECONDARY
+    val isDuet = line.vocalRole == VocalRole.DUET_ALT
+    val alignOpposite = isSecondary || isDuet
+    val roleAlphaMul = if (isSecondary) 0.72f else 1f
+    val roleFontSizeSp = if (isSecondary) 20f else 28f
+    val lineTextAlign = if (alignOpposite) TextAlign.End else TextAlign.Start
+    val lineSweepRtl = isRtlText(line.fullText)
+
     val behindRows = if (waveState.deltaPx >= 0f) index - focusIndex else focusIndex - index
     val staggerDelayMs = behindRows.coerceIn(0, WaveStaggerRows) * WaveStaggerStep * waveState.durationMs
 
@@ -2851,8 +2878,8 @@ private fun LiquidLyricLineItem(
             .graphicsLayer {
                 scaleX = animScale
                 scaleY = animScale
-                transformOrigin = TransformOrigin(0f, 0.5f)
-                alpha = animAlpha
+                transformOrigin = TransformOrigin(if (alignOpposite) 1f else 0f, 0.5f)
+                alpha = animAlpha * roleAlphaMul
                 translationY = if (staggerDelayMs <= 0f || waveState.id == 0) {
                     0f
                 } else {
@@ -2894,7 +2921,10 @@ private fun LiquidLyricLineItem(
                 positionProvider = currentPosProvider,
                 isActive = isActive,
                 isPast = isPast,
-                fontSizeSp = 28f
+                fontSizeSp = roleFontSizeSp,
+                textAlign = lineTextAlign,
+                sweepRtl = lineSweepRtl,
+                voiceColor = voiceColor
             )
         } else {
             val lineLit by animateFloatAsState(
@@ -2905,13 +2935,14 @@ private fun LiquidLyricLineItem(
             Text(
                 text = line.fullText,
                 style = TextStyle(
-                    fontSize = 28.sp,
-                    lineHeight = (28f * 1.24f).sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.45).sp
+                    fontSize = roleFontSizeSp.sp,
+                    lineHeight = (roleFontSizeSp * 1.24f).sp,
+                    fontWeight = if (isSecondary) FontWeight.SemiBold else FontWeight.Bold,
+                    letterSpacing = (-0.45).sp,
+                    textAlign = lineTextAlign
                 ),
-                color = Color.White.copy(alpha = lineLit),
-                modifier = Modifier.padding(RowGlowInset)
+                color = voiceColor.copy(alpha = lineLit),
+                modifier = Modifier.fillMaxWidth().padding(RowGlowInset)
             )
         }
 
@@ -3080,16 +3111,21 @@ private fun BitChordSweptLine(
     isActive: Boolean,
     isPast: Boolean,
     fontSizeSp: Float = 28f,
+    textAlign: TextAlign = TextAlign.Start,
+    sweepRtl: Boolean = false,
+    voiceColor: Color = Color.White,
     modifier: Modifier = Modifier
 ) {
-    var layoutResult by remember(line.fullText) { mutableStateOf<TextLayoutResult?>(null) }
+    var layoutResult by remember(line.startMs, line.fullText) { mutableStateOf<TextLayoutResult?>(null) }
+    val sweepTracker = remember(line.startMs) { MonotonicWordSweepTracker() }
 
-    val textStyle = remember(fontSizeSp) {
+    val textStyle = remember(fontSizeSp, textAlign) {
         TextStyle(
             fontSize = fontSizeSp.sp,
             lineHeight = (fontSizeSp * 1.24f).sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.45).sp
+            letterSpacing = (-0.45).sp,
+            textAlign = textAlign
         )
     }
 
@@ -3266,7 +3302,8 @@ private fun BitChordSweptLine(
             drawContent()
             return@drawWithContent
         }
-        val revealed = computeCharProgress(posMs)
+        val rawRevealed = computeCharProgress(posMs)
+        val revealed = sweepTracker.step(line, posMs, rawRevealed)
         val totalLen = line.fullText.length
         if (revealed <= 0f) return@drawWithContent
         if (revealed >= totalLen) {
@@ -3289,37 +3326,65 @@ private fun BitChordSweptLine(
             val lineRight = layout.getLineRight(vLine)
 
             val isBoundaryLine = revealed < lEndAll
-            val boundaryX = if (!isBoundaryLine) {
-                lineRight
+            if (sweepRtl) {
+                val lineChars = (lEndVis - lStart).coerceAtLeast(1).toFloat()
+                val lineFrac = if (!isBoundaryLine) 1f else ((revealed - lStart) / lineChars).coerceIn(0f, 1f)
+                val boundaryX = (lineRight - (lineRight - lineLeft) * lineFrac).coerceIn(lineLeft, lineRight)
+                val featherPx = if (isActive && isBoundaryLine) {
+                    minOf(maxFeatherPx, (lineRight - boundaryX).coerceAtLeast(0f))
+                } else 0f
+                val clipLeft = if (!isBoundaryLine) 0f else (boundaryX - featherPx).coerceAtLeast(0f)
+                if (clipLeft >= size.width) continue
+
+                clipRect(left = clipLeft, top = top, right = size.width, bottom = bottom) {
+                    this@drawWithContent.drawContent()
+                    if (featherPx > 0.5f) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                0f to Color.Transparent,
+                                1f to Color.White,
+                                startX = clipLeft,
+                                endX = boundaryX
+                            ),
+                            topLeft = Offset(clipLeft, top),
+                            size = Size((boundaryX - clipLeft).coerceAtLeast(1f), bottom - top),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+                }
             } else {
-                val idx = revealed.toInt().coerceIn(lStart, (lEndVis - 1).coerceAtLeast(lStart))
-                val frac = (revealed - idx).coerceIn(0f, 1f)
-                val x0 = if (idx <= lStart) lineLeft else layout.getHorizontalPosition(idx, true).coerceIn(lineLeft, lineRight)
-                val x1 = if (idx + 1 >= lEndVis) lineRight else layout.getHorizontalPosition(idx + 1, true).coerceIn(lineLeft, lineRight)
-                (x0 + (x1 - x0) * frac).coerceIn(lineLeft, lineRight)
-            }
+                val boundaryX = if (!isBoundaryLine) {
+                    lineRight
+                } else {
+                    val idx = revealed.toInt().coerceIn(lStart, (lEndVis - 1).coerceAtLeast(lStart))
+                    val frac = (revealed - idx).coerceIn(0f, 1f)
+                    val x0 = if (idx <= lStart) lineLeft else layout.getHorizontalPosition(idx, true).coerceIn(lineLeft, lineRight)
+                    val x1 = if (idx + 1 >= lEndVis) lineRight else layout.getHorizontalPosition(idx + 1, true).coerceIn(lineLeft, lineRight)
+                    (x0 + (x1 - x0) * frac).coerceIn(lineLeft, lineRight)
+                }
 
-            val featherPx = if (isActive && isBoundaryLine) {
-                minOf(maxFeatherPx, (boundaryX - lineLeft).coerceAtLeast(0f))
-            } else 0f
+                val featherPx = if (isActive && isBoundaryLine) {
+                    minOf(maxFeatherPx, (boundaryX - lineLeft).coerceAtLeast(0f))
+                } else 0f
 
-            val clipRight = if (!isBoundaryLine) size.width else (boundaryX + featherPx).coerceAtMost(size.width)
-            if (clipRight <= 0f) continue
+                val clipRight = if (!isBoundaryLine) size.width else (boundaryX + featherPx).coerceAtMost(size.width)
+                if (clipRight <= 0f) continue
 
-            clipRect(left = 0f, top = top, right = clipRight, bottom = bottom) {
-                this@drawWithContent.drawContent()
-                if (featherPx > 0.5f) {
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            0f to Color.White,
-                            1f to Color.Transparent,
-                            startX = boundaryX,
-                            endX = boundaryX + featherPx
-                        ),
-                        topLeft = Offset(boundaryX, top),
-                        size = Size((clipRight - boundaryX).coerceAtLeast(1f), bottom - top),
-                        blendMode = BlendMode.DstIn
-                    )
+                clipRect(left = 0f, top = top, right = clipRight, bottom = bottom) {
+                    this@drawWithContent.drawContent()
+                    if (featherPx > 0.5f) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                0f to Color.White,
+                                1f to Color.Transparent,
+                                startX = boundaryX,
+                                endX = boundaryX + featherPx
+                            ),
+                            topLeft = Offset(boundaryX, top),
+                            size = Size((clipRight - boundaryX).coerceAtLeast(1f), bottom - top),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
                 }
             }
         }
@@ -3330,9 +3395,9 @@ private fun BitChordSweptLine(
         Text(
             text = line.fullText,
             style = textStyle,
-            color = Color.White.copy(alpha = dimTailAlpha),
+            color = voiceColor.copy(alpha = dimTailAlpha),
             onTextLayout = { layoutResult = it },
-            modifier = wordLiftModifier.padding(RowGlowInset)
+            modifier = wordLiftModifier.fillMaxWidth().padding(RowGlowInset)
         )
 
         // 2. Alone bloom leggero sulle parole lunghe (> 850ms) mentre vengono tenute
@@ -3340,8 +3405,9 @@ private fun BitChordSweptLine(
             Text(
                 text = line.fullText,
                 style = textStyle,
-                color = Color.White,
+                color = voiceColor,
                 modifier = Modifier
+                    .fillMaxWidth()
                     .graphicsLayer { alpha = activeBloomAlpha }
                     .blur(6.dp, BlurredEdgeTreatment.Unbounded)
                     .padding(RowGlowInset)
@@ -3401,12 +3467,13 @@ private fun BitChordSweptLine(
             )
         }
 
-        // 3. Copia bianca attiva con sweep GPU e lift sincronizzato
+        // 3. Copia attiva con sweep GPU e lift sincronizzato (colore dello slot vocale)
         Text(
             text = line.fullText,
             style = textStyle,
-            color = Color.White,
+            color = voiceColor,
             modifier = wordLiftModifier
+                .fillMaxWidth()
                 .graphicsLayer {
                     compositingStrategy = if (isActive) CompositingStrategy.Offscreen else CompositingStrategy.Auto
                 }

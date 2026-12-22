@@ -1,10 +1,28 @@
-# DynamicCore — Project Rules
+# GEMINI.md — DynamicCore Project Constitution
 
-## REGOLA ARCHITETTURALE OBBLIGATORIA — HYPERISLAND LIQUID GLASS v2 (TUTTI I MODULI ATTUALI E FUTURI)
-- REMOTE VIEWS SAFE ONLY: In tutti i layout `island_*.xml` usa SOLO `FrameLayout`, `LinearLayout`, `RelativeLayout`, `ImageView`, `TextView`, `ProgressBar`, `ViewFlipper`, `Chronometer`. MAI `<View>`, MAI `<Space>`, MAI viste `androidx.*`, MAI `?attr/` nei layout o nei drawable.
-1. ALTEZZA UNIFICATA: Ogni layout espanso `island_*_expanded.xml` DEVE avere root `FrameLayout` con `layout_width="match_parent"` e `layout_height="@dimen/island_expanded_height"` (`168dp`, calibrata su Calcio e sempre `<= 170dp`), `padding="0dp"`, `background="@drawable/bg_island_soft_clip"` (clip mask `#01000000` radius `22dp`), `clipChildren="true"`, `clipToOutline="true"`, `clipToPadding="true"`.
-2. ANCORA CAMBIO MODULO FISSA: Il tasto `⇄` DEVE essere figlio diretto del root `FrameLayout` (Layer 3) con `layout_width="@dimen/island_switch_btn_size"` (`32dp`), `layout_height="@dimen/island_switch_btn_size"` (`32dp`), `layout_gravity="top|start"`, `layout_marginStart="@dimen/island_switch_anchor_margin"` (`14dp`), `layout_marginTop="@dimen/island_switch_anchor_margin"` (`14dp`), `background="@drawable/bg_island_switch_btn"`. La riga Header interna riserva sempre `paddingStart="@dimen/island_header_clearance_start"` (`40dp`).
-3. TRASPARENZA LIQUID GLASS: Layer 0 mesh background con alpha finale `98/255` (38%, max `105/255`). Tutti i contenitori interni sono `@android:color/transparent`. Nessun `bgColor` / `bgColorDark` opaco in `miui.focus.param`.
-4. BORDO HYPEROS 4: Layer 4 (ULTIMO figlio del root `FrameLayout`) `<FrameLayout>` `match_parent` x `match_parent`, `background="@drawable/bg_island_hyperos4_border"`, `clickable="false"`, `focusable="false"`, clonato 1:1 dal modulo Calcio + stesse chiavi `miui.focus.param` (`param_v2` con `protocol=1`, `updatable=true`, `islandFirstFloat=false`, `enableFloat=false`, `reopen="reopen"`, `param_island` con `islandProperty=1`, `dismissible=false`).
-5. SIMMETRIA 3-ZONE ANTI-VUOTI: Layer 2 `LinearLayout` verticale `match_parent` x `match_parent`, `paddingStart="14dp"`, `paddingTop="14dp"`, `paddingEnd="14dp"`, `paddingBottom="12dp"`: Zona 1 Header (`32dp`, `paddingStart="@dimen/island_header_clearance_start"`) + Zona 2 Hero (`layout_height="0dp"`, `layout_weight="1"`, `gravity="center_vertical"`) + Zona 3 Footer (`28dp..34dp`). Nessun modulo può lasciare spazi vuoti superiori a `12dp`.
-6. VISTE REMOTE E AVD: Nei layout `RemoteViews` usare SOLO `FrameLayout`, `LinearLayout`, `RelativeLayout`, `ImageView`, `TextView`, `ProgressBar`, `ViewFlipper`, `Chronometer`. Ogni `AnimatedVectorDrawable` (AVD) DEVE stare dentro `<ProgressBar android:indeterminate="true" android:indeterminateOnly="true" android:indeterminateDrawable="@drawable/..." />`.
+## 1. Identità del Progetto & Target Hardware
+- **App:** `DynamicCore` — app Android nativa rootless (Kotlin, Jetpack Compose, `RemoteViews`, `NotificationListenerService`, HyperOS Focus Island API, AGSL `RuntimeShader`).
+- **Target primario:** Xiaomi 14 Ultra — Android 16 / HyperOS 3.
+- **Notifica principale:** Focus Island ID `7901` (`HyperIslandCoordinator.NOTIFICATION_ID`), canale `bitchord_lyrics_live_pill`.
+- **Obiettivo attuale:** esperienza lyrics word-synced 1:1 con BitChord, zero parole skippate, stabilità totale della pillola espansa su Pausa / Play / Skip, AOD e layout puliti.
+
+## 2. Invarianti Congelati (NON REGREDIRE MAI)
+Prima di modificare qualsiasi file, verifica di non rompere nessuno di questi punti già validati:
+1. **Bitmap & Memoria:** tutte le Bitmap devono essere `Bitmap.Config.ARGB_8888` con sfondo `Color.TRANSPARENT`. **MAI** chiamare `.recycle()`. I 3 layer feather di ogni slice devono passare la **stessa istanza `Bitmap`** (`slice.lit`) per deduplicazione `RemoteViews.BitmapCache`.
+2. **Mirror Slot A+B:** mantenere intatto il mirror su `!lineChanged && activeFlipperSlot == 1` (elimina il blackout sulle righe dispari).
+3. **Timer `vf_timer_live`:** phase-aligned `250ms` con 32 child `TextView`, sempre `View.VISIBLE` sia in Play che in Pausa (in Pausa: 32 child con stesso testo `MM:SS` statico, `displayedChild = 0`). **MAI** tornare al `Chronometer` nativo (bug `:51`).
+4. **Pausa & AOD (M8.1):**
+   - In Pausa (`!isPlaying`), `suppressWingBannerUntilMs = 0L`, `useFrozenFocus = false`: mostrare sempre `PIC_PAUSE` + titolo formattato nelle ali.
+   - Su AOD, `aodTitle` e `ticker` devono mostrare il titolo pulito del brano (mai `"DynamicLyrics"` hardcoded, né fallback `"DynamicCore"` quando lyrics è attivo).
+5. **Layout Strofe a 2 Righe (M8.2c):** `AUTO_FIT_SIZES_SP = 14.5f, 13.8f`, `buildBalancedTwoLineText`, padding verticale asimmetrico compatto (`4dp/1dp` riga 0, `1dp/4dp` riga 1), `android:gravity="center_vertical|start"` su `ll_lyric_active_{a,b}`.
+6. **Rendering Visivo (M7.2j):** bloom singola passata pulito (zero doppia passata che genera ombre sporche), blur `prev`/`next` a `0.35f`, `held` composto (`1.035`/`1.045`, `-4.5%`), lead unico `PILL_REACTIVITY_LEAD_MS = 85L`.
+7. **Invarianza Notifica `7901`:** `setOngoing(true)`, `setOnlyAlertOnce(true)`, `smallIcon` costante (`smallWaveIcon`), `vf_disc_rotator` sempre `View.VISIBLE`, chiavi `miui.focus.pics` stabili, `ctrl.transportControls?.play()/pause()` come Level 1, dedup `reason=syncActive` in `HyperIslandNotificationRouter`, guardie anti-cancel M7.1g/i, `PillDiagnosticLog` sempre attivo.
+8. **Moduli da non toccare salvo richiesta esplicita:** modulo `football`, testi `line-only` (`!isWordSyncedLine`), preset rapido `d0_t150`.
+
+## 3. Regole Operative & Qualità
+- **Leggi prima di scrivere:** verifica sempre i call-site reali in `BitChordListenerService.kt`, `HyperIslandNotifier.kt`, `HyperIslandNotificationRouter.kt`, `LyricIslandBitmapRenderer.kt`, `LyricSweepLayoutRegistry.kt`.
+- **Verifica con prove reali:**
+  - Per logica di scheduling, slicing, timing e stato: scrivi ed esegui **unit test JVM** (`.\gradlew.bat :features:lyrics:testDebugUnitTest`).
+  - Per bug di sistema HyperOS: usa `PillDiagnosticLog` o (solo se il dispositivo è già connesso via USB/Wi-Fi, verificando prima con `adb devices` con timeout breve) `adb logcat` mirato.
+  - Compila sempre l'APK finale con `.\gradlew.bat :app:assembleDebug` e riporta percorso, dimensione e `LastWriteTime`.
+- **Igiene del codice e dei token:** modifiche chirurgiche e minimali, nessun refactoring non richiesto, nessuna cancellazione di log diagnostici utili.

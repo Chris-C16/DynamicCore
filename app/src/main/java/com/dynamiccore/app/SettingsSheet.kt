@@ -46,6 +46,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1160,7 +1162,22 @@ private fun IOSDiagnosticsPage() {
         }
 
         item {
+            val diagContext = LocalContext.current
             IOSSectionColumn(header = "LOG EVENTI PILLOLA (ULTIMI 15)") {
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF6366F1))),
+                    icon = { Text("⧉", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Copia Log Pillola",
+                    value = "Diagnostica",
+                    valueColor = Color(0xFF7DD3FC),
+                    onClick = {
+                        val cm = diagContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        val dump = com.dynamiccore.core.PillDiagnosticLog.dump().ifBlank { "Nessun evento registrato" }
+                        cm?.setPrimaryClip(android.content.ClipData.newPlainText("PillDiagnosticLog", dump))
+                        android.widget.Toast.makeText(diagContext, "Log pillola copiato", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                )
+                IOSInsetDivider()
                 if (islandEvents.isEmpty()) {
                     Text(
                         text = "Nessun evento registrato",
@@ -1272,6 +1289,7 @@ private fun IOSMusicSettingsPage() {
     val offsetMs by LyricsPreferences.defaultSyncOffsetMs.collectAsState()
     val showAudioQuality by LyricsPreferences.showAudioQualityOnPill.collectAsState()
     val showLyrics by LyricsPreferences.showLyricsOnPill.collectAsState()
+    val pillBlurIntensity by LyricsPreferences.pillBlurIntensity.collectAsState()
     val enabledModules by DynamicCoreControlStore.enabledModules.collectAsState()
 
     LazyColumn(
@@ -1307,6 +1325,56 @@ private fun IOSMusicSettingsPage() {
                         BitChordListenerService.ensureConnected(context, forceRepublish = true)
                     }
                 )
+                IOSInsetDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Sfocatura strofe (prev/next)",
+                                fontSize = 15.5.sp,
+                                letterSpacing = (-0.2).sp,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "0% = testo nitido senza blur · 100% = standard",
+                                fontSize = 12.5.sp,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                        Text(
+                            text = if (pillBlurIntensity == 0) "Off" else "$pillBlurIntensity%",
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF60A5FA)
+                        )
+                    }
+                    Slider(
+                        value = pillBlurIntensity.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = ((raw / 10f).roundToInt() * 10).coerceIn(0, 150)
+                            LyricsPreferences.setPillBlurIntensity(context, snapped)
+                        },
+                        onValueChangeFinished = {
+                            BitChordListenerService.ensureConnected(context, forceRepublish = true)
+                        },
+                        valueRange = 0f..150f,
+                        steps = 14,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color(0xFF60A5FA),
+                            inactiveTrackColor = Color(0x33FFFFFF)
+                        )
+                    )
+                }
             }
         }
 
