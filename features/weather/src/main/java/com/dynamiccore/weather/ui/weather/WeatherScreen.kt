@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -53,11 +54,16 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private val WeatherHeroCardShape = RoundedCornerShape(26.dp)
+private val WeatherNowcastCardShape = RoundedCornerShape(22.dp)
+private val WeatherErrorBannerShape = RoundedCornerShape(12.dp)
+private val WeatherActionButtonPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+
 @Composable
 fun WeatherScreen(
+    modifier: Modifier = Modifier,
     onOpenSettings: () -> Unit = {},
-    showTopBar: Boolean = false,
-    modifier: Modifier = Modifier
+    showTopBar: Boolean = false
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -144,7 +150,7 @@ fun WeatherScreen(
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth(),
                 token = LiquidGlassTokens.RegularGlass,
-                shape = RoundedCornerShape(26.dp),
+                shape = WeatherHeroCardShape,
                 accentTintColor = Color(glassColors.primaryColor).copy(alpha = 0.22f)
             ) {
                 Column(
@@ -158,14 +164,19 @@ fun WeatherScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = currentWeather?.locationLabel
                                     ?: cachedLocationLabel
                                     ?: if (isLoading) "Rilevamento posizione..." else "Posizione attuale",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(glassColors.secondaryTextColor)
+                                color = Color(glassColors.secondaryTextColor),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = if (currentWeather != null) {
@@ -211,11 +222,21 @@ fun WeatherScreen(
                     }
 
                     if (!error.isNullOrBlank()) {
-                        Text(
-                            text = error.orEmpty(),
-                            fontSize = 12.sp,
-                            color = Color(0xFFFCA5A5)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(WeatherErrorBannerShape)
+                                .background(Color(0xFFEF4444).copy(alpha = 0.16f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = error.orEmpty(),
+                                fontSize = 12.sp,
+                                color = Color(0xFFFCA5A5),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -226,7 +247,7 @@ fun WeatherScreen(
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth(),
                 token = LiquidGlassTokens.RegularGlass,
-                shape = RoundedCornerShape(22.dp),
+                shape = WeatherNowcastCardShape,
                 accentTintColor = if (imminent) {
                     Color(0xFF06B6D4).copy(alpha = 0.24f)
                 } else {
@@ -278,7 +299,8 @@ fun WeatherScreen(
                 LiquidGlassButton(
                     modifier = Modifier.weight(0.85f),
                     style = LiquidButtonStyle.Neutral,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    enabled = !isLoading,
+                    contentPadding = WeatherActionButtonPadding,
                     onClick = {
                         if (WeatherLocationProvider.isGpsEnabled(context) &&
                             !WeatherLocationProvider.hasLocationPermission(context)
@@ -306,7 +328,7 @@ fun WeatherScreen(
                     modifier = Modifier.weight(1.35f),
                     style = LiquidButtonStyle.Accent,
                     accentColor = Color(0xFF38BDF8),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    contentPadding = WeatherActionButtonPadding,
                     onClick = {
                         scope.launch {
                             val cached = WeatherRepository.state.value
@@ -331,7 +353,7 @@ fun WeatherScreen(
                     LiquidGlassButton(
                         modifier = Modifier.weight(1f),
                         style = LiquidButtonStyle.Neutral,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        contentPadding = WeatherActionButtonPadding,
                         onClick = onOpenSettings
                     ) {
                         Text(

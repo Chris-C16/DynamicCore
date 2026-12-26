@@ -2,7 +2,6 @@ package com.bitchord.island
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.os.Build
 import androidx.core.graphics.ColorUtils
 import kotlin.math.abs
 import kotlin.math.pow
@@ -53,9 +52,7 @@ object AlbumColorEngine {
         }
 
         return try {
-            val sourceBmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                coverBitmap.config == Bitmap.Config.HARDWARE
-            ) {
+            val sourceBmp = if (coverBitmap.config == Bitmap.Config.HARDWARE) {
                 coverBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
             } else {
                 coverBitmap

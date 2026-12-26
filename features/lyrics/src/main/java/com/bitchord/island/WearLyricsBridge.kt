@@ -57,6 +57,7 @@ class WearLyricsBridge(context: Context) : MessageClient.OnMessageReceivedListen
             }
     )
 
+    @Volatile
     private var publishTrackJob: Job? = null
 
     @Volatile private var watchActiveUntilMs: Long = 0L
@@ -79,6 +80,7 @@ class WearLyricsBridge(context: Context) : MessageClient.OnMessageReceivedListen
 
     fun release() {
         publishTrackJob?.cancel()
+        mainHandler.removeCallbacksAndMessages(null)
         scope.cancel()
         try {
             messageClient.removeListener(this)
@@ -270,7 +272,7 @@ class WearLyricsBridge(context: Context) : MessageClient.OnMessageReceivedListen
                 mainHandler.post {
                     val title = LyricsPlaybackStore.title.value
                     val artist = LyricsPlaybackStore.artist.value
-                    val currentKey = "$title|$artist"
+                    val currentKey = LyricsPlaybackStore.buildTrackQualityKey(title, artist)
                     if (title.isNotBlank()) {
                         if (currentKey == lastTrackKey && lastTrackJson.isNotEmpty()) {
                             dispatchTrackPayload(lastTrackJson, cachedArtBytes)

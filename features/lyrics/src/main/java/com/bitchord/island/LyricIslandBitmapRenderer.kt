@@ -13,7 +13,6 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.text.TextUtils
 import androidx.core.graphics.ColorUtils
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -188,13 +187,83 @@ object LyricIslandBitmapRenderer {
         val isHeld: Boolean = false
     )
 
-    private data class PixelSegment(
+    internal data class PixelSegment(
         var x0: Int,
         var x1: Int,
         var startMs: Long,
         var endMs: Long,
         var isHeld: Boolean = false
     )
+
+    internal const val COALESCE_MIN_DUR_EARLY_MS = 360L
+    internal const val COALESCE_MIN_DUR_LATE_MS = 550L
+    internal const val COALESCE_LATE_OFFSET_MS = 1_800L
+    internal const val COALESCE_MAX_VOCAL_GAP_MS = 180L
+
+    /**
+     * Accorpa parole rapide adiacenti nella stessa riga visiva per restare entro la risoluzione
+     * affidabile dei bucket XML, preservando pause vocali reali (> 180 ms) e parole tenute (isHeld).
+     * Garantisce copertura contigua esatta [0, rowWidthPx] senza buchi.
+     */
+    internal fun coalesceRowSegmentsForXmlGrid(
+        input: List<PixelSegment>,
+        lineStartMs: Long,
+        rowWidthPx: Int
+    ): MutableList<PixelSegment> {
+        val safeW = rowWidthPx.coerceAtLeast(2)
+        if (input.isEmpty()) return mutableListOf()
+        val segments = input.mapTo(ArrayList(input.size)) {
+            PixelSegment(it.x0, it.x1, it.startMs, maxOf(it.endMs, it.startMs + 40L), it.isHeld)
+        }
+
+        fun normalizeCoverage() {
+            segments.removeAll { it.x1 <= it.x0 }
+            if (segments.isEmpty()) return
+            segments.first().x0 = 0
+            segments.last().x1 = safeW
+            for (i in 0 until segments.lastIndex) {
+                val minX1 = (segments[i].x0 + 2).coerceAtMost(safeW)
+                val maxX1 = (safeW - (segments.lastIndex - i) * 2).coerceAtLeast(minX1)
+                val snapped = (segments[i].x1 and 1.inv()).coerceIn(minX1, maxX1)
+                segments[i].x1 = snapped
+                segments[i + 1].x0 = snapped
+            }
+            segments.last().x1 = safeW
+        }
+
+        normalizeCoverage()
+        if (segments.size <= 1) return segments
+
+        var idx = 0
+        while (idx < segments.lastIndex) {
+            val curr = segments[idx]
+            val next = segments[idx + 1]
+            val gapMs = (next.startMs - curr.endMs).coerceAtLeast(0L)
+            val currDur = (curr.endMs - curr.startMs).coerceAtLeast(0L)
+            val nextDur = (next.endMs - next.startMs).coerceAtLeast(0L)
+            val minTargetDur = if ((curr.startMs - lineStartMs) >= COALESCE_LATE_OFFSET_MS) {
+                COALESCE_MIN_DUR_LATE_MS
+            } else {
+                COALESCE_MIN_DUR_EARLY_MS
+            }
+            val nextIsShortTail = (idx + 1 == segments.lastIndex) && nextDur < minTargetDur
+            val shouldCoalesce = !curr.isHeld &&
+                !next.isHeld &&
+                gapMs <= COALESCE_MAX_VOCAL_GAP_MS &&
+                (currDur < minTargetDur || nextIsShortTail)
+
+            if (shouldCoalesce) {
+                curr.x1 = next.x1
+                curr.endMs = maxOf(curr.endMs, next.endMs)
+                segments.removeAt(idx + 1)
+            } else {
+                idx++
+            }
+        }
+
+        normalizeCoverage()
+        return segments
+    }
 
     private data class RowBitmaps(
         val dim: Bitmap,
@@ -226,15 +295,109 @@ object LyricIslandBitmapRenderer {
     private const val UNSUNG_WORD_ALPHA_BYTE = 87 // round(0.34f * 255) (word-synced base layer)
     private const val LIT_WORD_ALPHA_BYTE = 250 // round(0.98f * 255) (word-synced highlight layer)
     private const val WORD_FEATHER_FRACTION = 0.18f // 15%–22% della larghezza parola
-    private const val ADJACENT_LINE_ALPHA_BYTE = 128 // opacita' ridotta e pulita per prev/next blurrate (~50%)
+    internal const val ADJACENT_LINE_ALPHA_BYTE = 106 // ~0.415f (range 0.38–0.44) per depth-of-field prev/next
+    private const val ADJACENT_LINE_SHARP_ALPHA_BYTE = 98 // ~0.384f quando blur=0%
+    private const val SUBTLE_LIT_BLOOM_ALPHA_BYTE = 92 // ~0.36f: bloom singola passata pulito (zero ombre sporche)
+    private const val HELD_LIT_BLOOM_ALPHA_BYTE = 148 // ~0.58f: aura piu' intensa per parole tenute (singola passata)
     private const val GLOW_RATIO = 6f / 34f
     private const val FEATHER_RATIO = 30f / 34f
 
+    private val BOLD_SANS_TYPEFACE: Typeface by lazy { Typeface.create("sans-serif", Typeface.BOLD) }
+    private val DST_IN_XFERMODE: PorterDuffXfermode by lazy { PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+    private val blurMaskFilterCache = java.util.concurrent.ConcurrentHashMap<Int, BlurMaskFilter>()
+    private val verticalFadeShaderCache = java.util.concurrent.ConcurrentHashMap<Long, LinearGradient>()
+    private val rightEdgeFadeShaderCache = java.util.concurrent.ConcurrentHashMap<Long, LinearGradient>()
+    private val cachedTextPaint = ThreadLocal.withInitial {
+        TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+            typeface = BOLD_SANS_TYPEFACE
+            letterSpacing = -0.015f
+            textScaleX = 1f
+        }
+    }
+    private val cachedMaskPaint = ThreadLocal.withInitial {
+        Paint(Paint.ANTI_ALIAS_FLAG)
+    }
+    private val PREV_FADE_COLORS = intArrayOf(0x88FFFFFF.toInt(), Color.WHITE, Color.WHITE)
+    private val NEXT_FADE_COLORS = intArrayOf(Color.WHITE, Color.WHITE, 0x88FFFFFF.toInt())
+    private val PREV_FADE_STOPS = floatArrayOf(0f, 0.44f, 1f)
+    private val NEXT_FADE_STOPS = floatArrayOf(0f, 0.56f, 1f)
+    private val SWEEP_FEATHER_LTR_COLORS = intArrayOf(Color.WHITE, 0xB8FFFFFF.toInt(), Color.TRANSPARENT)
+    private val SWEEP_FEATHER_RTL_COLORS = intArrayOf(Color.TRANSPARENT, 0xB8FFFFFF.toInt(), Color.WHITE)
+    private val SWEEP_FEATHER_STOPS = floatArrayOf(0f, 0.52f, 1f)
+
+    private fun obtainTextPaint(): TextPaint {
+        return cachedTextPaint.get()!!.apply {
+            typeface = BOLD_SANS_TYPEFACE
+            letterSpacing = -0.015f
+            textScaleX = 1f
+            shader = null
+            maskFilter = null
+            clearShadowLayer()
+        }
+    }
+
+    private fun obtainMaskPaint(): Paint {
+        return cachedMaskPaint.get()!!.apply {
+            xfermode = DST_IN_XFERMODE
+            shader = null
+        }
+    }
+
+    private fun obtainVerticalFadeShader(isPrev: Boolean, bmpH: Int): LinearGradient {
+        val key = (if (isPrev) 1L else 0L) shl 32 or (bmpH.toLong() and 0xFFFFFFFFL)
+        return verticalFadeShaderCache.getOrPut(key) {
+            LinearGradient(
+                0f,
+                0f,
+                0f,
+                bmpH.toFloat(),
+                if (isPrev) PREV_FADE_COLORS else NEXT_FADE_COLORS,
+                if (isPrev) PREV_FADE_STOPS else NEXT_FADE_STOPS,
+                Shader.TileMode.CLAMP
+            )
+        }
+    }
+
+    private fun obtainRightEdgeFadeShader(fadeStartX: Float, fadeEndX: Float): LinearGradient {
+        val key = (fadeStartX.roundToInt().toLong() shl 32) or (fadeEndX.roundToInt().toLong() and 0xFFFFFFFFL)
+        return rightEdgeFadeShaderCache.getOrPut(key) {
+            LinearGradient(
+                fadeStartX,
+                0f,
+                fadeEndX,
+                0f,
+                Color.WHITE,
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
+        }
+    }
+
+    private fun obtainBlurMaskFilter(radius: Float): BlurMaskFilter {
+        val safeRadius = radius.coerceAtLeast(0.25f)
+        val key = (safeRadius * 100f).roundToInt()
+        return blurMaskFilterCache.getOrPut(key) {
+            BlurMaskFilter(safeRadius, BlurMaskFilter.Blur.NORMAL)
+        }
+    }
+
+    @Volatile
+    private var cachedLitColorInput: Int = Int.MIN_VALUE
+    @Volatile
+    private var cachedLitColorPair: Pair<Int, Int>? = null
+
     private fun deriveAlbumLitColors(activeColor: Int): Pair<Int, Int> {
+        val prevPair = cachedLitColorPair
+        if (prevPair != null && cachedLitColorInput == activeColor) {
+            return prevPair
+        }
         val baseHsl = FloatArray(3)
         ColorUtils.colorToHSL(activeColor, baseHsl)
         if (baseHsl[1] < 0.08f) {
-            return Color.WHITE to Color.WHITE
+            return (Color.WHITE to Color.WHITE).also {
+                cachedLitColorInput = activeColor
+                cachedLitColorPair = it
+            }
         }
         val accentHsl = floatArrayOf(
             baseHsl[0],
@@ -257,10 +420,27 @@ object LyricIslandBitmapRenderer {
         if (bloomHsl[2] < 0.85f) bloomHsl[2] = 0.85f
         val bloomColor = ColorUtils.HSLToColor(bloomHsl)
 
-        return litTextColor to bloomColor
+        return (litTextColor to bloomColor).also {
+            cachedLitColorInput = activeColor
+            cachedLitColorPair = it
+        }
     }
 
-    private val AUTO_FIT_SIZES_SP = floatArrayOf(PRIMARY_BASE_TEXT_SIZE_SP, PRIMARY_WRAPPED_TEXT_SIZE_SP)
+    internal val AUTO_FIT_SIZES_SP = floatArrayOf(
+        PRIMARY_BASE_TEXT_SIZE_SP,
+        PRIMARY_WRAPPED_TEXT_SIZE_SP,
+        13.8f,
+        13.0f,
+        12.2f,
+        11.4f,
+        10.6f,
+        9.8f,
+        9.2f,
+        8.6f
+    )
+    private const val MIN_AUTO_FIT_TEXT_SIZE_SP = 8.6f
+    internal const val HARD_MIN_AUTO_FIT_TEXT_SIZE_SP = 6.2f
+    private const val AUTO_FIT_STEP_DOWN_SP = 0.6f
 
     private const val BLUR_CACHE_CAPACITY = 24
     private const val ADAPTIVE_POOL_SIZE = 3
@@ -342,7 +522,7 @@ object LyricIslandBitmapRenderer {
         maxLines: Int = 2,
         maxHeightPx: Int = (64f * EFF_DENSITY).roundToInt()
     ): StaticLayout {
-        textPaint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        textPaint.typeface = BOLD_SANS_TYPEFACE
         textPaint.letterSpacing = -0.015f
         textPaint.textScaleX = 1f
         for (sp in candidateSizesSp) {
@@ -357,12 +537,27 @@ object LyricIslandBitmapRenderer {
                 return probe
             }
         }
-        textPaint.textSize = candidateSizesSp.last() * EFF_DENSITY
+        var stepSp = ((candidateSizesSp.lastOrNull() ?: PRIMARY_WRAPPED_TEXT_SIZE_SP) - AUTO_FIT_STEP_DOWN_SP)
+        while (stepSp >= HARD_MIN_AUTO_FIT_TEXT_SIZE_SP - 0.05f) {
+            val clampedSp = stepSp.coerceAtLeast(HARD_MIN_AUTO_FIT_TEXT_SIZE_SP)
+            textPaint.textSize = clampedSp * EFF_DENSITY
+            val probe = StaticLayout.Builder
+                .obtain(displayText, 0, displayText.length, textPaint, maxWidthPx)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(0f, 1.0f)
+                .setIncludePad(false)
+                .build()
+            if (probe.lineCount <= maxLines && probe.height <= maxHeightPx) {
+                return probe
+            }
+            if (clampedSp <= HARD_MIN_AUTO_FIT_TEXT_SIZE_SP) break
+            stepSp -= AUTO_FIT_STEP_DOWN_SP
+        }
+        textPaint.textSize = HARD_MIN_AUTO_FIT_TEXT_SIZE_SP * EFF_DENSITY
         return StaticLayout.Builder
             .obtain(displayText, 0, displayText.length, textPaint, maxWidthPx)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setMaxLines(maxLines)
-            .setEllipsize(TextUtils.TruncateAt.END)
             .setLineSpacing(0f, 1.0f)
             .setIncludePad(false)
             .build()
@@ -540,45 +735,26 @@ object LyricIslandBitmapRenderer {
                 val gradEnd = gradStart + featherW
                 val fullyLit = state.fillProgress >= 0.999f
 
-                if (state.glowAlpha > 0.02f) {
-                    val glowAlphaByte = (state.glowAlpha * 95f * roleAlphaScale).roundToInt().coerceIn(0, 140)
-                    if (glowAlphaByte > 0) {
-                        val bloomDrawColor = ColorUtils.setAlphaComponent(albumBloomColor, glowAlphaByte)
-                        textPaint.clearShadowLayer()
-                        textPaint.maskFilter = BlurMaskFilter(glowBlurRadius, BlurMaskFilter.Blur.NORMAL)
-                        if (fullyLit) {
-                            textPaint.shader = null
-                            textPaint.color = bloomDrawColor
-                        } else {
-                            textPaint.color = Color.WHITE
-                            textPaint.shader = LinearGradient(
-                                gradStart,
-                                0f,
-                                gradEnd,
-                                0f,
-                                bloomDrawColor,
-                                Color.TRANSPARENT,
-                                Shader.TileMode.CLAMP
-                            )
-                        }
-                        canvas.drawText(box.text, box.x, box.baselineY, textPaint)
-                    }
-                }
-
+                // Singola passata bloom pulita via setShadowLayer (zero doppia passata, zero ombre sporche)
                 textPaint.maskFilter = null
-                textPaint.setShadowLayer(1.2f * EFF_DENSITY, 0f, 0.7f * EFF_DENSITY, 0x55000000)
+                val wordBloomAlpha = (SUBTLE_LIT_BLOOM_ALPHA_BYTE * roleAlphaScale * (0.45f + 0.55f * state.glowAlpha))
+                    .roundToInt()
+                    .coerceIn(24, 150)
+                val wordBloomColor = ColorUtils.setAlphaComponent(albumBloomColor, wordBloomAlpha)
+                textPaint.setShadowLayer(glowBlurRadius, 0f, 0f, wordBloomColor)
                 if (fullyLit) {
                     textPaint.shader = null
                     textPaint.color = highlightColor
                 } else {
+                    val midHighlightColor = ColorUtils.setAlphaComponent(litColor, (highlightAlpha * 0.72f).roundToInt().coerceIn(0, 255))
                     textPaint.color = Color.WHITE
                     textPaint.shader = LinearGradient(
                         gradStart,
                         0f,
                         gradEnd,
                         0f,
-                        highlightColor,
-                        Color.TRANSPARENT,
+                        intArrayOf(highlightColor, midHighlightColor, Color.TRANSPARENT),
+                        SWEEP_FEATHER_STOPS,
                         Shader.TileMode.CLAMP
                     )
                 }
@@ -610,7 +786,7 @@ object LyricIslandBitmapRenderer {
         albumBloomColor: Int
     ): Pair<Float, Float> {
         val safeMaxW = (bmpWidth - padX * 2).coerceAtLeast(120)
-        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+        val textPaint = obtainTextPaint()
         val fixedSizes = floatArrayOf(fontSizeSp, (fontSizeSp - 0.6f).coerceAtLeast(9.0f))
         val layout = buildMultiLineAutoFitLayout(
             displayText = displayText,
@@ -691,9 +867,9 @@ object LyricIslandBitmapRenderer {
             (textLeftEdge + (fittedW + featherFront) * progress).coerceIn(textLeftEdge, textRightEdge + featherFront)
         }
 
-        // 2. Passata illuminata con feather LTR o RTL (TileMode.CLAMP)
+        // 2. Passata illuminata con feather LTR o RTL (TileMode.CLAMP) + bloom singola passata pulito
         if (progress > 0.001f) {
-            val glowBlurRadius = (textPaint.textSize * (3.5f / 34f)).coerceAtLeast(1f)
+            val glowBlurRadius = (textPaint.textSize * (3.2f / 34f)).coerceIn(1.2f, 2.8f)
             val softBloomColor = ColorUtils.setAlphaComponent(albumBloomColor, bloomAlpha)
             val litDrawColor = ColorUtils.setAlphaComponent(litColor, litAlpha)
             val rTop = bandTop
@@ -703,13 +879,9 @@ object LyricIslandBitmapRenderer {
                 canvas.save()
                 canvas.clipRect(0f, rTop, bmpWidth.toFloat(), rBot)
                 canvas.translate(textLeftEdge - lineLeft, offsetY)
-                textPaint.clearShadowLayer()
-                textPaint.color = softBloomColor
-                textPaint.maskFilter = BlurMaskFilter(glowBlurRadius, BlurMaskFilter.Blur.NORMAL)
-                layout.draw(canvas)
                 textPaint.maskFilter = null
                 textPaint.color = litDrawColor
-                textPaint.setShadowLayer(1.6f * EFF_DENSITY, 0f, 0.8f * EFF_DENSITY, 0x66000000)
+                textPaint.setShadowLayer(glowBlurRadius, 0f, 0f, softBloomColor)
                 layout.draw(canvas)
                 canvas.restore()
             } else {
@@ -717,10 +889,10 @@ object LyricIslandBitmapRenderer {
                 canvas.clipRect(0f, rTop, bmpWidth.toFloat(), rBot)
                 canvas.save()
                 canvas.translate(textLeftEdge - lineLeft, offsetY)
-                // Strofa attiva nitida e cristallina (zero blur indesiderato sul testo attivo)
+                // Strofa attiva nitida con bloom singola passata pulito (zero doppia passata sporca)
                 textPaint.maskFilter = null
                 textPaint.color = litDrawColor
-                textPaint.setShadowLayer(1.2f * EFF_DENSITY, 0f, 0.7f * EFF_DENSITY, 0x55000000)
+                textPaint.setShadowLayer(glowBlurRadius, 0f, 0f, softBloomColor)
                 layout.draw(canvas)
                 canvas.restore()
 
@@ -732,8 +904,8 @@ object LyricIslandBitmapRenderer {
                         0f,
                         edgeX + featherFront,
                         0f,
-                        Color.TRANSPARENT,
-                        Color.WHITE,
+                        SWEEP_FEATHER_RTL_COLORS,
+                        SWEEP_FEATHER_STOPS,
                         Shader.TileMode.CLAMP
                     )
                 } else {
@@ -742,13 +914,12 @@ object LyricIslandBitmapRenderer {
                         0f,
                         edgeX + featherBack,
                         0f,
-                        Color.WHITE,
-                        Color.TRANSPARENT,
+                        SWEEP_FEATHER_LTR_COLORS,
+                        SWEEP_FEATHER_STOPS,
                         Shader.TileMode.CLAMP
                     )
                 }
-                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                val maskPaint = obtainMaskPaint().apply {
                     this.shader = shader
                 }
                 canvas.drawRect(0f, rTop, bmpWidth.toFloat(), rBot, maskPaint)
@@ -946,12 +1117,12 @@ object LyricIslandBitmapRenderer {
             bandColor: Int,
             allowTwoVisualRows: Boolean = false
         ): Pair<List<TimedSlice>, List<TimedSlice>?> {
-            val (litColor, _) = deriveAlbumLitColors(bandColor)
+            val (litColor, albumBloomColor) = deriveAlbumLitColors(bandColor)
             val displayText = line.fullText.trim()
             val topPad = (topPadDp * EFF_DENSITY).roundToInt()
             val botPad = (botPadDp * EFF_DENSITY).roundToInt()
             val safeMaxW = CONTENT_WIDTH_PX.coerceAtLeast(120)
-            val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+            val textPaint = obtainTextPaint()
             val maxHForBand = if (allowTwoVisualRows) (56f * EFF_DENSITY).roundToInt() else (32f * EFF_DENSITY).roundToInt()
             val layout = buildMultiLineAutoFitLayout(
                 displayText = displayText,
@@ -968,6 +1139,9 @@ object LyricIslandBitmapRenderer {
             val litBaseByte = if (isWordSyncedBand) LIT_WORD_ALPHA_BYTE else 255
             val unsungAlpha = (unsungBaseByte * roleAlphaScale).roundToInt().coerceIn(40, 255)
             val litAlpha = (litBaseByte * roleAlphaScale).roundToInt().coerceIn(96, 255)
+            val bandBloomAlpha = (SUBTLE_LIT_BLOOM_ALPHA_BYTE * roleAlphaScale).roundToInt().coerceIn(28, 128)
+            val bandBloomColor = ColorUtils.setAlphaComponent(albumBloomColor, bandBloomAlpha)
+            val bandBloomRadius = (textPaint.textSize * (3.0f / 34f)).coerceIn(1.2f, 2.6f)
 
             val startMs = line.startMs
             val wordMaxEnd = if (line.hasWordTimestamps && line.words.isNotEmpty()) {
@@ -1017,7 +1191,7 @@ object LyricIslandBitmapRenderer {
                 litCanvas.translate(startX - lineLeft, (rTopPad - rowTop).toFloat())
                 textPaint.maskFilter = null
                 textPaint.color = ColorUtils.setAlphaComponent(litColor, litAlpha)
-                textPaint.setShadowLayer(1.2f * EFF_DENSITY, 0f, 0.7f * EFF_DENSITY, 0x55000000)
+                textPaint.setShadowLayer(bandBloomRadius, 0f, 0f, bandBloomColor)
                 layout.draw(litCanvas)
                 litCanvas.restore()
 
@@ -1094,7 +1268,7 @@ object LyricIslandBitmapRenderer {
                 val lc = Canvas(litBmp)
                 textPaint.maskFilter = null
                 textPaint.color = ColorUtils.setAlphaComponent(litColor, litAlpha)
-                textPaint.setShadowLayer(1.2f * EFF_DENSITY, 0f, 0.7f * EFF_DENSITY, 0x55000000)
+                textPaint.setShadowLayer(bandBloomRadius, 0f, 0f, bandBloomColor)
                 lc.save(); lc.translate(padX.toFloat(), topPad.toFloat()); layout.draw(lc); lc.restore()
                 return listOf(TimedSlice(dimBmp, litBmp, startMs, endMs, isHeld = false, isRtl = false)) to null
             }
@@ -1201,9 +1375,14 @@ object LyricIslandBitmapRenderer {
         }
     }
 
-    private fun buildBalancedTwoLineText(
+    /**
+     * Helper puro (testabile via JVM unit test) che bilancia una strofa su 2 righe
+     * minimizzando la differenza di larghezza tra riga 0 e riga 1 entro [maxWidthPx].
+     */
+    internal fun buildBalancedTwoLineText(
         displayText: String,
-        textPaint: TextPaint
+        maxWidthPx: Float,
+        measureText: (String) -> Float
     ): String {
         val clean = displayText.trim()
         if (!clean.contains(' ')) return clean
@@ -1214,9 +1393,9 @@ object LyricIslandBitmapRenderer {
         for (i in 1 until words.size) {
             val l0 = words.subList(0, i).joinToString(" ")
             val l1 = words.subList(i, words.size).joinToString(" ")
-            val w0 = textPaint.measureText(l0)
-            val w1 = textPaint.measureText(l1)
-            if (w0 <= CONTENT_WIDTH_PX && w1 <= CONTENT_WIDTH_PX) {
+            val w0 = measureText(l0)
+            val w1 = measureText(l1)
+            if (w0 <= maxWidthPx && w1 <= maxWidthPx) {
                 val diff = abs(w0 - w1)
                 if (diff < bestDiff) {
                     bestDiff = diff
@@ -1232,19 +1411,60 @@ object LyricIslandBitmapRenderer {
         }
     }
 
+    /**
+     * Helper puro (testabile via JVM unit test) che seleziona la massima dimensione font (`sp`)
+     * che permette alla riga attiva di stare entro [maxLines] e [maxHeightPx] senza mai troncare con `...`.
+     */
+    internal fun selectAutoFitSizeSp(
+        displayText: String,
+        candidateSizesSp: FloatArray = AUTO_FIT_SIZES_SP,
+        minSizeSp: Float = HARD_MIN_AUTO_FIT_TEXT_SIZE_SP,
+        maxLines: Int = 2,
+        maxHeightPx: Int = Int.MAX_VALUE,
+        stepDownSp: Float = AUTO_FIT_STEP_DOWN_SP,
+        measureLineCount: (sp: Float, text: String) -> Int,
+        measureHeightPx: (sp: Float, text: String) -> Int = { _, _ -> 0 }
+    ): Float {
+        for (sp in candidateSizesSp) {
+            val lc = measureLineCount(sp, displayText)
+            if (lc <= maxLines && measureHeightPx(sp, displayText) <= maxHeightPx) {
+                return sp
+            }
+        }
+        var stepSp = ((candidateSizesSp.lastOrNull() ?: MIN_AUTO_FIT_TEXT_SIZE_SP) - stepDownSp)
+        while (stepSp >= minSizeSp - 0.05f) {
+            val clampedSp = stepSp.coerceAtLeast(minSizeSp)
+            val lc = measureLineCount(clampedSp, displayText)
+            if (lc <= maxLines && measureHeightPx(clampedSp, displayText) <= maxHeightPx) {
+                return clampedSp
+            }
+            if (clampedSp <= minSizeSp) break
+            stepSp -= stepDownSp
+        }
+        return minSizeSp
+    }
+
+    private fun buildBalancedTwoLineText(
+        displayText: String,
+        textPaint: TextPaint
+    ): String = buildBalancedTwoLineText(
+        displayText = displayText,
+        maxWidthPx = CONTENT_WIDTH_PX.toFloat(),
+        measureText = { textPaint.measureText(it) }
+    )
+
     private fun buildAutoFitLayout(
         displayText: String,
         textPaint: TextPaint,
         @Suppress("UNUSED_PARAMETER") padY: Int = (2f * EFF_DENSITY).roundToInt()
     ): StaticLayout {
-        val boldSans = Typeface.create("sans-serif", Typeface.BOLD)
-        textPaint.typeface = boldSans
+        textPaint.typeface = BOLD_SANS_TYPEFACE
         textPaint.letterSpacing = -0.015f
         textPaint.textScaleX = 1f
         val maxActiveHeightPx = (62f * EFF_DENSITY).roundToInt()
         val twoLineTotalPadPx = (10f * EFF_DENSITY).roundToInt()
 
-        for (sp in AUTO_FIT_SIZES_SP) {
+        fun tryFitAtSize(sp: Float): StaticLayout? {
             textPaint.textSize = sp * EFF_DENSITY
             val probe = StaticLayout.Builder
                 .obtain(displayText, 0, displayText.length, textPaint, CONTENT_WIDTH_PX)
@@ -1274,15 +1494,29 @@ object LyricIslandBitmapRenderer {
                     return probe
                 }
             }
+            return null
         }
 
-        textPaint.textSize = AUTO_FIT_SIZES_SP.last() * EFF_DENSITY
+        for (sp in AUTO_FIT_SIZES_SP) {
+            tryFitAtSize(sp)?.let { return it }
+        }
+
+        // Continua a scalare dolcemente il font (textScaleX = 1f) per strofe molto lunghe:
+        // mai troncare con "..." e mai tagliare parole finali.
+        var stepSp = MIN_AUTO_FIT_TEXT_SIZE_SP - AUTO_FIT_STEP_DOWN_SP
+        while (stepSp >= HARD_MIN_AUTO_FIT_TEXT_SIZE_SP - 0.05f) {
+            val clampedSp = stepSp.coerceAtLeast(HARD_MIN_AUTO_FIT_TEXT_SIZE_SP)
+            tryFitAtSize(clampedSp)?.let { return it }
+            if (clampedSp <= HARD_MIN_AUTO_FIT_TEXT_SIZE_SP) break
+            stepSp -= AUTO_FIT_STEP_DOWN_SP
+        }
+
+        textPaint.textSize = HARD_MIN_AUTO_FIT_TEXT_SIZE_SP * EFF_DENSITY
         val balancedFallback = buildBalancedTwoLineText(displayText, textPaint)
         return StaticLayout.Builder
             .obtain(balancedFallback, 0, balancedFallback.length, textPaint, CONTENT_WIDTH_PX)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setMaxLines(2)
-            .setEllipsize(TextUtils.TruncateAt.END)
             .setLineSpacing(0f, 1.0f)
             .setIncludePad(false)
             .build()
@@ -1300,49 +1534,54 @@ object LyricIslandBitmapRenderer {
     ): Bitmap {
         val clampedBlurPercent = blurIntensityPercent.coerceIn(0, 150)
         val (adjTint, _) = deriveAlbumLitColors(tintColor)
-        val key = "$cacheKey|$CONTENT_WIDTH_PX|$isPrev|$compactMode|$clampedBlurPercent|$adjTint|$text"
+        val trimmed = text.trim()
+        val fontSizeSp = computeSymmetricAdjacentTextSizeSp(
+            activeLineCount = if (compactMode) 2 else 1
+        )
+        val padX = (3f * EFF_DENSITY).roundToInt()
+        val bmpW = CONTENT_WIDTH_PX + padX * 2
+        val bmpH = (fontSizeSp * 1.45f * EFF_DENSITY).roundToInt().coerceAtLeast((14f * EFF_DENSITY).roundToInt())
+
+        val key = if (trimmed.isEmpty()) {
+            "__empty__|$bmpW|$bmpH"
+        } else {
+            "$cacheKey|$CONTENT_WIDTH_PX|$isPrev|$compactMode|$clampedBlurPercent|$adjTint|$trimmed"
+        }
         synchronized(blurCacheLock) {
             blurCache[key]?.let { cached ->
                 if (!cached.isRecycled) return cached
             }
         }
 
-        val fontSizeSp = computeSymmetricAdjacentTextSizeSp(
-            activeLineCount = if (compactMode) 2 else 1
-        )
-        val fontSize = fontSizeSp * EFF_DENSITY
-        val blurRadius = (0.35f * (clampedBlurPercent / 100f)) * EFF_DENSITY
-        val padX = (3f * EFF_DENSITY).roundToInt()
-        val bmpW = CONTENT_WIDTH_PX + padX * 2
-        val bmpH = (fontSizeSp * 1.45f * EFF_DENSITY).roundToInt().coerceAtLeast((14f * EFF_DENSITY).roundToInt())
-
-        val trimmed = text.trim()
         if (trimmed.isEmpty()) {
-            return Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888).apply {
+            val emptyBmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888).apply {
                 this.density = TARGET_BITMAP_DENSITY
             }
+            synchronized(blurCacheLock) {
+                blurCache[key] = emptyBmp
+            }
+            return emptyBmp
         }
 
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        val fontSize = fontSizeSp * EFF_DENSITY
+        val blurRadius = (0.35f * (clampedBlurPercent / 100f)) * EFF_DENSITY
+
+        val paint = obtainTextPaint().apply {
             textSize = fontSize
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            letterSpacing = -0.015f
-            textScaleX = 1f
             if (blurRadius >= 0.25f) {
                 color = ColorUtils.setAlphaComponent(adjTint, ADJACENT_LINE_ALPHA_BYTE)
-                maskFilter = BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL)
+                maskFilter = obtainBlurMaskFilter(blurRadius)
             } else {
-                color = ColorUtils.setAlphaComponent(adjTint, 114)
+                color = ColorUtils.setAlphaComponent(adjTint, ADJACENT_LINE_SHARP_ALPHA_BYTE)
                 maskFilter = null
             }
-            setShadowLayer(1.2f * EFF_DENSITY, 0f, 0.8f * EFF_DENSITY, 0x44000000)
+            setShadowLayer(1.1f * EFF_DENSITY, 0f, 0.7f * EFF_DENSITY, 0x38000000)
         }
 
         val layout = StaticLayout.Builder
             .obtain(trimmed, 0, trimmed.length, paint, CONTENT_WIDTH_PX)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setMaxLines(1)
-            .setEllipsize(TextUtils.TruncateAt.END)
             .setIncludePad(false)
             .build()
 
@@ -1358,27 +1597,8 @@ object LyricIslandBitmapRenderer {
         canvas.restore()
 
         // Edge fade verticale simmetrico (prev sfuma sul bordo superiore esterno, next su quello inferiore)
-        val verticalFadeColors = if (isPrev) {
-            intArrayOf(0x99FFFFFF.toInt(), Color.WHITE, Color.WHITE)
-        } else {
-            intArrayOf(Color.WHITE, Color.WHITE, 0x99FFFFFF.toInt())
-        }
-        val verticalFadeStops = if (isPrev) {
-            floatArrayOf(0f, 0.42f, 1f)
-        } else {
-            floatArrayOf(0f, 0.58f, 1f)
-        }
-        val fadeMaskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-            shader = LinearGradient(
-                0f,
-                0f,
-                0f,
-                bmpH.toFloat(),
-                verticalFadeColors,
-                verticalFadeStops,
-                Shader.TileMode.CLAMP
-            )
+        val fadeMaskPaint = obtainMaskPaint().apply {
+            shader = obtainVerticalFadeShader(isPrev, bmpH)
         }
         canvas.drawRect(0f, 0f, bmpW.toFloat(), bmpH.toFloat(), fadeMaskPaint)
 
@@ -1387,15 +1607,7 @@ object LyricIslandBitmapRenderer {
         if (layout.getLineRight(0) >= CONTENT_WIDTH_PX - 12f * EFF_DENSITY || layout.getEllipsisCount(0) > 0) {
             val fadeEndX = (bmpW - padX).toFloat()
             val fadeStartX = (fadeEndX - rightEdgeFadeW).coerceAtLeast(padX.toFloat())
-            fadeMaskPaint.shader = LinearGradient(
-                fadeStartX,
-                0f,
-                fadeEndX,
-                0f,
-                Color.WHITE,
-                Color.TRANSPARENT,
-                Shader.TileMode.CLAMP
-            )
+            fadeMaskPaint.shader = obtainRightEdgeFadeShader(fadeStartX, fadeEndX)
             canvas.drawRect(fadeStartX, 0f, bmpW.toFloat(), bmpH.toFloat(), fadeMaskPaint)
         }
         canvas.restoreToCount(layerId)
@@ -1427,7 +1639,7 @@ object LyricIslandBitmapRenderer {
             return ActiveSweepResult(emptyBmp, 0, 0f, 0f)
         }
 
-        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+        val textPaint = obtainTextPaint()
         val layout = buildAutoFitLayout(displayText, textPaint, padY)
 
         val sungCharFloat: Float = if (line != null && line.hasWordTimestamps && line.words.isNotEmpty()) {
@@ -1546,8 +1758,8 @@ object LyricIslandBitmapRenderer {
         layout.draw(canvas)
         canvas.restore()
 
-        val glowBlurRadius = (textPaint.textSize * (3.5f / 34f)).coerceAtLeast(1f)
-        val softBloomColor = ColorUtils.setAlphaComponent(albumBloomColor, 85)
+        val glowBlurRadius = (textPaint.textSize * (3.2f / 34f)).coerceIn(1.2f, 2.8f)
+        val softBloomColor = ColorUtils.setAlphaComponent(albumBloomColor, SUBTLE_LIT_BLOOM_ALPHA_BYTE)
 
         for (r in 0 until activeRow) {
             val rTop = if (r == 0) 0f else (offsetY + layout.getLineTop(r)).coerceIn(0f, bmp.height.toFloat())
@@ -1555,15 +1767,10 @@ object LyricIslandBitmapRenderer {
             canvas.save()
             canvas.clipRect(0f, rTop, bmp.width.toFloat(), rBot)
             canvas.translate(padX.toFloat(), offsetY)
-            // Passata 1: soft bloom
-            textPaint.clearShadowLayer()
-            textPaint.color = softBloomColor
-            textPaint.maskFilter = BlurMaskFilter(glowBlurRadius, BlurMaskFilter.Blur.NORMAL)
-            layout.draw(canvas)
-            // Passata 2: cuore bianco puro nitido con leggero contrasto scuro
+            // Bloom singola passata pulito (M7.2j: zero doppia passata sporca)
             textPaint.maskFilter = null
             textPaint.color = litColor
-            textPaint.setShadowLayer(1.8f * EFF_DENSITY, 0f, 0.8f * EFF_DENSITY, 0x66000000)
+            textPaint.setShadowLayer(glowBlurRadius, 0f, 0f, softBloomColor)
             layout.draw(canvas)
             canvas.restore()
         }
@@ -1575,13 +1782,9 @@ object LyricIslandBitmapRenderer {
                 canvas.save()
                 canvas.clipRect(0f, rTop, bmp.width.toFloat(), rBot)
                 canvas.translate(padX.toFloat(), offsetY)
-                textPaint.clearShadowLayer()
-                textPaint.color = softBloomColor
-                textPaint.maskFilter = BlurMaskFilter(glowBlurRadius, BlurMaskFilter.Blur.NORMAL)
-                layout.draw(canvas)
                 textPaint.maskFilter = null
                 textPaint.color = litColor
-                textPaint.setShadowLayer(1.8f * EFF_DENSITY, 0f, 0.8f * EFF_DENSITY, 0x66000000)
+                textPaint.setShadowLayer(glowBlurRadius, 0f, 0f, softBloomColor)
                 layout.draw(canvas)
                 canvas.restore()
             } else {
@@ -1597,24 +1800,19 @@ object LyricIslandBitmapRenderer {
                 canvas.clipRect(0f, rTop, bmp.width.toFloat(), rBot)
                 canvas.save()
                 canvas.translate(padX.toFloat(), offsetY)
-                textPaint.clearShadowLayer()
-                textPaint.color = softBloomColor
-                textPaint.maskFilter = BlurMaskFilter(glowBlurRadius, BlurMaskFilter.Blur.NORMAL)
-                layout.draw(canvas)
                 textPaint.maskFilter = null
                 textPaint.color = litColor
-                textPaint.setShadowLayer(1.8f * EFF_DENSITY, 0f, 0.8f * EFF_DENSITY, 0x66000000)
+                textPaint.setShadowLayer(glowBlurRadius, 0f, 0f, softBloomColor)
                 layout.draw(canvas)
                 canvas.restore()
-                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                val maskPaint = obtainMaskPaint().apply {
                     shader = LinearGradient(
                         edgeX - featherBack,
                         0f,
                         edgeX + featherFront,
                         0f,
-                        Color.WHITE,
-                        Color.TRANSPARENT,
+                        SWEEP_FEATHER_LTR_COLORS,
+                        SWEEP_FEATHER_STOPS,
                         Shader.TileMode.CLAMP
                     )
                 }
@@ -1652,7 +1850,7 @@ object LyricIslandBitmapRenderer {
             )
         }
 
-        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+        val textPaint = obtainTextPaint()
         val layout = buildAutoFitLayout(displayText, textPaint, padY)
         val lineCount = layout.lineCount.coerceIn(1, 2)
 
@@ -1660,8 +1858,10 @@ object LyricIslandBitmapRenderer {
         val isWordSyncedRow = line != null && line.hasWordTimestamps && line.words.isNotEmpty()
         val rowDimAlpha = if (isWordSyncedRow) UNSUNG_WORD_ALPHA_BYTE else UNSUNG_ALPHA_BYTE
         val rowLitColor = if (isWordSyncedRow) ColorUtils.setAlphaComponent(litColor, LIT_WORD_ALPHA_BYTE) else litColor
-        val softBloomColor = ColorUtils.setAlphaComponent(albumBloomColor, 85)
-        val heldBloomColor = ColorUtils.setAlphaComponent(albumBloomColor, 125)
+        val softBloomColor = ColorUtils.setAlphaComponent(albumBloomColor, SUBTLE_LIT_BLOOM_ALPHA_BYTE)
+        val heldBloomColor = ColorUtils.setAlphaComponent(albumBloomColor, HELD_LIT_BLOOM_ALPHA_BYTE)
+        val subtleBloomRadius = (textPaint.textSize * (3.2f / 34f)).coerceIn(1.3f, 2.8f)
+        val heldBloomRadius = (textPaint.textSize * (4.8f / 34f)).coerceIn(2.0f, 4.0f)
         val singleRowPadY = (5f * EFF_DENSITY).roundToInt()
         val twoLineTopPad0 = (4f * EFF_DENSITY).roundToInt()
         val twoLineBotPad0 = (1f * EFF_DENSITY).roundToInt()
@@ -1669,7 +1869,7 @@ object LyricIslandBitmapRenderer {
         val twoLineBotPad1 = (4f * EFF_DENSITY).roundToInt()
         val heldPadX = (4f * EFF_DENSITY).roundToInt()
 
-        fun renderWholeRow(rowIdx: Int, rowPadX: Int = padX): RowBitmaps {
+        fun renderWholeRow(rowIdx: Int, rowPadX: Int = padX, needsHeldBitmap: Boolean = false): RowBitmaps {
             val left = layout.getLineLeft(rowIdx)
             val right = layout.getLineRight(rowIdx)
             val rowTextW = ceil(right - left).toInt().coerceIn(24, CONTENT_WIDTH_PX)
@@ -1705,9 +1905,6 @@ object LyricIslandBitmapRenderer {
             val litBmp = Bitmap.createBitmap(safeBmpW, bmpH, Bitmap.Config.ARGB_8888).apply {
                 this.density = TARGET_BITMAP_DENSITY
             }
-            val litHeldBmp = Bitmap.createBitmap(safeBmpW, bmpH, Bitmap.Config.ARGB_8888).apply {
-                this.density = TARGET_BITMAP_DENSITY
-            }
 
             val clipTop = if (lineCount > 1) (topPad - 1).toFloat().coerceAtLeast(0f) else 0f
             val clipBot = if (lineCount > 1) (topPad + rowH + 1).toFloat().coerceAtMost(bmpH.toFloat()) else bmpH.toFloat()
@@ -1727,31 +1924,33 @@ object LyricIslandBitmapRenderer {
             litCanvas.save()
             litCanvas.clipRect(0f, clipTop, safeBmpW.toFloat(), clipBot)
             litCanvas.translate(rowPadX - left, (topPad - rowTop).toFloat())
-            // Strofa attiva nitida e cristallina (zero blur spurio; il bloom resta solo su litHeldBmp)
+            // Bloom singola passata pulito (M7.2j): zero doppia passata, zero ombre scure nei 3 layer feather
             textPaint.textScaleX = 1f
             textPaint.maskFilter = null
             textPaint.color = rowLitColor
-            textPaint.setShadowLayer(1.3f * EFF_DENSITY, 0f, 0.7f * EFF_DENSITY, 0x55000000)
+            textPaint.setShadowLayer(subtleBloomRadius, 0f, 0f, softBloomColor)
             layout.draw(litCanvas)
             litCanvas.restore()
 
-            val heldBloomRadius = (textPaint.textSize * (5.0f / 34f)).coerceAtLeast(1.5f)
-            val heldCanvas = Canvas(litHeldBmp)
-            heldCanvas.save()
-            heldCanvas.clipRect(0f, clipTop, safeBmpW.toFloat(), clipBot)
-            heldCanvas.translate(rowPadX - left, (topPad - rowTop).toFloat())
-            // Passata 1: singola passata bloom pulita e cristallina
-            textPaint.textScaleX = 1f
-            textPaint.clearShadowLayer()
-            textPaint.color = heldBloomColor
-            textPaint.maskFilter = BlurMaskFilter(heldBloomRadius, BlurMaskFilter.Blur.NORMAL)
-            layout.draw(heldCanvas)
-            // Passata 2: testo pieno nitido tinta album chiara
-            textPaint.maskFilter = null
-            textPaint.color = rowLitColor
-            textPaint.setShadowLayer(1.8f * EFF_DENSITY, 0f, 0.8f * EFF_DENSITY, 0x66000000)
-            layout.draw(heldCanvas)
-            heldCanvas.restore()
+            val litHeldBmp = if (needsHeldBitmap) {
+                val heldBmp = Bitmap.createBitmap(safeBmpW, bmpH, Bitmap.Config.ARGB_8888).apply {
+                    this.density = TARGET_BITMAP_DENSITY
+                }
+                val heldCanvas = Canvas(heldBmp)
+                heldCanvas.save()
+                heldCanvas.clipRect(0f, clipTop, safeBmpW.toFloat(), clipBot)
+                heldCanvas.translate(rowPadX - left, (topPad - rowTop).toFloat())
+                // Bloom singola passata elevato per parole tenute (zero doppia passata sporca)
+                textPaint.textScaleX = 1f
+                textPaint.maskFilter = null
+                textPaint.color = rowLitColor
+                textPaint.setShadowLayer(heldBloomRadius, 0f, 0f, heldBloomColor)
+                layout.draw(heldCanvas)
+                heldCanvas.restore()
+                heldBmp
+            } else {
+                litBmp
+            }
 
             return RowBitmaps(dimBmp, litBmp, litHeldBmp, left)
         }
@@ -1793,13 +1992,14 @@ object LyricIslandBitmapRenderer {
                 return listOf(TimedSlice(rowDim, rowLit, s, e))
             }
 
-            segments.first().x0 = 0
-            segments.last().x1 = rowBmpW
-            for (i in 0 until segments.lastIndex) {
-                val snapped = (segments[i].x1 and 1.inv()).coerceIn(segments[i].x0, rowBmpW)
-                segments[i].x1 = snapped
-                segments[i + 1].x0 = snapped
-            }
+            val lineStartAnchorMs = line?.startMs ?: segments.first().startMs
+            val coalesced = coalesceRowSegmentsForXmlGrid(
+                input = segments,
+                lineStartMs = lineStartAnchorMs,
+                rowWidthPx = rowBmpW
+            )
+            segments.clear()
+            segments.addAll(coalesced)
 
             fun mergeCost(a: PixelSegment, b: PixelSegment): Float {
                 val gapMs = (b.startMs - a.endMs).coerceAtLeast(0L).toFloat()
@@ -1903,6 +2103,19 @@ object LyricIslandBitmapRenderer {
                     segments[i].startMs = segments[i - 1].endMs
                     segments[i].endMs = maxOf(segments[i].endMs, segments[i].startMs + 80L)
                 }
+            }
+
+            // Garantisci copertura contigua esatta [0, rowBmpW] dopo tutti i merge
+            if (segments.isNotEmpty()) {
+                segments.first().x0 = 0
+                for (i in 0 until segments.lastIndex) {
+                    val minX1 = (segments[i].x0 + 2).coerceAtMost(rowBmpW)
+                    val maxX1 = (rowBmpW - (segments.lastIndex - i) * 2).coerceAtLeast(minX1)
+                    val snapped = (segments[i].x1 and 1.inv()).coerceIn(minX1, maxX1)
+                    segments[i].x1 = snapped
+                    segments[i + 1].x0 = snapped
+                }
+                segments.last().x1 = rowBmpW
             }
 
             if (segments.size == 1) {
@@ -2089,14 +2302,14 @@ object LyricIslandBitmapRenderer {
                     val r0End = layout.getLineVisibleEnd(0).coerceAtLeast(r0Start + 1)
                     val r0HasHeld = tokens.any { it.isHeld && it.charEnd > r0Start && it.charStart < r0End }
                     val r0PadX = if (r0HasHeld) heldPadX else padX
-                    val r0Bitmaps = renderWholeRow(0, r0PadX)
+                    val r0Bitmaps = renderWholeRow(0, r0PadX, needsHeldBitmap = r0HasHeld)
                     val row0Slices = buildSlicesForRow(0, tokens, r0Bitmaps, r0PadX)
                     val row1SlicesRaw = if (lineCount > 1) {
                         val r1Start = layout.getLineStart(1)
                         val r1End = layout.getLineVisibleEnd(1).coerceAtLeast(r1Start + 1)
                         val r1HasHeld = tokens.any { it.isHeld && it.charEnd > r1Start && it.charStart < r1End }
                         val r1PadX = if (r1HasHeld) heldPadX else padX
-                        val r1Bitmaps = renderWholeRow(1, r1PadX)
+                        val r1Bitmaps = renderWholeRow(1, r1PadX, needsHeldBitmap = r1HasHeld)
                         buildSlicesForRow(1, tokens, r1Bitmaps, r1PadX)
                     } else {
                         null

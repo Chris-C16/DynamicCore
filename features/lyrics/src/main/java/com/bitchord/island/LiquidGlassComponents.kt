@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.RenderEffect
+import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.hardware.display.DisplayManager
 import android.net.Uri
@@ -32,9 +33,9 @@ import androidx.compose.animation.core.EaseInOutCubic
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -75,8 +76,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -92,6 +91,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -100,6 +100,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -162,7 +163,7 @@ import kotlin.math.roundToLong
 import kotlin.math.sin
 
 // ------------------------------------------------------------
-// 1. Diagnostica & Blocco Frame Rate Reale (30 / 60 / 120 FPS — Default 60)
+// 1. Diagnostica & Blocco Frame Rate Reale (30 / 60 / 120 FPS â€” Default 60)
 // ------------------------------------------------------------
 
 private object LiquidGlassDiagnostics {
@@ -275,7 +276,7 @@ private fun selectDesiredDisplayMode(display: Display?, targetFps: Int): Display
             if (closest30 != null && closest30.refreshRate <= 35f) {
                 closest30
             } else {
-                // 60 Hz è divisore esatto di 30 FPS (mai 120 Hz)
+                // 60 Hz Ã¨ divisore esatto di 30 FPS (mai 120 Hz)
                 pool.minByOrNull { abs(it.refreshRate - 60f) }
             }
         } else {
@@ -512,8 +513,8 @@ private fun readActiveDisplayHz(context: Context): Int {
 
 /**
  * Telemetria in tempo reale per `Impostazioni & Stato`:
- * mantiene vivo un ciclo leggero di invalidazione View (solo mentre il modale è visibile)
- * così `AppFrameRateTracker` misura gli FPS effettivamente renderizzati dall'app sotto il pacer
+ * mantiene vivo un ciclo leggero di invalidazione View (solo mentre il modale Ã¨ visibile)
+ * cosÃ¬ `AppFrameRateTracker` misura gli FPS effettivamente renderizzati dall'app sotto il pacer
  * e `displayHz` legge la frequenza hardware attiva del pannello.
  */
 @Composable
@@ -583,9 +584,9 @@ private data class GlassShapeSpec(
 )
 
 private fun safeBlurRenderEffect(radiusPx: Float): androidx.compose.ui.graphics.RenderEffect? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || radiusPx <= 0.5f) return null
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || radiusPx < 0.5f) return null
     return try {
-        RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP).asComposeRenderEffect()
+        RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.DECAL).asComposeRenderEffect()
     } catch (t: Throwable) {
         Log.e("LiquidGlass", "createBlurEffect failed: ${t.message}", t)
         null
@@ -620,6 +621,22 @@ private val GlassTextShadowStyle = TextStyle(
     )
 )
 
+private val IosGlassButtonConvexBrush = Brush.verticalGradient(
+    0.00f to Color.White.copy(alpha = 0.14f),
+    0.48f to Color.White.copy(alpha = 0.06f),
+    1.00f to Color.White.copy(alpha = 0.03f)
+)
+private val SplashBackdropBrush = Brush.verticalGradient(
+    listOf(Color(0xFF15122B), Color(0xFF0B0A16), Color(0xFF06060C))
+)
+private val SplashIconShape = RoundedCornerShape(30.dp)
+private val PlayerCoverShape = RoundedCornerShape(10.dp)
+private val PlayerCtaShape = RoundedCornerShape(50.dp)
+private val PlayerDockShape = RoundedCornerShape(30.dp)
+private val PlayerSyncChipShape = RoundedCornerShape(15.dp)
+private val PlayerMenuShape = RoundedCornerShape(26.dp)
+private val PlayerMenuItemShape = RoundedCornerShape(18.dp)
+
 fun Modifier.iosGlassButton(
     shape: Shape = CircleShape,
     elevated: Boolean = false,
@@ -629,15 +646,10 @@ fun Modifier.iosGlassButton(
     val token = if (elevated) LiquidGlassTokens.ClearGlass else LiquidGlassTokens.RegularGlass
     val resolvedTint = if (tintColor != Color.Transparent) tintColor else token.tintColor
     val specularAlpha = if (pressed) 0.95f else token.specularAlpha.coerceAtLeast(0.65f)
-    val convexLensBrush = Brush.verticalGradient(
-        0.00f to Color.White.copy(alpha = 0.14f),
-        0.48f to Color.White.copy(alpha = 0.06f),
-        1.00f to Color.White.copy(alpha = 0.03f)
-    )
     return this
         .clip(shape)
         .background(resolvedTint, shape)
-        .background(convexLensBrush, shape)
+        .background(IosGlassButtonConvexBrush, shape)
         .then(
             if (pressed) Modifier.background(Color.White.copy(alpha = 0.22f), shape)
             else Modifier
@@ -791,21 +803,44 @@ fun rememberDynamicFont(): FontFamily {
 // 5. Sfondo Vivido ad Alto Contrasto per Rifrazione Liquid Glass
 // ------------------------------------------------------------
 private val LyricCurve = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
-private const val LyricSettleDurationMs = 400
+private const val LyricSettleDurationMs = 360
 private const val UnsungTextAlpha = 0.42f
 private const val InactiveRowScale = 0.98f
 private const val PressedRowScale = 0.96f
-private const val WaveStaggerRows = 3
-private const val WaveStaggerStep = 0.06f
 private val RowGlowInset = 10.dp
-private val SweepFeatherWidth = 30.dp
-private val WordLiftHeight = 2.dp
 private val TopEdgeFadeHeight = 56.dp
 private val BottomEdgeFadeHeight = 68.dp
 private val BottomNavCutoff = 94.dp
 
-private val PhoneDepthAlpha = floatArrayOf(1f, 0.72f, 0.58f, 0.46f, 0.36f, 0.28f)
-private val PhoneDepthBlur = arrayOf(0.dp, 1.0.dp, 1.6.dp, 2.4.dp, 3.2.dp, 3.8.dp)
+private const val AMBIENT_MESH_AGSL = """
+    uniform float2 uResolution;
+    uniform float uTime;
+    uniform float3 uPrimary;
+    uniform float3 uSecondary;
+    uniform float3 uAccent;
+
+    half4 main(float2 fragCoord) {
+        float2 uv = fragCoord / max(uResolution, float2(1.0));
+        float2 c1 = float2(0.28 + 0.18 * sin(uTime * 0.7), 0.26 + 0.16 * cos(uTime * 0.55));
+        float2 c2 = float2(0.74 + 0.16 * cos(uTime * 0.6), 0.68 + 0.18 * sin(uTime * 0.45));
+        float2 c3 = float2(0.50 + 0.20 * sin(uTime * 0.4 + 1.8), 0.48 + 0.18 * cos(uTime * 0.65 + 0.9));
+
+        float d1 = length(uv - c1);
+        float d2 = length(uv - c2);
+        float d3 = length(uv - c3);
+
+        float w1 = smoothstep(0.95, 0.05, d1);
+        float w2 = smoothstep(0.90, 0.05, d2);
+        float w3 = smoothstep(0.82, 0.05, d3);
+
+        float3 baseCol = mix(uSecondary * 0.52, uPrimary * 0.68, clamp(uv.y * 0.75 + 0.15, 0.0, 1.0));
+        baseCol = mix(baseCol, uPrimary * 0.92, w1 * 0.58);
+        baseCol = mix(baseCol, uAccent * 0.85, w2 * 0.48);
+        baseCol = mix(baseCol, uSecondary * 0.88, w3 * 0.36);
+
+        return half4(half3(clamp(baseCol, 0.0, 1.0)), 1.0);
+    }
+"""
 
 private val CoverContrastScrim = Brush.verticalGradient(
     0.0f to Color.Black.copy(alpha = 0.34f),
@@ -900,14 +935,56 @@ fun LiquidAmbientBackground(
         }
     }
 
+    val animPrimary by animateColorAsState(
+        targetValue = palette.primary,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "ambientPrimary"
+    )
+    val animSecondary by animateColorAsState(
+        targetValue = palette.secondary,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "ambientSecondary"
+    )
+    val animAccent by animateColorAsState(
+        targetValue = palette.accent,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "ambientAccent"
+    )
+
+    val ambientTransition = rememberInfiniteTransition(label = "ambientBreath")
+    val breathPhase by ambientTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 18_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "ambientBreathPhase"
+    )
+
+    val agslShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(AMBIENT_MESH_AGSL) }.getOrNull()
+        } else {
+            null
+        }
+    }
+    val agslBrush = remember(agslShader) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && agslShader != null) {
+            ShaderBrush(agslShader)
+        } else {
+            null
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF121212))
+            .background(Color(0xFF101014))
     ) {
         Crossfade(
             targetState = blurred,
-            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
             label = "coverBackdropFade"
         ) { bmp ->
             if (bmp != null) {
@@ -919,21 +996,62 @@ fun LiquidAmbientBackground(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(palette.secondary, palette.primary, Color(0xFF121212))
-                            )
-                        )
-                )
+                Box(modifier = Modifier.fillMaxSize().background(animSecondary))
             }
         }
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(brush = CoverContrastScrim)
-        }
+        // Respiro ambient dinamico (AGSL su API 33+, radial gradients cached su API < 33) â€” ZERO allocazioni in onDraw
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val useAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        agslShader != null && agslBrush != null
+                    val radius1 = size.maxDimension * 0.72f
+                    val radius2 = size.maxDimension * 0.64f
+                    val orb1Brush = if (!useAgsl) {
+                        Brush.radialGradient(
+                            colors = listOf(animPrimary.copy(alpha = 0.62f), Color.Transparent),
+                            center = Offset(size.width * 0.28f, size.height * 0.26f),
+                            radius = radius1.coerceAtLeast(1f)
+                        )
+                    } else null
+                    val orb2Brush = if (!useAgsl) {
+                        Brush.radialGradient(
+                            colors = listOf(animAccent.copy(alpha = 0.54f), Color.Transparent),
+                            center = Offset(size.width * 0.74f, size.height * 0.68f),
+                            radius = radius2.coerceAtLeast(1f)
+                        )
+                    } else null
+                    val meshAlpha = if (blurred != null) 0.52f else 0.92f
+
+                    onDrawBehind {
+                        val phase = breathPhase
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && agslShader != null && agslBrush != null) {
+                            agslShader.setFloatUniform("uResolution", size.width, size.height)
+                            agslShader.setFloatUniform("uTime", phase)
+                            agslShader.setFloatUniform("uPrimary", animPrimary.red, animPrimary.green, animPrimary.blue)
+                            agslShader.setFloatUniform("uSecondary", animSecondary.red, animSecondary.green, animSecondary.blue)
+                            agslShader.setFloatUniform("uAccent", animAccent.red, animAccent.green, animAccent.blue)
+                            drawRect(brush = agslBrush, alpha = meshAlpha)
+                        } else {
+                            val driftX = sin(phase.toDouble()).toFloat() * size.width * 0.08f
+                            val driftY = cos(phase.toDouble()).toFloat() * size.height * 0.06f
+                            if (orb1Brush != null) {
+                                translate(left = driftX, top = driftY) {
+                                    drawRect(brush = orb1Brush, alpha = meshAlpha)
+                                }
+                            }
+                            if (orb2Brush != null) {
+                                translate(left = -driftX, top = -driftY) {
+                                    drawRect(brush = orb2Brush, alpha = meshAlpha)
+                                }
+                            }
+                        }
+                        drawRect(brush = CoverContrastScrim)
+                    }
+                }
+        )
     }
 }
 
@@ -943,44 +1061,59 @@ private fun Modifier.verticalFadingEdges(
     bottomCutoff: Dp = BottomNavCutoff
 ): Modifier = this
     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
+    .drawWithCache {
         val visibleBottom = (size.height - bottomCutoff.toPx()).coerceAtLeast(0f)
-        clipRect(left = 0f, top = 0f, right = size.width, bottom = visibleBottom) {
-            this@drawWithContent.drawContent()
+        val topPx = topFade.toPx().coerceAtMost(visibleBottom * 0.45f)
+        val topBrush = if (topPx > 0f) {
+            Brush.verticalGradient(
+                0.00f to Color.Transparent,
+                0.28f to Color.Transparent,
+                0.64f to Color.Black.copy(alpha = 0.55f),
+                1.00f to Color.Black,
+                startY = 0f,
+                endY = topPx
+            )
+        } else {
+            null
+        }
+        val topSize = Size(size.width, topPx)
 
-            val topPx = topFade.toPx().coerceAtMost(visibleBottom * 0.45f)
-            if (topPx > 0f) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.00f to Color.Transparent,
-                        0.28f to Color.Transparent,
-                        0.64f to Color.Black.copy(alpha = 0.55f),
-                        1.00f to Color.Black,
-                        startY = 0f,
-                        endY = topPx
-                    ),
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, topPx),
-                    blendMode = BlendMode.DstIn
-                )
-            }
+        val botPx = bottomFade.toPx().coerceAtMost(visibleBottom * 0.45f)
+        val botStart = (visibleBottom - botPx).coerceAtLeast(0f)
+        val botBrush = if (botPx > 0f) {
+            Brush.verticalGradient(
+                0.00f to Color.Black,
+                0.45f to Color.Black.copy(alpha = 0.48f),
+                0.82f to Color.Transparent,
+                1.00f to Color.Transparent,
+                startY = botStart,
+                endY = visibleBottom
+            )
+        } else {
+            null
+        }
+        val botOffset = Offset(0f, botStart)
+        val botSize = Size(size.width, visibleBottom - botStart)
 
-            val botPx = bottomFade.toPx().coerceAtMost(visibleBottom * 0.45f)
-            if (botPx > 0f) {
-                val botStart = (visibleBottom - botPx).coerceAtLeast(0f)
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.00f to Color.Black,
-                        0.45f to Color.Black.copy(alpha = 0.48f),
-                        0.82f to Color.Transparent,
-                        1.00f to Color.Transparent,
-                        startY = botStart,
-                        endY = visibleBottom
-                    ),
-                    topLeft = Offset(0f, botStart),
-                    size = Size(size.width, visibleBottom - botStart),
-                    blendMode = BlendMode.DstIn
-                )
+        onDrawWithContent {
+            clipRect(left = 0f, top = 0f, right = size.width, bottom = visibleBottom) {
+                this@onDrawWithContent.drawContent()
+                if (topBrush != null) {
+                    drawRect(
+                        brush = topBrush,
+                        topLeft = Offset.Zero,
+                        size = topSize,
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+                if (botBrush != null) {
+                    drawRect(
+                        brush = botBrush,
+                        topLeft = botOffset,
+                        size = botSize,
+                        blendMode = BlendMode.DstIn
+                    )
+                }
             }
         }
     }
@@ -988,10 +1121,8 @@ private fun Modifier.verticalFadingEdges(
 private data class ScrollWaveState(
     val id: Int = 0,
     val deltaPx: Float = 0f,
-    val durationMs: Int = LyricSettleDurationMs
-) {
-    val totalSpanMs: Float get() = durationMs * (1f + WaveStaggerStep * WaveStaggerRows)
-}
+    val focusIndex: Int = 0
+)
 
 // ------------------------------------------------------------
 // 6. Icona Bolla Testi + Splash Screen
@@ -1123,11 +1254,7 @@ fun DynamicLyricsSplashScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF15122B), Color(0xFF0B0A16), Color(0xFF06060C))
-                )
-            ),
+            .background(SplashBackdropBrush),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -1163,7 +1290,7 @@ fun DynamicLyricsSplashScreen(
                 modifier = Modifier
                     .size(104.dp)
                     .iosGlassButton(
-                        shape = RoundedCornerShape(30.dp),
+                        shape = SplashIconShape,
                         elevated = true
                     )
             ) {
@@ -1182,7 +1309,7 @@ fun DynamicLyricsSplashScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Live Island • Sync Lyrics",
+                text = "Live Island â€¢ Sync Lyrics",
                 fontFamily = font,
                 fontWeight = FontWeight.Medium,
                 fontSize = 12.sp,
@@ -1640,7 +1767,27 @@ fun LiquidGlassLyricsPlayerScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
+    var showLyricsView by remember { mutableStateOf(true) }
     var statusBannerText by remember { mutableStateOf<String?>(null) }
+
+    val lyricsMorphProgress by animateFloatAsState(
+        targetValue = if (showLyricsView) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = AppleMusicScrollPhysics.CROSS_MORPH_DURATION_MS,
+            easing = FastOutSlowInEasing
+        ),
+        label = "coverLyricsCrossMorph"
+    )
+    var lyricsViewportHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val anchorTopDp = remember(lyricsViewportHeightPx, density) {
+        if (lyricsViewportHeightPx <= 0) {
+            136.dp
+        } else {
+            val anchorPx = AppleMusicScrollPhysics.computeTopAnchorOffsetPx(lyricsViewportHeightPx)
+            with(density) { anchorPx.toDp() }.coerceIn(48.dp, 210.dp)
+        }
+    }
 
     val applySyncDelta: (Long) -> Unit = { deltaMs ->
         val currentOffset = LyricsPlaybackStore.syncOffsetMs.value
@@ -1711,14 +1858,14 @@ fun LiquidGlassLyricsPlayerScreen(
     }
 
     val currentPosState = remember { mutableLongStateOf(LyricsPlaybackStore.currentPositionMs()) }
-    var framePosMs by remember(title, artist) { mutableLongStateOf(LyricsPlaybackStore.currentPositionMs()) }
-    LaunchedEffect(isPlaying, title, artist) {
-        if (!isPlaying) {
-            framePosMs = LyricsPlaybackStore.currentPositionMs()
+    val framePosMsState = remember(title, artist) { mutableLongStateOf(LyricsPlaybackStore.currentPositionMs()) }
+    LaunchedEffect(isResumed, isPlaying, title, artist) {
+        if (!isPlaying || !isResumed) {
+            framePosMsState.longValue = LyricsPlaybackStore.currentPositionMs()
         } else {
-            while (true) {
+            while (isActive && isResumed && isPlaying) {
                 withFrameNanos {
-                    framePosMs = LyricsPlaybackStore.currentPositionMs()
+                    framePosMsState.longValue = LyricsPlaybackStore.currentPositionMs()
                 }
             }
         }
@@ -1736,10 +1883,12 @@ fun LiquidGlassLyricsPlayerScreen(
         }
     }
 
-    val scrollLeadIndex = remember(lines, framePosMs) {
-        val leadPos = framePosMs + 380L
-        val idx = lines.indexOfLast { it.startMs <= leadPos }
-        if (idx < 0) 0 else idx
+    val scrollLeadIndex by remember(lines) {
+        derivedStateOf {
+            val leadPos = framePosMsState.longValue + 380L
+            val idx = lines.indexOfLast { it.startMs <= leadPos }
+            if (idx < 0) 0 else idx
+        }
     }
 
     LaunchedEffect(syncOffsetMs, basePositionMs, baseRealtimeMs, speed, lines) { forceNextLineSync = true }
@@ -1828,18 +1977,8 @@ fun LiquidGlassLyricsPlayerScreen(
     }
 
     var waveState by remember(trackKey) { mutableStateOf(ScrollWaveState()) }
-    val waveElapsed = remember(trackKey) { mutableFloatStateOf(0f) }
-    LaunchedEffect(waveState.id) {
-        if (waveState.id == 0) return@LaunchedEffect
-        val span = waveState.totalSpanMs
-        animate(
-            initialValue = 0f,
-            targetValue = span,
-            animationSpec = tween(span.toInt().coerceAtLeast(1), easing = LinearEasing)
-        ) { value, _ -> waveElapsed.floatValue = value }
-    }
-    LaunchedEffect(scrollLeadIndex, trackKey, isUserBrowsing) {
-        if (isUserBrowsing) return@LaunchedEffect
+    LaunchedEffect(scrollLeadIndex, trackKey, isUserBrowsing, showLyricsView) {
+        if (!showLyricsView || isUserBrowsing) return@LaunchedEffect
         if (isUserDragging || lines.isEmpty() || scrollLeadIndex !in lines.indices) return@LaunchedEffect
         val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == scrollLeadIndex }
         if (visible != null) {
@@ -1848,14 +1987,23 @@ fun LiquidGlassLyricsPlayerScreen(
                 waveState = ScrollWaveState(
                     id = waveState.id + 1,
                     deltaPx = distance,
-                    durationMs = LyricSettleDurationMs
+                    focusIndex = scrollLeadIndex
                 )
                 listState.animateScrollBy(
                     value = distance,
-                    animationSpec = tween(durationMillis = LyricSettleDurationMs, easing = LyricCurve)
+                    animationSpec = spring(
+                        dampingRatio = AppleMusicScrollPhysics.SPRING_DAMPING_RATIO,
+                        stiffness = AppleMusicScrollPhysics.SPRING_STIFFNESS
+                    )
                 )
             }
         } else {
+            val fallbackDelta = if (scrollLeadIndex >= listState.firstVisibleItemIndex) 96f else -96f
+            waveState = ScrollWaveState(
+                id = waveState.id + 1,
+                deltaPx = fallbackDelta,
+                focusIndex = scrollLeadIndex
+            )
             listState.animateScrollToItem(index = scrollLeadIndex, scrollOffset = 0)
         }
     }
@@ -1876,42 +2024,57 @@ fun LiquidGlassLyricsPlayerScreen(
                             .fillMaxSize()
                             .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
                     ) {
-                        // 1. HEADER SUPERIORE (fisso sopra i testi)
+                        // 1. HEADER SUPERIORE (cross-morph mini cover + titolo in vista testi)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (cover != null) {
-                                Image(
-                                    bitmap = cover!!.asImageBitmap(),
-                                    contentDescription = title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = title.ifBlank { "Nessun brano" },
-                                    color = Color.White,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (artist.isNotBlank()) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .graphicsLayer {
+                                        alpha = lyricsMorphProgress
+                                        translationY = -10.dp.toPx() * (1f - lyricsMorphProgress)
+                                    }
+                                    .clickable(
+                                        enabled = showLyricsView,
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) { showLyricsView = false },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (coverBitmap != null) {
+                                    Image(
+                                        bitmap = coverBitmap,
+                                        contentDescription = title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(PlayerCoverShape)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = artist,
-                                        color = Color.White.copy(alpha = 0.72f),
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        text = title.ifBlank { "Nessun brano" },
+                                        color = Color.White,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (artist.isNotBlank()) {
+                                        Text(
+                                            text = artist,
+                                            color = Color.White.copy(alpha = 0.72f),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                             IconButton(onClick = { showControls = !showControls }) {
@@ -1921,7 +2084,7 @@ fun LiquidGlassLyricsPlayerScreen(
                             }
                             IconButton(onClick = { translationEnabled = !translationEnabled }) {
                                 Text(
-                                    text = "文A",
+                                    text = "æ–‡A",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (translationEnabled) Color.White else Color.White.copy(alpha = 0.48f)
@@ -1936,148 +2099,262 @@ fun LiquidGlassLyricsPlayerScreen(
                             }
                         }
 
-                        // 2. TESTI (confinati sotto l'header)
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            // 1. TESTI A TUTTO SCHERMO (confinati sotto l'header)
-                    if (lines.isEmpty()) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
+                        // 2. CROSS-MORPH COVER FULL-BLEED â†” TESTI (380ms fluido)
+                        Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 32.dp)
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .onSizeChanged { lyricsViewportHeightPx = it.height }
                         ) {
-                            Text(
-                                text = if (title.isBlank()) "Nessun brano attivo" else "Nessun testo sincronizzato",
-                                fontFamily = font,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 21.sp,
-                                letterSpacing = (-0.5).sp,
-                                color = Color.White,
-                                textAlign = TextAlign.Center
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = if (title.isBlank()) {
-                                    "Avvia ${if (preferredPlayer == PreferredPlayer.AUTO) "il tuo player" else preferredPlayer.label} per visualizzare i testi in tempo reale"
-                                } else {
-                                    "Nessun testo sincronizzato trovato per questo brano"
-                                },
-                                fontFamily = font,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                                letterSpacing = (-0.2).sp,
-                                color = Color.White.copy(alpha = 0.74f),
-                                textAlign = TextAlign.Center
-                            )
-                            if (showCta) {
-                                val launchLabel = if (preferredPlayer == PreferredPlayer.AUTO) {
-                                    "Avvia Player"
-                                } else {
-                                    "Avvia ${preferredPlayer.label}"
-                                }
-                                Spacer(Modifier.height(18.dp))
-                                LiquidGlassSurface(
-                                    modifier = Modifier.height(50.dp),
-                                    token = LiquidGlassTokens.ClearGlass,
-                                    shape = RoundedCornerShape(50.dp),
-                                    onClick = effectivePlayPause,
-                                    pressedScale = 0.90f
+                            // LAYER A: TESTI SINCRONIZZATI (ancorati al ~25% dall'alto)
+                            if (lyricsMorphProgress > 0.005f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            alpha = lyricsMorphProgress
+                                            val lyricsScale = 0.96f + 0.04f * lyricsMorphProgress
+                                            scaleX = lyricsScale
+                                            scaleY = lyricsScale
+                                            renderEffect = LyricBlurEffectCache.forRadiusPx(
+                                                (1f - lyricsMorphProgress) * 10.dp.toPx()
+                                            )
+                                        }
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 22.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        PlayIcon(size = 16.dp)
-                                        Spacer(Modifier.width(10.dp))
-                                        Text(
-                                            text = launchLabel,
-                                            fontFamily = font,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp,
-                                            letterSpacing = (-0.2).sp,
-                                            color = Color.White,
-                                            style = GlassTextShadowStyle
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        val lineTimings = remember(lines) {
-                            List(lines.size) { idx -> computeLineTimingWindow(lines, idx) }
-                        }
-                        val voicePalette = remember(palette) {
-                            palette.voicePalette(count = 6)
-                        }
-                        val vocalFrame = remember(lines, framePosMs) {
-                            resolveActiveVocalFrame(lines, framePosMs)
-                        }
-                        val effectiveAnchorIdx = if (vocalFrame.anchorIndex >= 0) vocalFrame.anchorIndex else activeIndex
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) { showControls = !showControls }
-                                .verticalFadingEdges(
-                                    topFade = TopEdgeFadeHeight,
-                                    bottomFade = BottomEdgeFadeHeight,
-                                    bottomCutoff = if (showControls) 16.dp else BottomNavCutoff
-                                ),
-                            contentPadding = PaddingValues(
-                                top = 52.dp,
-                                bottom = 320.dp,
-                                start = 18.dp,
-                                end = 18.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            itemsIndexed(
-                                items = lines,
-                                key = { idx, line -> "${idx}_${line.startMs}_${line.vocalRole}" }
-                            ) { idx, line ->
-                                val lineIsActive = when (line.vocalRole) {
-                                    VocalRole.PRIMARY -> idx == vocalFrame.primaryIndex
-                                    VocalRole.DUET_ALT -> idx == vocalFrame.duetIndex
-                                    VocalRole.SECONDARY -> idx == vocalFrame.backgroundIndex
-                                }
-                                val lineVoiceColor = if (line.voiceSlot == 0 && line.vocalRole == VocalRole.PRIMARY) {
-                                    Color.White
-                                } else {
-                                    Color(voicePalette.colorForSlot(line.voiceSlot))
-                                }
-                                LiquidLyricLineItem(
-                                    line = if (translationEnabled) {
-                                        line.copy(translation = translatedMap[idx] ?: line.translation)
+                                    if (lines.isEmpty()) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 32.dp)
+                                        ) {
+                                            Text(
+                                                text = if (title.isBlank()) "Nessun brano attivo" else "Nessun testo sincronizzato",
+                                                fontFamily = font,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 21.sp,
+                                                letterSpacing = (-0.5).sp,
+                                                color = Color.White,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = if (title.isBlank()) {
+                                                    "Avvia ${if (preferredPlayer == PreferredPlayer.AUTO) "il tuo player" else preferredPlayer.label} per visualizzare i testi in tempo reale"
+                                                } else {
+                                                    "Nessun testo sincronizzato trovato per questo brano"
+                                                },
+                                                fontFamily = font,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 14.sp,
+                                                letterSpacing = (-0.2).sp,
+                                                color = Color.White.copy(alpha = 0.74f),
+                                                textAlign = TextAlign.Center
+                                            )
+                                            if (showCta) {
+                                                val launchLabel = if (preferredPlayer == PreferredPlayer.AUTO) {
+                                                    "Avvia Player"
+                                                } else {
+                                                    "Avvia ${preferredPlayer.label}"
+                                                }
+                                                Spacer(Modifier.height(18.dp))
+                                                LiquidGlassSurface(
+                                                    modifier = Modifier.height(50.dp),
+                                                    token = LiquidGlassTokens.ClearGlass,
+                                                    shape = PlayerCtaShape,
+                                                    onClick = effectivePlayPause,
+                                                    pressedScale = 0.90f
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 22.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        PlayIcon(size = 16.dp)
+                                                        Spacer(Modifier.width(10.dp))
+                                                        Text(
+                                                            text = launchLabel,
+                                                            fontFamily = font,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            fontSize = 14.sp,
+                                                            letterSpacing = (-0.2).sp,
+                                                            color = Color.White,
+                                                            style = GlassTextShadowStyle
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     } else {
-                                        line
-                                    },
-                                    timing = lineTimings[idx],
-                                    isFirstLine = idx == 0,
-                                    isActive = lineIsActive,
-                                    isUserScrolling = isUserBrowsing,
-                                    offsetFromActive = if (lineIsActive) 0 else (idx - effectiveAnchorIdx),
-                                    waveState = waveState,
-                                    waveElapsedProvider = { waveElapsed.floatValue },
-                                    focusIndex = scrollLeadIndex,
-                                    index = idx,
-                                    font = font,
-                                    voiceColor = lineVoiceColor,
-                                    currentPosProvider = { framePosMs },
-                                    onClick = {
-                                        forceNextLineSync = true
-                                        activeIndex = idx
-                                        effectiveSeekTo(
-                                            (line.startMs - syncOffsetMs).coerceAtLeast(0L)
+                                        val lineTimings = remember(lines) {
+                                            List(lines.size) { idx -> computeLineTimingWindow(lines, idx) }
+                                        }
+                                        val voicePalette = remember(palette) {
+                                            palette.voicePalette(count = 6)
+                                        }
+                                        val vocalFrame by remember(lines) {
+                                            derivedStateOf { resolveActiveVocalFrame(lines, framePosMsState.longValue) }
+                                        }
+                                        val effectiveAnchorIdx = if (vocalFrame.anchorIndex >= 0) vocalFrame.anchorIndex else activeIndex
+                                        LazyColumn(
+                                            state = listState,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null
+                                                ) { showControls = !showControls }
+                                                .verticalFadingEdges(
+                                                    topFade = TopEdgeFadeHeight,
+                                                    bottomFade = BottomEdgeFadeHeight,
+                                                    bottomCutoff = if (showControls) 16.dp else BottomNavCutoff
+                                                ),
+                                            contentPadding = PaddingValues(
+                                                top = anchorTopDp,
+                                                bottom = 320.dp,
+                                                start = 18.dp,
+                                                end = 18.dp
+                                            ),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            itemsIndexed(
+                                                items = lines,
+                                                key = { idx, line -> "${idx}_${line.startMs}_${line.vocalRole}" }
+                                            ) { idx, line ->
+                                                val lineIsActive = when (line.vocalRole) {
+                                                    VocalRole.PRIMARY -> idx == vocalFrame.primaryIndex
+                                                    VocalRole.DUET_ALT -> idx == vocalFrame.duetIndex
+                                                    VocalRole.SECONDARY -> idx == vocalFrame.backgroundIndex
+                                                }
+                                                val lineVoiceColor = if (line.voiceSlot == 0 && line.vocalRole == VocalRole.PRIMARY) {
+                                                    Color.White
+                                                } else {
+                                                    Color(voicePalette.colorForSlot(line.voiceSlot))
+                                                }
+                                                val lineAccentGlow = lerp(
+                                                    lineVoiceColor,
+                                                    palette.accent.copy(alpha = 1f),
+                                                    0.35f
+                                                )
+                                                LiquidLyricLineItem(
+                                                    line = if (translationEnabled) {
+                                                        line.copy(translation = translatedMap[idx] ?: line.translation)
+                                                    } else {
+                                                        line
+                                                    },
+                                                    timing = lineTimings[idx],
+                                                    isFirstLine = idx == 0,
+                                                    isActive = lineIsActive,
+                                                    isUserScrolling = isUserBrowsing,
+                                                    offsetFromActive = if (lineIsActive) 0 else (idx - effectiveAnchorIdx),
+                                                    waveState = waveState,
+                                                    index = idx,
+                                                    font = font,
+                                                    voiceColor = lineVoiceColor,
+                                                    accentGlowColor = lineAccentGlow,
+                                                    currentPosProvider = { framePosMsState.longValue },
+                                                    onClick = {
+                                                        forceNextLineSync = true
+                                                        activeIndex = idx
+                                                        effectiveSeekTo(
+                                                            (line.startMs - syncOffsetMs).coerceAtLeast(0L)
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // LAYER B: VISTA COPERTINA FULL-BLEED (crossfade + scale + blur morph)
+                            if (lyricsMorphProgress < 0.995f) {
+                                val coverShape = remember { RoundedCornerShape(24.dp) }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            val coverAlpha = (1f - lyricsMorphProgress).coerceIn(0f, 1f)
+                                            alpha = coverAlpha
+                                            val coverScale = 1f - 0.14f * lyricsMorphProgress
+                                            scaleX = coverScale
+                                            scaleY = coverScale
+                                            translationY = -44.dp.toPx() * lyricsMorphProgress
+                                            renderEffect = LyricBlurEffectCache.forRadiusPx(
+                                                lyricsMorphProgress * 18.dp.toPx()
+                                            )
+                                        }
+                                        .padding(
+                                            start = 28.dp,
+                                            end = 28.dp,
+                                            top = 12.dp,
+                                            bottom = if (showControls) 216.dp else 44.dp
+                                        ),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(if (compactLayout) 0.72f else 0.86f)
+                                            .widthIn(max = 340.dp)
+                                            .aspectRatio(1f)
+                                            .clip(coverShape)
+                                            .background(palette.secondary.copy(alpha = 0.72f))
+                                            .border(
+                                                width = 1.dp,
+                                                color = Color.White.copy(alpha = 0.22f),
+                                                shape = coverShape
+                                            )
+                                            .clickable(
+                                                enabled = !showLyricsView,
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) { showLyricsView = true },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (coverBitmap != null) {
+                                            Image(
+                                                bitmap = coverBitmap,
+                                                contentDescription = title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            MiniWaveIcon(size = 48.dp)
+                                        }
+                                    }
+
+                                    Spacer(Modifier.height(if (compactLayout) 14.dp else 22.dp))
+
+                                    Text(
+                                        text = title.ifBlank { "Nessun brano attivo" },
+                                        fontFamily = font,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = if (compactLayout) 19.sp else 22.sp,
+                                        letterSpacing = (-0.4).sp,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                        style = GlassTextShadowStyle,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (artist.isNotBlank()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = artist,
+                                            fontFamily = font,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = if (compactLayout) 14.sp else 16.sp,
+                                            color = Color.White.copy(alpha = 0.76f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth()
                                         )
                                     }
-                                )
+                                }
                             }
-                        }
-                    }
                         }
                     }
                 },
@@ -2102,7 +2379,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                 .navigationBarsPadding()
                                 .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 86.dp),
                             token = LiquidGlassTokens.RegularGlass,
-                            shape = RoundedCornerShape(30.dp),
+                            shape = PlayerDockShape,
                             exportedBackdrop = dockBackdrop
                         ) {
                         Column(
@@ -2127,6 +2404,36 @@ fun LiquidGlassLyricsPlayerScreen(
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val sideButtonSize = if (compactDock) 36.dp else 40.dp
+                                val sideGap = if (compactDock) 12.dp else 18.dp
+
+                                PlayerDockControl(
+                                    modifier = Modifier
+                                        .size(sideButtonSize)
+                                        .then(
+                                            if (translationEnabled) {
+                                                Modifier
+                                                    .background(Color.White.copy(alpha = 0.20f), CircleShape)
+                                                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    shape = CircleShape,
+                                    cornerRadius = sideButtonSize / 2f,
+                                    cover = cover,
+                                    tintColor = palette.accent,
+                                    backdropOverride = dockControlBackdrop,
+                                    onClick = { translationEnabled = !translationEnabled }
+                                ) {
+                                    Text(
+                                        text = "æ–‡A",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (translationEnabled) Color.White else Color.White.copy(alpha = 0.62f)
+                                    )
+                                }
+                                Spacer(Modifier.width(sideGap))
                                 PlayerDockControl(
                                     modifier = Modifier.size(if (compactDock) 38.dp else 42.dp),
                                     shape = CircleShape,
@@ -2138,7 +2445,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                 ) {
                                     SkipPrevIcon(size = 17.dp)
                                 }
-                                Spacer(Modifier.width(if (compactDock) 22.dp else 28.dp))
+                                Spacer(Modifier.width(if (compactDock) 16.dp else 22.dp))
                                 PlayerDockControl(
                                     modifier = Modifier.size(if (compactDock) 52.dp else 58.dp),
                                     shape = CircleShape,
@@ -2150,7 +2457,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                 ) {
                                     if (isPlaying) PauseIcon(size = 21.dp) else PlayIcon(size = 21.dp)
                                 }
-                                Spacer(Modifier.width(if (compactDock) 22.dp else 28.dp))
+                                Spacer(Modifier.width(if (compactDock) 16.dp else 22.dp))
                                 PlayerDockControl(
                                     modifier = Modifier.size(if (compactDock) 38.dp else 42.dp),
                                     shape = CircleShape,
@@ -2161,6 +2468,28 @@ fun LiquidGlassLyricsPlayerScreen(
                                     onClick = effectiveNext
                                 ) {
                                     SkipNextIcon(size = 17.dp)
+                                }
+                                Spacer(Modifier.width(sideGap))
+                                PlayerDockControl(
+                                    modifier = Modifier
+                                        .size(sideButtonSize)
+                                        .then(
+                                            if (showLyricsView) {
+                                                Modifier
+                                                    .background(Color.White.copy(alpha = 0.24f), CircleShape)
+                                                    .border(1.dp, Color.White.copy(alpha = 0.58f), CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    shape = CircleShape,
+                                    cornerRadius = sideButtonSize / 2f,
+                                    cover = cover,
+                                    tintColor = palette.accent,
+                                    backdropOverride = dockControlBackdrop,
+                                    onClick = { showLyricsView = !showLyricsView }
+                                ) {
+                                    LyricsQuoteIcon(size = 18.dp, active = showLyricsView)
                                 }
                             }
 
@@ -2173,7 +2502,7 @@ fun LiquidGlassLyricsPlayerScreen(
                             ) {
                                 PlayerDockControl(
                                     modifier = Modifier.size(width = 56.dp, height = 30.dp),
-                                    shape = RoundedCornerShape(15.dp),
+                                    shape = PlayerSyncChipShape,
                                     cornerRadius = 15.dp,
                                     cover = cover,
                                     tintColor = palette.accent,
@@ -2193,7 +2522,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                 Spacer(Modifier.width(8.dp))
                                 PlayerDockControl(
                                     modifier = Modifier.size(width = 106.dp, height = 30.dp),
-                                    shape = RoundedCornerShape(15.dp),
+                                    shape = PlayerSyncChipShape,
                                     cornerRadius = 15.dp,
                                     cover = cover,
                                     tintColor = palette.accent,
@@ -2229,7 +2558,7 @@ fun LiquidGlassLyricsPlayerScreen(
                                 Spacer(Modifier.width(8.dp))
                                 PlayerDockControl(
                                     modifier = Modifier.size(width = 56.dp, height = 30.dp),
-                                    shape = RoundedCornerShape(15.dp),
+                                    shape = PlayerSyncChipShape,
                                     cornerRadius = 15.dp,
                                     cover = cover,
                                     tintColor = palette.accent,
@@ -2302,7 +2631,7 @@ fun LiquidGlassLyricsPlayerScreen(
                 LiquidGlassSurface(
                     modifier = Modifier.fillMaxWidth(),
                     token = LiquidGlassTokens.RegularGlass,
-                    shape = RoundedCornerShape(26.dp)
+                    shape = PlayerMenuShape
                 ) {
                     Column(
                         modifier = Modifier
@@ -2314,7 +2643,7 @@ fun LiquidGlassLyricsPlayerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(PlayerMenuItemShape)
                                 .background(
                                     if (activeNow) Color(0xFF22C55E).copy(alpha = 0.18f)
                                     else Color(0xFFF59E0B).copy(alpha = 0.20f)
@@ -2326,11 +2655,11 @@ fun LiquidGlassLyricsPlayerScreen(
                                         !ok -> openNotificationListenerSettings(context)
                                         !serviceConnected -> {
                                             BitChordListenerService.forceHardRebind(context)
-                                            statusBannerText = "Riaggancio forzato in corso…"
+                                            statusBannerText = "Riaggancio forzato in corsoâ€¦"
                                         }
                                         else -> {
                                             BitChordListenerService.ensureConnected(context, forceRepublish = true)
-                                            statusBannerText = "Servizio attivo • ${targetFps.label}"
+                                            statusBannerText = "Servizio attivo â€¢ ${targetFps.label}"
                                         }
                                     }
                                 }
@@ -2487,18 +2816,30 @@ private fun PlayerProgressBar(
     LaunchedEffect(isResumed, isPlaying, targetFps, durationMs, basePositionMs, baseRealtimeMs, speed) {
         rawPositionMs.longValue = LyricsPlaybackStore.rawPositionMs()
         if (isResumed && isPlaying) {
-            val frameIntervalMs = (1000L / targetFps.fps.coerceAtLeast(1)).coerceAtLeast(8L)
+            val minIntervalNs = when (targetFps) {
+                TargetFps.FPS_30 -> 33_000_000L
+                TargetFps.FPS_60 -> 16_000_000L
+                TargetFps.FPS_120 -> 0L
+            }
+            var lastCommitNs = 0L
             while (isActive && isResumed && isPlaying) {
-                rawPositionMs.longValue = LyricsPlaybackStore.rawPositionMs()
-                delay(frameIntervalMs)
+                withFrameNanos { nowNs ->
+                    if (lastCommitNs == 0L || nowNs - lastCommitNs >= minIntervalNs) {
+                        lastCommitNs = nowNs
+                        rawPositionMs.longValue = LyricsPlaybackStore.rawPositionMs()
+                    }
+                }
             }
         }
     }
 
-    val rawPosMs = rawPositionMs.longValue
-    val liveFraction = (rawPosMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-    val shownFraction = if (isDragging) dragFraction else liveFraction
-    val shownTimeMs = if (isDragging) (dragFraction * safeDuration).toLong() else rawPosMs
+    val shownTimeText by remember(safeDuration) {
+        derivedStateOf {
+            val ms = if (isDragging) (dragFraction * safeDuration).toLong() else rawPositionMs.longValue
+            formatPlayerTime(ms)
+        }
+    }
+    val durationText = remember(durationMs) { formatPlayerTime(durationMs) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -2512,7 +2853,7 @@ private fun PlayerProgressBar(
                 .padding(horizontal = 2.dp)
         ) {
             Text(
-                text = formatPlayerTime(shownTimeMs),
+                text = shownTimeText,
                 fontFamily = font,
                 fontWeight = FontWeight.Medium,
                 color = Color.White.copy(alpha = 0.88f),
@@ -2558,13 +2899,17 @@ private fun PlayerProgressBar(
                         }
                     }
             ) {
+                val trackBgColor = Color.White.copy(alpha = 0.24f)
+                val thumbHaloColor = Color.White.copy(alpha = 0.28f)
                 Canvas(modifier = Modifier.fillMaxWidth().height(18.dp)) {
+                    val liveFraction = (rawPositionMs.longValue.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                    val shownFraction = if (isDragging) dragFraction else liveFraction
                     val trackH = if (isDragging) 6.dp.toPx() else 3.8.dp.toPx()
                     val cy = size.height / 2f
                     val corner = CornerRadius(trackH / 2f, trackH / 2f)
 
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.24f),
+                        color = trackBgColor,
                         topLeft = Offset(0f, cy - trackH / 2f),
                         size = Size(size.width, trackH),
                         cornerRadius = corner
@@ -2585,7 +2930,7 @@ private fun PlayerProgressBar(
                     )
                     if (isDragging) {
                         drawCircle(
-                            color = Color.White.copy(alpha = 0.28f),
+                            color = thumbHaloColor,
                             radius = thumbR * 1.65f,
                             center = thumbCenter
                         )
@@ -2601,7 +2946,7 @@ private fun PlayerProgressBar(
             Spacer(Modifier.width(8.dp))
 
             Text(
-                text = formatPlayerTime(durationMs),
+                text = durationText,
                 fontFamily = font,
                 fontWeight = FontWeight.Medium,
                 color = Color.White.copy(alpha = 0.88f),
@@ -2614,13 +2959,14 @@ private fun PlayerProgressBar(
 }
 
 private object LyricBlurEffectCache {
-    private const val MAX_BUCKET = 12
-    private val cache = arrayOfNulls<androidx.compose.ui.graphics.RenderEffect>(MAX_BUCKET + 1)
+    private val maxBucket = AppleMusicScrollPhysics.MAX_BLUR_BUCKET_PX.toInt()
+    private val cache = arrayOfNulls<androidx.compose.ui.graphics.RenderEffect>(maxBucket + 1)
 
     fun forRadiusPx(radiusPx: Float): androidx.compose.ui.graphics.RenderEffect? {
-        val bucket = radiusPx.roundToInt().coerceIn(0, MAX_BUCKET)
+        val quantized = AppleMusicScrollPhysics.quantizeBlurBucketPx(radiusPx)
+        val bucket = quantized.toInt().coerceIn(0, maxBucket)
         if (bucket <= 0) return null
-        return cache[bucket] ?: safeBlurRenderEffect(bucket.toFloat())?.also { cache[bucket] = it }
+        return cache[bucket] ?: safeBlurRenderEffect(quantized)?.also { cache[bucket] = it }
     }
 }
 
@@ -2660,7 +3006,7 @@ private fun computeLineTimingWindow(
             (line.words[line.words.lastIndex - 1].endMs - line.startMs) <= estimatedVocalMsByText + 1200L
         )
 
-    // Se il modello ha già un endMs esplicito prima della riga successiva, usalo direttamente
+    // Se il modello ha giÃ  un endMs esplicito prima della riga successiva, usalo direttamente
     if (line.endMs in (line.startMs + 400L) until nextStart) {
         val gap = nextStart - line.endMs
         return LineTimingWindow(
@@ -2800,11 +3146,10 @@ private fun LiquidLyricLineItem(
     isUserScrolling: Boolean = false,
     offsetFromActive: Int,
     waveState: ScrollWaveState,
-    waveElapsedProvider: () -> Float,
-    focusIndex: Int,
     index: Int,
     font: FontFamily,
     voiceColor: Color = Color.White,
+    accentGlowColor: Color = Color.White,
     currentPosProvider: () -> Long,
     onClick: () -> Unit
 ) {
@@ -2825,18 +3170,15 @@ private fun LiquidLyricLineItem(
 
     val distance = abs(offsetFromActive)
     val isPast = offsetFromActive < 0
-    val stepAlpha = distance.coerceAtMost(PhoneDepthAlpha.lastIndex)
-    val stepBlur = distance.coerceAtMost(PhoneDepthBlur.lastIndex)
 
-    val targetAlpha = when {
-        isActive -> 1f
-        isUserScrolling -> 0.82f
-        else -> PhoneDepthAlpha[stepAlpha]
-    }
-    val targetBlur = when {
-        isActive || isUserScrolling -> 0.dp
-        else -> PhoneDepthBlur[stepBlur]
-    }
+    val targetAlpha = AppleMusicScrollPhysics.computeDepthAlpha(
+        distanceFromActive = if (isActive) 0 else distance,
+        isUserScrolling = isUserScrolling
+    )
+    val targetBlurDp = AppleMusicScrollPhysics.computeDepthBlurDp(
+        distanceFromActive = if (isActive) 0 else distance,
+        isUserScrolling = isUserScrolling
+    )
 
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
@@ -2846,10 +3188,10 @@ private fun LiquidLyricLineItem(
         animationSpec = tween(LyricSettleDurationMs, easing = LyricCurve),
         label = "rowAlpha"
     )
-    val animBlur by animateDpAsState(
-        targetValue = targetBlur,
-        animationSpec = tween(LyricSettleDurationMs, easing = LyricCurve),
-        label = "rowBlur"
+    val animBlurDp by animateFloatAsState(
+        targetValue = targetBlurDp,
+        animationSpec = tween(LyricSettleDurationMs, easing = FastOutSlowInEasing),
+        label = "rowBlurDp"
     )
     val animScale by animateFloatAsState(
         targetValue = when {
@@ -2857,9 +3199,37 @@ private fun LiquidLyricLineItem(
             isActive -> 1f
             else -> InactiveRowScale
         },
-        animationSpec = tween(if (isPressed) 120 else LyricSettleDurationMs, easing = LyricCurve),
+        animationSpec = spring(
+            dampingRatio = AppleMusicScrollPhysics.SPRING_DAMPING_RATIO,
+            stiffness = if (isPressed) 520f else AppleMusicScrollPhysics.SPRING_STIFFNESS
+        ),
         label = "rowScale"
     )
+
+    val cascadeTranslationY = remember { Animatable(0f) }
+    LaunchedEffect(waveState.id, isUserScrolling) {
+        if (isUserScrolling) {
+            cascadeTranslationY.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (waveState.id == 0 || abs(waveState.deltaPx) <= 1f) return@LaunchedEffect
+        val distanceFromFocus = abs(index - waveState.focusIndex)
+        val staggerDelayMs = AppleMusicScrollPhysics.computeStaggerDelayMs(distanceFromFocus)
+        if (staggerDelayMs <= 0f) {
+            cascadeTranslationY.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val initialOffset = (waveState.deltaPx * 0.36f).coerceIn(-120f, 120f)
+        cascadeTranslationY.snapTo(initialOffset)
+        delay(staggerDelayMs.roundToLong())
+        cascadeTranslationY.animateTo(
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = AppleMusicScrollPhysics.SPRING_DAMPING_RATIO,
+                stiffness = AppleMusicScrollPhysics.SPRING_STIFFNESS
+            )
+        )
+    }
 
     val isSecondary = line.vocalRole == VocalRole.SECONDARY
     val isDuet = line.vocalRole == VocalRole.DUET_ALT
@@ -2869,9 +3239,6 @@ private fun LiquidLyricLineItem(
     val lineTextAlign = if (alignOpposite) TextAlign.End else TextAlign.Start
     val lineSweepRtl = isRtlText(line.fullText)
 
-    val behindRows = if (waveState.deltaPx >= 0f) index - focusIndex else focusIndex - index
-    val staggerDelayMs = behindRows.coerceIn(0, WaveStaggerRows) * WaveStaggerStep * waveState.durationMs
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2880,18 +3247,9 @@ private fun LiquidLyricLineItem(
                 scaleY = animScale
                 transformOrigin = TransformOrigin(if (alignOpposite) 1f else 0f, 0.5f)
                 alpha = animAlpha * roleAlphaMul
-                translationY = if (staggerDelayMs <= 0f || waveState.id == 0) {
-                    0f
-                } else {
-                    val t = waveElapsedProvider()
-                    val d = waveState.durationMs.toFloat().coerceAtLeast(1f)
-                    waveState.deltaPx * (
-                        LyricCurve.transform((t / d).coerceIn(0f, 1f)) -
-                        LyricCurve.transform(((t - staggerDelayMs) / d).coerceIn(0f, 1f))
-                    )
-                }
+                translationY = cascadeTranslationY.value
+                renderEffect = LyricBlurEffectCache.forRadiusPx(animBlurDp.coerceAtLeast(0f).dp.toPx())
             }
-            .blur(animBlur, BlurredEdgeTreatment.Unbounded)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
     ) {
         if (isFirstLine && line.startMs >= INSTRUMENTAL_BREAK_THRESHOLD_MS) {
@@ -2916,7 +3274,7 @@ private fun LiquidLyricLineItem(
         }
 
         if (line.hasWordTimestamps && line.words.isNotEmpty()) {
-            BitChordSweptLine(
+            AppleMusicSweptLine(
                 line = line,
                 positionProvider = currentPosProvider,
                 isActive = isActive,
@@ -2924,7 +3282,8 @@ private fun LiquidLyricLineItem(
                 fontSizeSp = roleFontSizeSp,
                 textAlign = lineTextAlign,
                 sweepRtl = lineSweepRtl,
-                voiceColor = voiceColor
+                voiceColor = voiceColor,
+                accentGlowColor = accentGlowColor
             )
         } else {
             val lineLit by animateFloatAsState(
@@ -2978,508 +3337,6 @@ private fun LiquidLyricLineItem(
                 )
             }
         }
-    }
-}
-
-private class LetterWaveSample {
-    var scale: Float = 1f
-    var shiftEm: Float = 0f
-    var riseMul: Float = 0f
-    var bloom: Float = 0f
-}
-
-private fun Char.isBlockOrJoinedScript(): Boolean =
-    this in '\u4E00'..'\u9FFF' ||
-        this in '\u3040'..'\u309F' ||
-        this in '\u30A0'..'\u30FF' ||
-        this in '\uAC00'..'\uD7AF' ||
-        this in '\u0590'..'\u1BFF' ||
-        this in '\u1CD0'..'\u1CFF' ||
-        this in '\uA8E0'..'\uA8FF'
-
-private fun LyricWord.canAnimateLetters(): Boolean {
-    val clean = text.trim()
-    val len = clean.length
-    if (len == 0 || len > 7) return false
-    if ('-' in clean || clean.any { it.isBlockOrJoinedScript() }) return false
-    val held = endMs - startMs
-    return when {
-        len == 1 -> held >= 1_100L
-        len <= 3 -> held >= 1_360L + (len - 2) * 140L
-        len == 4 -> held >= 1_050L
-        else -> held >= 900L && held >= len * 200L
-    }
-}
-
-private fun smoothCurve(t: Float): Float {
-    val c = t.coerceIn(0f, 1f)
-    return c * c * (3f - 2f * c)
-}
-
-private class HeldWordWave(
-    val spanIndex: Int,
-    word: LyricWord
-) {
-    val startMs: Long = word.startMs
-    val endMs: Long = word.endMs
-    val charCount: Int = word.text.trim().length
-    val restsAtMs: Long
-
-    private val scalePeak = FloatArray(charCount)
-    private val shiftPeak = FloatArray(charCount)
-    private val risePeak = FloatArray(charCount)
-    private val bloomPeak = FloatArray(charCount)
-
-    init {
-        val held = (endMs - startMs).coerceAtLeast(1L).toFloat()
-        val earned = ((held - 400f) / 2_600f).coerceIn(0f, 1f).let { it * it * it }
-        var decay = 0f
-        if (charCount > 5) decay += minOf((charCount - 5) / 5f, 1f) * 0.4f
-        if (held < 1_200f) {
-            val shortF = maxOf(0f, 1f - (held - 800f) / 400f)
-            decay += shortF * if (charCount > 3) 0.3f else 0.1f
-        }
-        decay = minOf(decay, 0.7f)
-
-        val bloomPace = minOf(1.1f, held / 1_500f)
-        val bloomSpread = when {
-            charCount <= 3 -> 0.85f
-            charCount >= 6 -> 1.1f
-            else -> 1f
-        }
-        val base = if (charCount <= 3) 0.05f else 0.04f
-        val liftPace = (held / 2_000f).coerceIn(0.3f, 1f)
-
-        for (i in 0 until charCount) {
-            val place = if (charCount > 1) i.toFloat() / (charCount - 1) else 0f
-            val reach = earned * (1f - place * decay)
-            val s = 1f + base + reach * 0.08f
-            scalePeak[i] = s * 0.98f
-            bloomPeak[i] = (0.35f + reach * 0.45f) * bloomPace * bloomSpread
-            risePeak[i] = ((s - 1f) / 0.1f) * liftPace
-            val centre = (i + 0.5f) / charCount
-            shiftPeak[i] = (centre - 0.5f) * 2f * (s - 1f) * (25f / 34f) * 0.98f
-        }
-        val lastSpan = (charCount - 1).coerceAtLeast(0) * 0.09f + 1.5f
-        restsAtMs = startMs + (held * lastSpan).toLong()
-    }
-
-    fun sampleInto(charIdx: Int, posMs: Long, out: LetterWaveSample) {
-        if (charIdx !in 0 until charCount) {
-            out.scale = 1f; out.shiftEm = 0f; out.riseMul = 0f; out.bloom = 0f
-            return
-        }
-        val span = (endMs - startMs).coerceAtLeast(1L).toFloat()
-        val elapsed = posMs - startMs - charIdx * span * 0.09f
-        val phase = (elapsed / (span * 1.5f)).coerceIn(0f, 1f)
-        val pScale = scalePeak[charIdx]
-        when {
-            phase < 0.25f -> {
-                val t = smoothCurve(phase / 0.25f)
-                out.scale = 1f + (pScale - 1f) * t
-                out.shiftEm = shiftPeak[charIdx] * t
-                out.riseMul = risePeak[charIdx] * t
-                out.bloom = bloomPeak[charIdx] * t
-            }
-            phase < 0.30f -> {
-                out.scale = pScale
-                out.shiftEm = shiftPeak[charIdx]
-                out.riseMul = risePeak[charIdx]
-                out.bloom = bloomPeak[charIdx]
-            }
-            phase < 0.75f -> {
-                val t = smoothCurve((phase - 0.30f) / 0.45f)
-                out.scale = pScale + (1f - pScale) * t
-                out.shiftEm = shiftPeak[charIdx] * (1f - t)
-                out.riseMul = risePeak[charIdx] + (1f - risePeak[charIdx]) * t
-                out.bloom = bloomPeak[charIdx] * (1f - t)
-            }
-            else -> {
-                out.scale = 1f
-                out.shiftEm = 0f
-                out.riseMul = 1f
-                out.bloom = 0f
-            }
-        }
-    }
-}
-
-@Composable
-private fun BitChordSweptLine(
-    line: LyricLine,
-    positionProvider: () -> Long,
-    isActive: Boolean,
-    isPast: Boolean,
-    fontSizeSp: Float = 28f,
-    textAlign: TextAlign = TextAlign.Start,
-    sweepRtl: Boolean = false,
-    voiceColor: Color = Color.White,
-    modifier: Modifier = Modifier
-) {
-    var layoutResult by remember(line.startMs, line.fullText) { mutableStateOf<TextLayoutResult?>(null) }
-    val sweepTracker = remember(line.startMs) { MonotonicWordSweepTracker() }
-
-    val textStyle = remember(fontSizeSp, textAlign) {
-        TextStyle(
-            fontSize = fontSizeSp.sp,
-            lineHeight = (fontSizeSp * 1.24f).sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.45).sp,
-            textAlign = textAlign
-        )
-    }
-
-    val dimTailAlpha by animateFloatAsState(
-        targetValue = if (isPast) 1f else UnsungTextAlpha,
-        animationSpec = tween(LyricSettleDurationMs, easing = LyricCurve),
-        label = "sweptTailAlpha"
-    )
-
-    val activeBloomAlpha by animateFloatAsState(
-        targetValue = if (isActive) 0.62f else 0f,
-        animationSpec = tween(durationMillis = 420),
-        label = "activeBloomAlpha"
-    )
-
-    val wordSpans = remember(line.fullText, line.words) {
-        if (line.words.isEmpty()) emptyList()
-        else {
-            val out = ArrayList<Triple<Int, Int, LyricWord>>(line.words.size)
-            var offset = 0
-            val full = line.fullText
-            for (w in line.words) {
-                val token = w.text.trim()
-                if (token.isEmpty()) continue
-                val found = full.indexOf(token, startIndex = offset)
-                val start = if (found >= 0) found else offset.coerceAtMost(full.length)
-                val end = (start + token.length).coerceAtMost(full.length)
-                out.add(Triple(start, end, w))
-                offset = end
-            }
-            out
-        }
-    }
-
-    val heldWaves = remember(wordSpans) {
-        wordSpans.mapIndexedNotNull { idx, (_, _, word) ->
-            if (word.canAnimateLetters()) HeldWordWave(idx, word) else null
-        }
-    }
-    val letterSample = remember { LetterWaveSample() }
-
-    fun smoothStep(t: Float): Float {
-        val c = t.coerceIn(0f, 1f)
-        return c * c * (3f - 2f * c)
-    }
-
-    fun computeLift(word: LyricWord, posMs: Long): Float {
-        val held = (word.endMs - word.startMs).coerceAtLeast(60L).toFloat()
-        val riseMs = held.coerceIn(240f, 680f)
-        val up = ((posMs - word.startMs) / riseMs).coerceIn(0f, 1f)
-        val down = (1f - (posMs - word.endMs) / 680f).coerceIn(0f, 1f)
-        val heightFactor = 0.30f + 0.70f * smoothStep((held - 150f) / 750f)
-        return heightFactor * smoothStep(minOf(up, down))
-    }
-
-    fun computeWordFall(word: LyricWord, posMs: Long): Float {
-        val held = (word.endMs - word.startMs).coerceAtLeast(60L).toFloat()
-        val heightFactor = 0.25f + 0.75f * smoothCurve((held - 150f) / 750f)
-        val falling = (1f - (posMs - word.endMs) / 700f).coerceIn(0f, 1f)
-        return heightFactor * smoothCurve(falling)
-    }
-
-    fun computeCharProgress(posMs: Long): Float {
-        if (posMs <= line.startMs) return 0f
-        if (posMs >= line.endMs) return line.fullText.length.toFloat()
-        if (wordSpans.isEmpty()) {
-            val dur = (line.endMs - line.startMs).coerceAtLeast(150L).toFloat()
-            return ((posMs - line.startMs) / dur).coerceIn(0f, 1f) * line.fullText.length
-        }
-        var charPos = 0f
-        for (i in wordSpans.indices) {
-            val (s, e, w) = wordSpans[i]
-            if (posMs < w.startMs) return charPos
-            if (posMs < w.endMs) {
-                return s + w.charsSungAt(posMs).coerceIn(0f, (e - s).toFloat())
-            }
-            charPos = e.toFloat()
-            val next = wordSpans.getOrNull(i + 1)
-            if (next != null && posMs < next.third.startMs) {
-                val pause = (next.third.startMs - w.endMs).coerceAtLeast(1L).toFloat()
-                val frac = ((posMs - w.endMs) / pause).coerceIn(0f, 1f)
-                return e + frac * (next.first - e)
-            }
-        }
-        return line.fullText.length.toFloat()
-    }
-
-    val wordLiftModifier = Modifier.drawWithContent {
-        val layout = layoutResult
-        val posMs = positionProvider()
-        val firstStart = wordSpans.firstOrNull()?.third?.startMs ?: Long.MAX_VALUE
-        val lastEnd = wordSpans.lastOrNull()?.third?.endMs ?: Long.MIN_VALUE
-        val anyWaveActive = heldWaves.any { posMs in it.startMs..it.restsAtMs }
-        if (layout == null || wordSpans.isEmpty() || (posMs <= firstStart) || (posMs >= lastEnd + 700L && !anyWaveActive)) {
-            this@drawWithContent.drawContent()
-            return@drawWithContent
-        }
-        val peakPx = WordLiftHeight.toPx()
-        val insetPx = RowGlowInset.toPx()
-        val emPx = textStyle.fontSize.toPx()
-        for (vLine in 0 until layout.lineCount) {
-            val lStart = layout.getLineStart(vLine)
-            val lEnd = layout.getLineEnd(vLine, visibleEnd = true)
-            val top = layout.getLineTop(vLine) + insetPx
-            val bottom = layout.getLineBottom(vLine) + insetPx
-            val lineLeft = layout.getLineLeft(vLine) + insetPx
-            val lineRight = layout.getLineRight(vLine) + insetPx
-            var cursor = lStart
-            var leftEdge = 0f
-
-            for (idx in wordSpans.indices) {
-                val (wStart, wEnd, word) = wordSpans[idx]
-                val s = maxOf(wStart, lStart)
-                val e = minOf(wEnd, lEnd)
-                if (s >= e) continue
-                val wave = heldWaves.firstOrNull { it.spanIndex == idx && posMs in it.startMs..it.restsAtMs }
-                val lift = computeLift(word, posMs)
-                if (wave == null && lift <= 0.01f) continue
-                val xFrom = if (s <= lStart) lineLeft else (layout.getHorizontalPosition(s, true) + insetPx).coerceIn(lineLeft, lineRight)
-                val xTo = if (e >= lEnd) lineRight else (layout.getHorizontalPosition(e, true) + insetPx).coerceIn(lineLeft, lineRight)
-                if (xTo <= xFrom) continue
-
-                if (s > cursor && xFrom > leftEdge) {
-                    clipRect(leftEdge, top, xFrom, bottom) { this@drawWithContent.drawContent() }
-                }
-                if (wave != null) {
-                    val fall = computeWordFall(word, posMs)
-                    val ceiling = top - peakPx * 3f
-                    val midY = (top + bottom) / 2f
-                    for (ch in s until e) {
-                        wave.sampleInto(ch - wStart, posMs, letterSample)
-                        val cFrom = if (ch <= lStart) lineLeft else (layout.getHorizontalPosition(ch, true) + insetPx).coerceIn(lineLeft, lineRight)
-                        val cTo = if (ch + 1 >= lEnd) lineRight else (layout.getHorizontalPosition(ch + 1, true) + insetPx).coerceIn(lineLeft, lineRight)
-                        if (cTo <= cFrom) continue
-                        val dx = letterSample.shiftEm * emPx
-                        val dy = -letterSample.riseMul * peakPx * fall
-                        val overhang = (cTo - cFrom) * (letterSample.scale - 1f) / 2f
-                        clipRect(
-                            left = (cFrom - overhang + dx).coerceAtLeast(0f),
-                            top = ceiling,
-                            right = (cTo + overhang + dx).coerceAtMost(size.width),
-                            bottom = bottom + 2f
-                        ) {
-                            translate(left = dx, top = dy) {
-                                scale(
-                                    scaleX = letterSample.scale,
-                                    scaleY = letterSample.scale,
-                                    pivot = Offset((cFrom + cTo) / 2f, midY)
-                                ) {
-                                    this@drawWithContent.drawContent()
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    clipRect(xFrom, top - peakPx, xTo, bottom + 2f) {
-                        translate(top = -lift * peakPx) { this@drawWithContent.drawContent() }
-                    }
-                }
-                cursor = e
-                leftEdge = xTo
-            }
-            if (cursor < lEnd && size.width > leftEdge) {
-                clipRect(leftEdge, top, size.width, bottom + 2f) { this@drawWithContent.drawContent() }
-            }
-        }
-    }
-
-    val sweepModifier = Modifier.drawWithContent {
-        val layout = layoutResult ?: return@drawWithContent
-        val posMs = positionProvider()
-        if (posMs <= line.startMs) return@drawWithContent
-        if (posMs >= line.endMs) {
-            drawContent()
-            return@drawWithContent
-        }
-        val rawRevealed = computeCharProgress(posMs)
-        val revealed = sweepTracker.step(line, posMs, rawRevealed)
-        val totalLen = line.fullText.length
-        if (revealed <= 0f) return@drawWithContent
-        if (revealed >= totalLen) {
-            drawContent()
-            return@drawWithContent
-        }
-
-        val maxFeatherPx = SweepFeatherWidth.toPx()
-
-        for (vLine in 0 until layout.lineCount) {
-            val lStart = layout.getLineStart(vLine)
-            val lEndVis = layout.getLineEnd(vLine, visibleEnd = true)
-            val lEndAll = layout.getLineEnd(vLine, visibleEnd = false)
-            if (revealed <= lStart) break
-
-            // sweepModifier è DOPO .padding(RowGlowInset): coordinate locali del Text, ZERO + insetPx!
-            val top = (layout.getLineTop(vLine) - 2f).coerceAtLeast(0f)
-            val bottom = (layout.getLineBottom(vLine) + 2f).coerceAtMost(size.height)
-            val lineLeft = layout.getLineLeft(vLine)
-            val lineRight = layout.getLineRight(vLine)
-
-            val isBoundaryLine = revealed < lEndAll
-            if (sweepRtl) {
-                val lineChars = (lEndVis - lStart).coerceAtLeast(1).toFloat()
-                val lineFrac = if (!isBoundaryLine) 1f else ((revealed - lStart) / lineChars).coerceIn(0f, 1f)
-                val boundaryX = (lineRight - (lineRight - lineLeft) * lineFrac).coerceIn(lineLeft, lineRight)
-                val featherPx = if (isActive && isBoundaryLine) {
-                    minOf(maxFeatherPx, (lineRight - boundaryX).coerceAtLeast(0f))
-                } else 0f
-                val clipLeft = if (!isBoundaryLine) 0f else (boundaryX - featherPx).coerceAtLeast(0f)
-                if (clipLeft >= size.width) continue
-
-                clipRect(left = clipLeft, top = top, right = size.width, bottom = bottom) {
-                    this@drawWithContent.drawContent()
-                    if (featherPx > 0.5f) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                0f to Color.Transparent,
-                                1f to Color.White,
-                                startX = clipLeft,
-                                endX = boundaryX
-                            ),
-                            topLeft = Offset(clipLeft, top),
-                            size = Size((boundaryX - clipLeft).coerceAtLeast(1f), bottom - top),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
-                }
-            } else {
-                val boundaryX = if (!isBoundaryLine) {
-                    lineRight
-                } else {
-                    val idx = revealed.toInt().coerceIn(lStart, (lEndVis - 1).coerceAtLeast(lStart))
-                    val frac = (revealed - idx).coerceIn(0f, 1f)
-                    val x0 = if (idx <= lStart) lineLeft else layout.getHorizontalPosition(idx, true).coerceIn(lineLeft, lineRight)
-                    val x1 = if (idx + 1 >= lEndVis) lineRight else layout.getHorizontalPosition(idx + 1, true).coerceIn(lineLeft, lineRight)
-                    (x0 + (x1 - x0) * frac).coerceIn(lineLeft, lineRight)
-                }
-
-                val featherPx = if (isActive && isBoundaryLine) {
-                    minOf(maxFeatherPx, (boundaryX - lineLeft).coerceAtLeast(0f))
-                } else 0f
-
-                val clipRight = if (!isBoundaryLine) size.width else (boundaryX + featherPx).coerceAtMost(size.width)
-                if (clipRight <= 0f) continue
-
-                clipRect(left = 0f, top = top, right = clipRight, bottom = bottom) {
-                    this@drawWithContent.drawContent()
-                    if (featherPx > 0.5f) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                0f to Color.White,
-                                1f to Color.Transparent,
-                                startX = boundaryX,
-                                endX = boundaryX + featherPx
-                            ),
-                            topLeft = Offset(boundaryX, top),
-                            size = Size((clipRight - boundaryX).coerceAtLeast(1f), bottom - top),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    Box(modifier = modifier.fillMaxWidth()) {
-        // 1. Copia base spenta (sempre ferma)
-        Text(
-            text = line.fullText,
-            style = textStyle,
-            color = voiceColor.copy(alpha = dimTailAlpha),
-            onTextLayout = { layoutResult = it },
-            modifier = wordLiftModifier.fillMaxWidth().padding(RowGlowInset)
-        )
-
-        // 2. Alone bloom leggero sulle parole lunghe (> 850ms) mentre vengono tenute
-        if (activeBloomAlpha > 0.02f) {
-            Text(
-                text = line.fullText,
-                style = textStyle,
-                color = voiceColor,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { alpha = activeBloomAlpha }
-                    .blur(6.dp, BlurredEdgeTreatment.Unbounded)
-                    .padding(RowGlowInset)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        val layout = layoutResult ?: return@drawWithContent
-                        val posMs = positionProvider()
-                        if (heldWaves.isEmpty()) return@drawWithContent
-                        val emPx = textStyle.fontSize.toPx()
-                        val peakPx = WordLiftHeight.toPx()
-                        val textLen = line.fullText.length
-
-                        for (wave in heldWaves) {
-                            if (posMs < wave.startMs || posMs > wave.restsAtMs) continue
-                            val (wStart, wEnd, word) = wordSpans[wave.spanIndex]
-                            val fall = computeWordFall(word, posMs)
-                            val lastChar = minOf(wEnd, textLen)
-                            for (ch in wStart until lastChar) {
-                                wave.sampleInto(ch - wStart, posMs, letterSample)
-                                if (letterSample.bloom <= 0.01f) continue
-                                val vLine = layout.getLineForOffset(ch)
-                                val lStart = layout.getLineStart(vLine)
-                                val lEnd = layout.getLineEnd(vLine, visibleEnd = true)
-                                val lineLeft = layout.getLineLeft(vLine)
-                                val lineRight = layout.getLineRight(vLine)
-                                val cFrom = if (ch <= lStart) lineLeft else layout.getHorizontalPosition(ch, true).coerceIn(lineLeft, lineRight)
-                                val cTo = if (ch + 1 >= lEnd) lineRight else layout.getHorizontalPosition(ch + 1, true).coerceIn(lineLeft, lineRight)
-                                if (cTo <= cFrom) continue
-                                val dx = letterSample.shiftEm * emPx
-                                val dy = -letterSample.riseMul * peakPx * fall
-                                val rowTop = layout.getLineTop(vLine)
-                                val rowBot = layout.getLineBottom(vLine)
-                                val overhang = (cTo - cFrom) * (letterSample.scale - 1f) / 2f
-                                clipRect(
-                                    left = cFrom - overhang + dx,
-                                    top = rowTop - peakPx * 3f,
-                                    right = cTo + overhang + dx,
-                                    bottom = rowBot + 2f
-                                ) {
-                                    translate(left = dx, top = dy) {
-                                        scale(
-                                            scaleX = letterSample.scale,
-                                            scaleY = letterSample.scale,
-                                            pivot = Offset((cFrom + cTo) / 2f, (rowTop + rowBot) / 2f)
-                                        ) {
-                                            this@drawWithContent.drawContent()
-                                        }
-                                    }
-                                    drawRect(
-                                        color = Color.White.copy(alpha = letterSample.bloom),
-                                        blendMode = BlendMode.DstIn
-                                    )
-                                }
-                            }
-                        }
-                    }
-            )
-        }
-
-        // 3. Copia attiva con sweep GPU e lift sincronizzato (colore dello slot vocale)
-        Text(
-            text = line.fullText,
-            style = textStyle,
-            color = voiceColor,
-            modifier = wordLiftModifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    compositingStrategy = if (isActive) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                }
-                .padding(RowGlowInset)
-                .then(sweepModifier)
-        )
     }
 }
 
@@ -3819,7 +3676,7 @@ private fun LiquidSettingsModal(
             )
             Spacer(Modifier.height(8.dp))
             DiagnosticRow(
-                label = "Qualità reale BitChord",
+                label = "QualitÃ  reale BitChord",
                 status = if (bitChordAccessibilityOk) "Attivo" else "Non attivo",
                 ok = bitChordAccessibilityOk,
                 font = font,
@@ -3842,7 +3699,7 @@ private fun LiquidSettingsModal(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "Pkg: ${lastAccPkg.ifBlank { activePkg.ifBlank { "nessuno" } }} • " +
+                text = "Pkg: ${lastAccPkg.ifBlank { activePkg.ifBlank { "nessuno" } }} â€¢ " +
                     "Letto: ${currentAudioSpec.ifBlank { lastAccMatch.ifBlank { "nessuno" } }}",
                 fontFamily = font,
                 fontSize = 10.5.sp,
@@ -4322,6 +4179,45 @@ private fun SkipPrevIcon(size: Dp) {
             Offset(this.size.width * 0.15f, this.size.height * 0.20f),
             Size(barW, this.size.height * 0.60f),
             CornerRadius(barW / 2f, barW / 2f)
+        )
+    }
+}
+
+@Composable
+private fun LyricsQuoteIcon(size: Dp, active: Boolean) {
+    val tint = if (active) Color.White else Color.White.copy(alpha = 0.65f)
+    Canvas(modifier = Modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val stroke = w * 0.10f
+        val bubbleR = CornerRadius(w * 0.22f, w * 0.22f)
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.08f, h * 0.12f),
+            size = Size(w * 0.84f, h * 0.68f),
+            cornerRadius = bubbleR,
+            style = Stroke(width = stroke)
+        )
+        // Due virgolette stilizzate / righe testi all'interno della bolla (zero allocazioni)
+        val lineStroke = w * 0.10f
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.28f, h * 0.36f),
+            end = Offset(w * 0.72f, h * 0.36f),
+            strokeWidth = lineStroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.28f, h * 0.56f),
+            end = Offset(w * 0.58f, h * 0.56f),
+            strokeWidth = lineStroke,
+            cap = StrokeCap.Round
+        )
+        drawCircle(
+            color = tint,
+            radius = w * 0.08f,
+            center = Offset(w * 0.30f, h * 0.87f)
         )
     }
 }

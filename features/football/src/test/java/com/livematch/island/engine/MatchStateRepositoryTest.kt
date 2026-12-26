@@ -111,7 +111,7 @@ class MatchStateRepositoryTest {
     }
 
     @Test
-    fun `ingests all on-demand ESPN matches and selects the requested match for cycling`() {
+    fun `ingests only the selected on-demand ESPN match and activates it`() {
         val t0 = 3_500_000L
         val first = EspnLiveMatchCandidate(
             espnEventId = "event-1",
@@ -148,11 +148,9 @@ class MatchStateRepositoryTest {
             nowMs = t0
         )
 
-        assertEquals(2, MatchStateRepository.getSnapshotMatches().size)
+        assertEquals(1, MatchStateRepository.getSnapshotMatches().size)
         assertEquals(second.espnEventId, activeMatch?.scoreboardEventId)
         assertEquals(activeMatch?.id, MatchStateRepository.activeMatchId.value)
-        assertEquals(first.espnEventId, MatchStateRepository.cycleActiveMatch(step = -1)?.scoreboardEventId)
-        assertEquals(second.espnEventId, MatchStateRepository.cycleActiveMatch(step = 1)?.scoreboardEventId)
     }
 
     @Test

@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.text.LineBreaker
 import android.os.Handler
 import android.os.Looper
 import android.text.Layout
@@ -23,9 +24,10 @@ import kotlin.concurrent.thread
 import kotlin.math.min
 
 class AutoLyricsCanvasRenderer(
-    private val context: Context,
+    context: Context,
     private val onFontReady: () -> Unit
 ) {
+    private val context: Context = context.applicationContext
 
     companion object {
         private const val SIZE = 360
@@ -100,14 +102,14 @@ class AutoLyricsCanvasRenderer(
     }
 
     private fun downloadToFile(urlStr: String, target: File): Boolean {
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 8000
                 instanceFollowRedirects = true
             }
             if (conn.responseCode !in 200..299) {
-                conn.disconnect()
                 return false
             }
             conn.inputStream.use { input ->
@@ -115,10 +117,11 @@ class AutoLyricsCanvasRenderer(
                     input.copyTo(output)
                 }
             }
-            conn.disconnect()
             true
         } catch (_: Throwable) {
             false
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 
@@ -151,6 +154,7 @@ class AutoLyricsCanvasRenderer(
 
     @Synchronized
     fun clearCache() {
+        mainHandler.removeCallbacksAndMessages(null)
         cachedCoverRef = null
         cachedAccent = 0
         cachedBackground = null
@@ -203,7 +207,7 @@ class AutoLyricsCanvasRenderer(
                 StaticLayout.Builder
                     .obtain(spec.text, 0, spec.text.length, paint, usableWidth)
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
+                    .setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED)
                     .setIncludePad(false)
                     .setLineSpacing(0f, 1.08f)
                     .build()

@@ -215,10 +215,6 @@ object AntiReelsPreferences {
         synchronized(lock) {
             rolloverDateLocked()
             val sp = prefs ?: return
-        synchronized(lock) {
-            pauseTicker?.let { mainHandler.removeCallbacks(it) }
-            pauseTicker = null
-        }
             val today = LocalDate.now().toString()
             val nextCount = mutableState.value.blockedCount + 1
             sp.edit()

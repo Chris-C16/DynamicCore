@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -73,6 +75,29 @@ enum class LiquidGlassEdge {
     Top,
     Bottom
 }
+
+private val SwitchHighlightOn = Highlight.Default.copy(alpha = 0.78f)
+private val SwitchHighlightOff = Highlight.Default.copy(alpha = 0.42f)
+private val SwitchShadowOn = Shadow(radius = 7.dp, alpha = 0.24f)
+private val SwitchShadowOff = Shadow(radius = 4.dp, alpha = 0.16f)
+
+private val SliderHighlight = Highlight.Default.copy(alpha = 0.80f)
+private val SliderShadow = Shadow(alpha = 0.20f)
+private val SliderMorphSpring = spring<Float>(dampingRatio = 0.52f, stiffness = 360f)
+private val SliderThumbActiveBorderBrush = LiquidGlassTokens.specularBorderBrush(0.86f)
+private val SliderThumbRestBrush = Brush.verticalGradient(
+    0f to Color.White,
+    0.48f to Color.White.copy(alpha = 0.92f),
+    1f to Color(0xFFE2EBF8).copy(alpha = 0.88f)
+)
+
+private val SegmentedIndicatorBrush = Brush.verticalGradient(
+    0f to Color.White.copy(alpha = 0.28f),
+    0.45f to Color.White.copy(alpha = 0.16f),
+    1f to Color.White.copy(alpha = 0.12f)
+)
+private val SegmentedIndicatorBorderBrush = LiquidGlassTokens.specularBorderBrush(0.72f)
+private val SegmentedIndicatorSpring = spring<Float>(dampingRatio = 0.70f, stiffness = 380f)
 
 /**
  * Soft progressive scroll-edge blur and fade for content passing underneath top/bottom bars.
@@ -168,27 +193,46 @@ fun LiquidGlassSwitch(
     } else {
         uncheckedTrackColor.copy(alpha = 0.85f)
     }
-    val trackColor by animateColorAsState(
+    val trackColorState = animateColorAsState(
         targetValue = targetTrackColor,
         animationSpec = tween(durationMillis = 160),
         label = "switchTrackColor"
     )
-    val interactionModifier = dampedDrag.modifier(
-        enabled = enabled,
-        travelPx = maxTravelPx,
-        trackWidthPx = trackWidthPx,
-        onTapToggle = {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            currentOnCheckedChange(!currentChecked)
-        },
-        onValueChangedDuringDrag = { frac ->
-            dragPreviewChecked.value = frac >= 0.5f
-        }
-    )
+    val interactionModifier = remember(dampedDrag, enabled, maxTravelPx, trackWidthPx) {
+        dampedDrag.modifier(
+            enabled = enabled,
+            travelPx = maxTravelPx,
+            trackWidthPx = trackWidthPx,
+            onTapToggle = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                currentOnCheckedChange(!currentChecked)
+            },
+            onValueChangedDuringDrag = { frac ->
+                dragPreviewChecked.value = frac >= 0.5f
+            }
+        )
+    }
 
     val trackBackdrop = rememberLayerBackdrop()
     val trackBorderBrush = remember(isVisualChecked) {
         LiquidGlassTokens.specularBorderBrush(if (isVisualChecked) 0.58f else 0.44f)
+    }
+    val thumbHighlight = if (isVisualChecked) SwitchHighlightOn else SwitchHighlightOff
+    val thumbShadow = if (isVisualChecked) SwitchShadowOn else SwitchShadowOff
+    val thumbShapeProvider = remember(thumbShape) { { thumbShape } }
+    val thumbHighlightProvider = remember(thumbHighlight) { { thumbHighlight } }
+    val thumbShadowProvider = remember(thumbShadow) { { thumbShadow } }
+    val thumbEffects = remember {
+        val block: com.kyant.backdrop.BackdropEffectScope.() -> Unit = {
+            blur(0.dp.toPx())
+            lens(
+                refractionHeight = 9.dp.toPx(),
+                refractionAmount = 20.dp.toPx(),
+                depthEffect = true,
+                chromaticAberration = false
+            )
+        }
+        block
     }
 
     Box(
@@ -208,7 +252,7 @@ fun LiquidGlassSwitch(
                 .fillMaxSize()
                 .layerBackdrop(trackBackdrop)
                 .clip(trackShape)
-                .background(trackColor)
+                .drawBehind { drawRect(trackColorState.value) }
                 .border(
                     width = 0.9.dp,
                     brush = trackBorderBrush,
@@ -224,27 +268,10 @@ fun LiquidGlassSwitch(
                 .size(width = thumbWidth, height = thumbHeight)
                 .drawBackdrop(
                     backdrop = trackBackdrop,
-                    shape = { thumbShape },
-                    effects = {
-                        blur(0.dp.toPx())
-                        lens(
-                            refractionHeight = 9.dp.toPx(),
-                            refractionAmount = 20.dp.toPx(),
-                            depthEffect = true,
-                            chromaticAberration = false
-                        )
-                    },
-                    highlight = {
-                        Highlight.Default.copy(
-                            alpha = if (!isVisualChecked) 0.42f else 0.78f
-                        )
-                    },
-                    shadow = {
-                        Shadow(
-                            radius = if (!isVisualChecked) 4.dp else 7.dp,
-                            alpha = if (!isVisualChecked) 0.16f else 0.24f
-                        )
-                    },
+                    shape = thumbShapeProvider,
+                    effects = thumbEffects,
+                    highlight = thumbHighlightProvider,
+                    shadow = thumbShadowProvider,
                     layerBlock = {
                         scaleX = dampedDrag.scaleX
                         scaleY = dampedDrag.scaleY
@@ -276,11 +303,13 @@ fun LiquidGlassSlider(
     activeTrackColor: Color = Color(0xFF38BDF8),
     inactiveTrackColor: Color = LiquidGlassTokens.ControlTrackRestColor
 ) {
+    val haptic = LocalHapticFeedback.current
     val trackShape = remember { Capsule() }
     val thumbShape = remember { Capsule() }
     val currentValueRange by rememberUpdatedState(valueRange)
     val currentSteps by rememberUpdatedState(steps)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val lastSnappedStepRef = remember { intArrayOf(-1) }
 
     val scope = rememberCoroutineScope()
     val pressingState = remember { mutableStateOf(false) }
@@ -295,10 +324,7 @@ fun LiquidGlassSlider(
         morphJobRef[0] = scope.launch {
             morphAnim.animateTo(
                 targetValue = if (active && enabled) 1f else 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.52f,
-                    stiffness = 360f
-                )
+                animationSpec = SliderMorphSpring
             )
             if (!draggingState.value) {
                 useLiveGlass = false
@@ -306,12 +332,17 @@ fun LiquidGlassSlider(
         }
     }
 
-    fun snapValue(fraction: Float): Float {
+    fun snapValue(fraction: Float, emitStepHaptic: Boolean = false): Float {
         val range = currentValueRange
         val clamped = fraction.coerceIn(0f, 1f)
         val snappedFraction = if (currentSteps > 0) {
             val segments = currentSteps + 1
-            (clamped * segments).roundToInt().toFloat() / segments.toFloat()
+            val stepIdx = (clamped * segments).roundToInt()
+            if (emitStepHaptic && stepIdx != lastSnappedStepRef[0]) {
+                lastSnappedStepRef[0] = stepIdx
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+            stepIdx.toFloat() / segments.toFloat()
         } else {
             clamped
         }
@@ -339,6 +370,7 @@ fun LiquidGlassSlider(
                     },
                     onTap = { offset ->
                         val w = size.width.toFloat().coerceAtLeast(1f)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         currentOnValueChange(snapValue(offset.x / w))
                     }
                 )
@@ -352,13 +384,13 @@ fun LiquidGlassSlider(
                         updateActiveMorph(active = true, activateGlass = true)
                         dragX = offset.x
                         val w = size.width.toFloat().coerceAtLeast(1f)
-                        currentOnValueChange(snapValue(dragX / w))
+                        currentOnValueChange(snapValue(dragX / w, emitStepHaptic = true))
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
                         dragX += dragAmount
                         val w = size.width.toFloat().coerceAtLeast(1f)
-                        currentOnValueChange(snapValue(dragX / w))
+                        currentOnValueChange(snapValue(dragX / w, emitStepHaptic = true))
                     },
                     onDragEnd = {
                         draggingState.value = false
@@ -425,8 +457,8 @@ fun LiquidGlassSlider(
                                 chromaticAberration = false
                             )
                         },
-                        highlight = { Highlight.Default.copy(alpha = 0.80f) },
-                        shadow = { Shadow(alpha = 0.20f) },
+                        highlight = { SliderHighlight },
+                        shadow = { SliderShadow },
                         layerBlock = {
                             val m = morphAnim.value
                             scaleX = 1f + m * 0.16f
@@ -439,7 +471,7 @@ fun LiquidGlassSlider(
                     )
                     .border(
                         width = 0.9.dp,
-                        brush = LiquidGlassTokens.specularBorderBrush(0.86f),
+                        brush = SliderThumbActiveBorderBrush,
                         shape = thumbShape
                     )
             )
@@ -477,13 +509,7 @@ fun LiquidGlassSlider(
                     }
                     .shadow(3.dp, thumbShape, clip = false)
                     .clip(thumbShape)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.White,
-                            0.48f to Color.White.copy(alpha = 0.92f),
-                            1f to Color(0xFFE2EBF8).copy(alpha = 0.88f)
-                        )
-                    )
+                    .background(SliderThumbRestBrush)
                     .border(
                         width = 0.85.dp,
                         brush = LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass),
@@ -539,10 +565,7 @@ fun LiquidGlassSegmentedControl(
             if (!draggingState.value) {
                 offsetAnim.animateTo(
                     targetValue = slotWidthPx * currentSelectedIndex,
-                    animationSpec = spring(
-                        dampingRatio = 0.56f,
-                        stiffness = 340f
-                    )
+                    animationSpec = SegmentedIndicatorSpring
                 )
             }
         }
@@ -578,7 +601,7 @@ fun LiquidGlassSegmentedControl(
                     scope.launch {
                         offsetAnim.animateTo(
                             targetValue = slotWidthPx * currentSelectedIndex,
-                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 340f)
+                            animationSpec = SegmentedIndicatorSpring
                         )
                     }
                 },
@@ -587,7 +610,7 @@ fun LiquidGlassSegmentedControl(
                     scope.launch {
                         offsetAnim.animateTo(
                             targetValue = slotWidthPx * currentSelectedIndex,
-                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 340f)
+                            animationSpec = SegmentedIndicatorSpring
                         )
                     }
                 }
@@ -602,16 +625,10 @@ fun LiquidGlassSegmentedControl(
                 .fillMaxHeight()
                 .shadow(2.dp, pillShape, clip = false)
                 .clip(pillShape)
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = 0.28f),
-                        0.45f to Color.White.copy(alpha = 0.16f),
-                        1f to Color.White.copy(alpha = 0.12f)
-                    )
-                )
+                .background(SegmentedIndicatorBrush)
                 .border(
                     width = 0.9.dp,
-                    brush = LiquidGlassTokens.specularBorderBrush(0.72f),
+                    brush = SegmentedIndicatorBorderBrush,
                     shape = pillShape
                 )
         )
@@ -645,7 +662,10 @@ fun LiquidGlassSegmentedControl(
                         fontSize = 13.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         letterSpacing = (-0.15).sp,
-                        color = if (active) Color.White else Color.White.copy(alpha = 0.68f)
+                        color = if (active) Color.White else Color.White.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

@@ -89,11 +89,7 @@ private fun applyWindowLayoutParamsFrameRate(activity: Activity, targetFps: Int)
         val window = activity.window ?: return
         val lp = window.attributes ?: return
 
-        val desiredMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            runCatching { selectDesiredDisplayMode(activity.display, targetFps) }.getOrNull()
-        } else {
-            null
-        }
+        val desiredMode = runCatching { selectDesiredDisplayMode(activity.display, targetFps) }.getOrNull()
 
         if (desiredMode != null) {
             lp.preferredDisplayModeId = desiredMode.modeId

@@ -8,7 +8,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
@@ -35,6 +34,8 @@ class LocationPollingService : Service() {
                 Log.e("LocationPollingService", "Eccezione non gestita in LocationPollingService", t)
             }
     )
+    private val jobLock = Any()
+    private var startupJob: Job? = null
     private var pollingJob: Job? = null
     private lateinit var repository: Life360Repository
 
@@ -68,13 +69,20 @@ class LocationPollingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val startedViaFgs = intent != null && intent.action != ACTION_STOP
         if (intent?.action == ACTION_STOP || !DynamicCoreControlStore.isModuleEnabled(this, "location")) {
-            stopServiceSilently(startId)
+            if (startedViaFgs && !isRunning) {
+                runCatching { startForeground(STATUS_NOTIFICATION_ID, buildStatusNotification("Monitoraggio attivo")) }
+                stopServiceSilently(startId, startedAsForeground = true)
+            } else {
+                stopServiceSilently(startId)
+            }
             return START_NOT_STICKY
         }
 
         if (intent?.action == ACTION_REFRESH && !isRunning) {
-            // Se il modulo non è attivo in polling, non mostrare notifiche di servizio o errore
+            // Se il modulo non è attivo in polling, soddisfa comunque il contratto startForeground() prima di fermare
+            runCatching { startForeground(STATUS_NOTIFICATION_ID, buildStatusNotification("Monitoraggio attivo")) }
             stopServiceSilently(startId, startedAsForeground = true)
             return START_NOT_STICKY
         }
@@ -84,52 +92,77 @@ class LocationPollingService : Service() {
             return START_NOT_STICKY
         }
 
-        startForeground(STATUS_NOTIFICATION_ID, buildStatusNotification("Monitoraggio attivo"))
+        val foregroundStarted = runCatching {
+            startForeground(STATUS_NOTIFICATION_ID, buildStatusNotification("Monitoraggio attivo"))
+            true
+        }.onFailure { err ->
+            Log.e(TAG, "Impossibile avviare LocationPollingService in foreground", err)
+        }.getOrDefault(false)
+        if (!foregroundStarted) {
+            stopServiceSilently(startId, startedAsForeground = false)
+            return START_NOT_STICKY
+        }
         isRunning = true
 
-        serviceScope.launch {
-            val configured = runCatching {
-                repository.hasBearerToken() && !repository.selectedCircleId().isNullOrBlank()
-            }.getOrDefault(false)
-            if (!configured) {
-                stopServiceSilently(startId, startedAsForeground = true)
-                return@launch
+        synchronized(jobLock) {
+            startupJob?.cancel()
+            startupJob = serviceScope.launch {
+                val configured = runCatching {
+                    repository.hasBearerToken() && !repository.selectedCircleId().isNullOrBlank()
+                }.getOrDefault(false)
+                if (!isRunning || !DynamicCoreControlStore.isModuleEnabled(this@LocationPollingService, "location")) {
+                    return@launch
+                }
+                if (!configured) {
+                    stopServiceSilently(startId, startedAsForeground = true)
+                    return@launch
+                }
+                if (intent.action == ACTION_REFRESH) {
+                    pollOnce()
+                }
+                if (isRunning && DynamicCoreControlStore.isModuleEnabled(this@LocationPollingService, "location")) {
+                    startPolling()
+                }
             }
-            if (intent.action == ACTION_REFRESH) {
-                pollOnce()
-            }
-            startPolling()
         }
         return START_STICKY
     }
 
     private fun startPolling() {
+        if (!isRunning || !DynamicCoreControlStore.isModuleEnabled(this, "location")) {
+            stopPolling()
+            return
+        }
         if (!isInteractiveNow()) {
             stopPolling()
             updateStatus("In pausa a schermo spento")
             return
         }
-        if (pollingJob?.isActive == true) return
-        pollingJob = serviceScope.launch {
-            while (isActive && isInteractiveNow()) {
-                pollOnce()
+        synchronized(jobLock) {
+            if (pollingJob?.isActive == true) return
+            pollingJob = serviceScope.launch {
+                while (isActive && isInteractiveNow()) {
+                    pollOnce()
 
-                if (!isInteractiveNow()) break
-                val baseWaitMinutes = try {
-                    repository.pollIntervalMinutes()
-                } catch (exception: Exception) {
-                    Log.e(TAG, "Could not read polling interval", exception)
-                    LocationSettingsStore.DEFAULT_POLL_INTERVAL_MINUTES
+                    if (!isInteractiveNow()) break
+                    val baseWaitMinutes = try {
+                        repository.pollIntervalMinutes()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (exception: Exception) {
+                        Log.e(TAG, "Could not read polling interval", exception)
+                        LocationSettingsStore.DEFAULT_POLL_INTERVAL_MINUTES
+                    }
+                    val waitMinutes = if (isPowerSaveActive()) {
+                        baseWaitMinutes.coerceAtLeast(30)
+                    } else {
+                        baseWaitMinutes
+                    }
+                    delay(waitMinutes * 60_000L)
                 }
-                val waitMinutes = if (isPowerSaveActive()) {
-                    baseWaitMinutes.coerceAtLeast(30)
-                } else {
-                    baseWaitMinutes
+                if (!isInteractiveNow() && isRunning) {
+                    updateStatus("In pausa a schermo spento")
                 }
-                delay(waitMinutes * 60_000L)
-            }
-            if (!isInteractiveNow() && isRunning) {
-                updateStatus("In pausa a schermo spento")
             }
         }
     }
@@ -186,12 +219,15 @@ class LocationPollingService : Service() {
     }
 
     private fun stopPolling() {
-        pollingJob?.cancel()
-        pollingJob = null
+        synchronized(jobLock) {
+            startupJob?.cancel()
+            startupJob = null
+            pollingJob?.cancel()
+            pollingJob = null
+        }
     }
 
     private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(
             NotificationChannel(
@@ -244,16 +280,26 @@ class LocationPollingService : Service() {
             private set
 
         fun start(context: Context) {
-            if (!DynamicCoreControlStore.isModuleEnabled(context, "location")) return
-            val intent = Intent(context, LocationPollingService::class.java).setAction(ACTION_START)
-            ContextCompat.startForegroundService(context, intent)
-            LocationWorkScheduler.scheduleFallback(context)
+            val appCtx = context.applicationContext
+            if (!DynamicCoreControlStore.isModuleEnabled(appCtx, "location")) return
+            val intent = Intent(appCtx, LocationPollingService::class.java).setAction(ACTION_START)
+            runCatching {
+                ContextCompat.startForegroundService(appCtx, intent)
+            }.onFailure { err ->
+                Log.w(TAG, "Impossibile avviare LocationPollingService", err)
+            }
+            LocationWorkScheduler.scheduleFallback(appCtx)
         }
 
         fun refreshNow(context: Context) {
-            if (!isRunning || !DynamicCoreControlStore.isModuleEnabled(context, "location")) return
-            val intent = Intent(context, LocationPollingService::class.java).setAction(ACTION_REFRESH)
-            ContextCompat.startForegroundService(context, intent)
+            val appCtx = context.applicationContext
+            if (!isRunning || !DynamicCoreControlStore.isModuleEnabled(appCtx, "location")) return
+            val intent = Intent(appCtx, LocationPollingService::class.java).setAction(ACTION_REFRESH)
+            runCatching {
+                ContextCompat.startForegroundService(appCtx, intent)
+            }.onFailure { err ->
+                Log.w(TAG, "Impossibile richiedere refresh LocationPollingService", err)
+            }
         }
 
         fun cancelNotificationIfIdle(context: Context) {

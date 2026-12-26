@@ -51,6 +51,25 @@ class TrackerIslandNotifier(context: Context) {
         val first = pillItems.firstOrNull() ?: state.activeItem
         val second = pillItems.getOrNull(1)
 
+        val coordState = HyperIslandCoordinator.shared.state.value
+        val selectedNow = coordState.selectedModuleId
+        val shouldDefer = !forceSelect && selectedNow != "tracker"
+        val canSwitch = HyperIslandNotificationRouter.shared.hasOtherAvailableModule("tracker")
+
+        val signature = buildString {
+            append(first.id).append(':').append(first.label).append(':').append(first.count)
+                .append(':').append(first.target).append(':').append(first.step)
+                .append(':').append(first.iconKey).append(':').append(first.accentColorHex).append('|')
+            if (second != null) {
+                append(second.id).append(':').append(second.label).append(':').append(second.count)
+                    .append(':').append(second.target).append(':').append(second.step)
+                    .append(':').append(second.iconKey).append(':').append(second.accentColorHex)
+            }
+            append('|').append(canSwitch).append('|').append(shouldDefer)
+        }
+        if (!forceSelect && signature == lastBaseSignature) return
+        lastBaseSignature = signature
+
         val primaryColor = runCatching { Color.parseColor(first.accentColorHex) }
             .getOrDefault(0xFF38BDF8.toInt())
         val secondaryColor = if (second != null) {
@@ -83,12 +102,9 @@ class TrackerIslandNotifier(context: Context) {
             primaryColor = primaryColor,
             secondaryColor = secondaryColor,
             primaryTextColor = primaryTextColor,
-            secondaryTextColor = secondaryTextColor
+            secondaryTextColor = secondaryTextColor,
+            canSwitch = canSwitch
         )
-
-        val coordState = HyperIslandCoordinator.shared.state.value
-        val selectedNow = coordState.selectedModuleId
-        val shouldDefer = !forceSelect && selectedNow != "tracker"
 
         HyperIslandCoordinator.shared.updateBase(
             content,
@@ -102,6 +118,7 @@ class TrackerIslandNotifier(context: Context) {
     }
 
     fun cancelIsland() {
+        lastBaseSignature = null
         HyperIslandNotificationRouter.shared.removeBase("tracker")
     }
 
@@ -111,10 +128,14 @@ class TrackerIslandNotifier(context: Context) {
         primaryColor: Int,
         secondaryColor: Int,
         primaryTextColor: Int,
-        secondaryTextColor: Int
+        secondaryTextColor: Int,
+        canSwitch: Boolean
     ): Notification {
         val iconBitmap1 = TrackerIconRenderer.getIconBitmap(first.iconKey, primaryTextColor)
-        val compactIcon1 = Icon.createWithBitmap(iconBitmap1)
+        val picKey1 = "miui.focus.pic_tracker_1_${first.iconKey}_${Integer.toHexString(primaryColor)}"
+        val compactIcon1 = iconCache.get(picKey1) ?: Icon.createWithBitmap(iconBitmap1).also {
+            iconCache.put(picKey1, it)
+        }
 
         val secondTextColor = derivePastelText(secondaryColor, 0.35f, 0.94f)
         val secondSubColor = ColorUtils.setAlphaComponent(
@@ -122,7 +143,21 @@ class TrackerIslandNotifier(context: Context) {
             0xE6
         )
         val iconBitmap2 = second?.let { TrackerIconRenderer.getIconBitmap(it.iconKey, secondTextColor) }
-        val compactIcon2 = iconBitmap2?.let { Icon.createWithBitmap(it) }
+        val picKey2 = second?.let { "miui.focus.pic_tracker_2_${it.iconKey}_${Integer.toHexString(secondaryColor)}" }
+        val compactIcon2 = if (picKey2 != null && iconBitmap2 != null) {
+            iconCache.get(picKey2) ?: Icon.createWithBitmap(iconBitmap2).also {
+                iconCache.put(picKey2, it)
+            }
+        } else {
+            null
+        }
+
+        val goalBadgeText = when {
+            first.isGoalReached && second?.isGoalReached == true -> "Obiettivi ✓"
+            first.isGoalReached -> "${first.label} ✓"
+            second?.isGoalReached == true -> "${second.label} ✓"
+            else -> "Obiettivo ✓"
+        }
 
         val expandedRv = runCatching {
             RemoteViews(appContext.packageName, R.layout.island_tracker_expanded).apply {
@@ -135,10 +170,11 @@ class TrackerIslandNotifier(context: Context) {
                     if (second != null) "Tracker" else "Tracker · ${first.label}"
                 )
                 setTextColor(R.id.tv_tracker_title, primaryTextColor)
-                setViewVisibility(
-                    R.id.tv_tracker_goal_badge,
-                    if (first.isGoalReached || second?.isGoalReached == true) View.VISIBLE else View.GONE
-                )
+                val anyGoalReached = first.isGoalReached || second?.isGoalReached == true
+                setViewVisibility(R.id.tv_tracker_goal_badge, if (anyGoalReached) View.VISIBLE else View.GONE)
+                if (anyGoalReached) {
+                    setTextViewText(R.id.tv_tracker_goal_badge, goalBadgeText)
+                }
 
                 // Left Half: Counter 1
                 setImageViewBitmap(R.id.iv_tracker_icon, iconBitmap1)
@@ -160,6 +196,7 @@ class TrackerIslandNotifier(context: Context) {
                 setTextColor(R.id.btn_tracker_inc, primaryTextColor)
                 setTextColor(R.id.btn_tracker_reset, secondaryTextColor)
 
+                setViewVisibility(R.id.btn_switch_tracker_mode, if (canSwitch) View.VISIBLE else View.GONE)
                 setOnClickPendingIntent(
                     R.id.btn_switch_tracker_mode,
                     IslandModuleSwitchReceiver.nextPendingIntent(appContext, "tracker")
@@ -221,9 +258,6 @@ class TrackerIslandNotifier(context: Context) {
             }
         }.getOrNull()
 
-        val picKey1 = "miui.focus.pic_tracker_1_${first.iconKey}_$primaryColor"
-        val picKey2 = second?.let { "miui.focus.pic_tracker_2_${it.iconKey}_$secondaryColor" }
-
         val leftText = first.compactValueText
         val rightText = second?.compactValueText ?: ""
         val (focusJson, customFocusJson) = buildFocusJsonPair(
@@ -231,7 +265,9 @@ class TrackerIslandNotifier(context: Context) {
             rightText = rightText,
             accentHex = first.accentColorHex,
             picKey1 = picKey1,
-            picKey2 = picKey2
+            picKey2 = picKey2,
+            highlightLeft = first.isGoalReached,
+            highlightRight = second?.isGoalReached == true
         )
 
         val focusPics = Bundle().apply {
@@ -258,6 +294,7 @@ class TrackerIslandNotifier(context: Context) {
             .setColor(primaryColor)
             .setColorized(false)
             .setShowWhen(false)
+            .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -282,7 +319,9 @@ class TrackerIslandNotifier(context: Context) {
         rightText: String,
         accentHex: String,
         picKey1: String,
-        picKey2: String?
+        picKey2: String?,
+        highlightLeft: Boolean,
+        highlightRight: Boolean
     ): Pair<String, String> {
         val bigIslandArea = JSONObject().apply {
             put(
@@ -295,7 +334,7 @@ class TrackerIslandNotifier(context: Context) {
                         JSONObject()
                             .put("title", leftText)
                             .put("narrowFont", true)
-                            .put("showHighlightColor", false)
+                            .put("showHighlightColor", highlightLeft)
                     )
                 }
             )
@@ -310,7 +349,7 @@ class TrackerIslandNotifier(context: Context) {
                             JSONObject()
                                 .put("title", rightText)
                                 .put("narrowFont", true)
-                                .put("showHighlightColor", false)
+                                .put("showHighlightColor", highlightRight)
                         )
                     }
                 )
@@ -414,6 +453,19 @@ class TrackerIslandNotifier(context: Context) {
             )
         }
         canvas.drawRoundRect(rect, cornerRadius, cornerRadius, rightPaint)
+
+        // Subtle top glass specular sheen matching LiquidGlassIslandBitmapRenderer
+        val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                w * 0.50f,
+                0f,
+                w * 0.72f,
+                intArrayOf(Color.argb(22, 255, 255, 255), Color.TRANSPARENT),
+                floatArrayOf(0f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h * 0.42f, sheenPaint)
         canvas.restore()
 
         bgCache.put(key, bmp)
@@ -470,6 +522,10 @@ class TrackerIslandNotifier(context: Context) {
         private const val BG_WIDTH = 320
         private const val BG_HEIGHT = 128
         private val bgCache = LruCache<String, Bitmap>(16)
+        private val iconCache = LruCache<String, Icon>(16)
+
+        @Volatile
+        private var lastBaseSignature: String? = null
         private const val REQUEST_DEC_1 = 7101
         private const val REQUEST_INC_1 = 7102
         private const val REQUEST_RESET_1 = 7103

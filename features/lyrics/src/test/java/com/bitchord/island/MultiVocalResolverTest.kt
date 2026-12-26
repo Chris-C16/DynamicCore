@@ -2,6 +2,7 @@ package com.bitchord.island
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -494,8 +495,8 @@ class MultiVocalResolverTest {
     }
 
     @Test
-    fun monotonicTrackLatch_neverRegressesOnJitterAndResetsOnlyOnTrackChangeOrSeekOver3000ms() {
-        assertEquals(3_000L, EXPLICIT_BACKWARD_SEEK_RESET_MS)
+    fun monotonicTrackLatch_neverRegressesOnJitterAndResetsOnlyOnTrackChangeOrSeekOver1500ms() {
+        assertEquals(1_500L, EXPLICIT_BACKWARD_SEEK_RESET_MS)
         val latch = MonotonicTrackLatch()
 
         // 1. Avanzamento normale su trackA
@@ -503,10 +504,10 @@ class MultiVocalResolverTest {
         assertEquals(4, latch.latchLineIndex("trackA", 4, linesCount = 10))
         assertEquals(0.65f, latch.latchWordProgress("trackA", "line4", "s0", 0.65f), 0.0001f)
 
-        // 2. Jitter / drift negativi <= 3000ms: highWaterMarkMs, activeLineIndex e fillProgress NON arretrano MAI
+        // 2. Jitter / drift negativi <= 1500ms: highWaterMarkMs, activeLineIndex e fillProgress NON arretrano MAI
         assertEquals(10_000L, latch.latchTrackMs("trackA", 9_850L))
-        assertEquals(10_000L, latch.latchTrackMs("trackA", 8_200L))
-        assertEquals(10_000L, latch.latchTrackMs("trackA", 7_000L)) // esatto 3000ms -> ancora bloccato
+        assertEquals(10_000L, latch.latchTrackMs("trackA", 8_900L))
+        assertEquals(10_000L, latch.latchTrackMs("trackA", 8_500L)) // esatto 1500ms -> ancora bloccato
         assertEquals(4, latch.latchLineIndex("trackA", 2, linesCount = 10))
         assertEquals(0.65f, latch.latchWordProgress("trackA", "line4", "s0", 0.20f), 0.0001f)
 
@@ -553,5 +554,184 @@ class MultiVocalResolverTest {
         val nextOverlap = computeSymmetricAdjacentTextSizeSp(activeLineCount = 1, hasSecondaryLine = true)
         assertEquals(prevOverlap, nextOverlap, 0.0001f)
         assertEquals(prevTwoLines, prevOverlap, 0.0001f)
+    }
+
+    @Test
+    fun monotonicTrackLatch_ignoresIsolatedForwardSpikeAndResetsAt1500msBackward() {
+        assertEquals(1_500L, EXPLICIT_BACKWARD_SEEK_RESET_MS)
+        assertEquals(4_500L, HyperIslandNotifier.PRE_SCHEDULE_WINDOW_MS)
+        assertEquals(1_800L, HyperIslandNotifier.MIN_NOTIFY_INTERVAL_MS)
+
+        val latch = MonotonicTrackLatch()
+        assertEquals(10_000L, latch.latchTrackMs("trackS", 10_000L))
+
+        // Spike isolato in avanti (+2500ms > 1200ms): NON viene promosso su highWaterMarkMs
+        assertEquals(10_000L, latch.latchTrackMs("trackS", 12_500L))
+        assertEquals(10_000L, latch.highWaterMarkMs)
+
+        // Tick successivo coerente con lo spike (+2550ms): confermato e promosso
+        assertEquals(12_550L, latch.latchTrackMs("trackS", 12_550L))
+        assertEquals(12_550L, latch.highWaterMarkMs)
+
+        // Salto indietro > 1500ms (12550 - 10900 = 1650 > 1500): reset del latch
+        assertEquals(10_900L, latch.latchTrackMs("trackS", 10_900L))
+        assertEquals(10_900L, latch.highWaterMarkMs)
+    }
+
+    @Test
+    fun renderFingerprint_isSensitiveToCanSpinDiscAndThemeColorKey() {
+        val settling = HyperIslandNotifier.RenderFingerprint(
+            trackKey = "123|Song|Artist",
+            prevLyric = "",
+            currentLyric = "First line",
+            nextLyric = "Second line",
+            isPlaying = true,
+            outputPillText = "SPEAKER",
+            chronometerAnchorBucket = 0L,
+            ringProgressStep = 0,
+            deferDiscSpin = false,
+            canSpinDisc = false,
+            themeColorKey = 0x112233
+        )
+        val spinning = settling.copy(canSpinDisc = true)
+        val rethemed = spinning.copy(themeColorKey = 0x445566)
+
+        assertNotEquals("canSpinDisc transition 0->1 must invalidate RenderFingerprint", settling, spinning)
+        assertNotEquals("Async palette extraction must invalidate RenderFingerprint", spinning, rethemed)
+        assertEquals(spinning, spinning.copy())
+    }
+
+    @Test
+    fun boundedSliceScheduler_neverAccumulatesDriftBeyondLineEndOnConsecutiveShortWords() {
+        // 6 parole brevi consecutive (180..220ms ciascuna) in una strofa da 1200ms complessivi (start=1000, end=2200)
+        val lyricPosMs = 1000L
+        val wordBounds = listOf(
+            1000L to 1180L,
+            1180L to 1370L,
+            1370L to 1560L,
+            1560L to 1760L,
+            1760L to 1980L,
+            1980L to 2200L
+        )
+        val lineEndMs = 2200L
+        val rawLineEndOffsetMs = lineEndMs - lyricPosMs // 1200ms
+        val guardedCeilingMs = rawLineEndOffsetMs - LyricSweepLayoutRegistry.LAST_SLICE_TAIL_GUARD_MS // 1200 - 137 = 1063ms
+
+        var lastScheduledEndOffsetMs = 0L
+        val scheduled = ArrayList<LyricSweepLayoutRegistry.ScheduledSlice>(wordBounds.size)
+
+        for (i in wordBounds.indices) {
+            val (wStart, wEnd) = wordBounds[i]
+            val isLast = i == wordBounds.lastIndex
+            val nextStart = if (!isLast) wordBounds[i + 1].first else lineEndMs
+            val delayMs = (wStart - lyricPosMs).coerceAtLeast(0L)
+            val durMs = (wEnd - wStart).coerceAtLeast(150L)
+            val sel = LyricSweepLayoutRegistry.selectBoundedSliceLayout(
+                delayMs = delayMs,
+                durMs = durMs,
+                minDelayMs = if (i == 0) 0L else lastScheduledEndOffsetMs,
+                rawTargetEndOffsetMs = nextStart - lyricPosMs,
+                rawLineEndOffsetMs = rawLineEndOffsetMs,
+                isHeld = false,
+                maxDelayMs = HyperIslandNotifier.PRE_SCHEDULE_WINDOW_MS,
+                isLastSlice = isLast
+            )
+            scheduled.add(sel)
+            val endOffset = sel.chosenDelayMs + sel.chosenDurMs
+            assertTrue(
+                "Word $i drifted past guarded line ceiling ($endOffset > $guardedCeilingMs)",
+                endOffset <= guardedCeilingMs
+            )
+            // Anche sommando startOffset del layer f3 (52ms), lo sweep finisce prima del notify() anticipato di 85ms!
+            assertTrue(
+                "Word $i f3 layer exceeds next notify lead (${endOffset + LyricSweepLayoutRegistry.FEATHER_F3_START_OFFSET_MS} > ${rawLineEndOffsetMs - LyricSweepLayoutRegistry.PILL_LEAD_GUARD_MS})",
+                endOffset + LyricSweepLayoutRegistry.FEATHER_F3_START_OFFSET_MS <= rawLineEndOffsetMs - LyricSweepLayoutRegistry.PILL_LEAD_GUARD_MS
+            )
+            lastScheduledEndOffsetMs = maxOf(lastScheduledEndOffsetMs, endOffset)
+        }
+
+        // Verifica anche il caso classico di parola/frase singola da 860ms: deve scegliere 680ms (DENTRO il budget) e MAI 1000ms (che tagliava all'~80%)
+        val single860 = LyricSweepLayoutRegistry.selectBoundedSliceLayout(
+            delayMs = 0L,
+            durMs = 860L,
+            minDelayMs = 0L,
+            rawTargetEndOffsetMs = 860L,
+            rawLineEndOffsetMs = 860L,
+            isHeld = false,
+            isLastSlice = true
+        )
+        assertTrue(
+            "Expected bucket <= 860 - 137 = 723ms (680ms), got ${single860.chosenDurMs}",
+            single860.chosenDurMs <= 723L
+        )
+        assertEquals(680L, single860.chosenDurMs)
+    }
+
+    @Test
+    fun proactiveEdgeCases_timerWindowCleanReinflatePlaybackStoreAndDiagnostics() {
+        // 1. vf_timer_live ha 32 child x 250ms = 8000ms: la finestra di refill DEVE essere strettamente < 8000ms
+        assertTrue(HyperIslandNotifier.TIMER_WINDOW_MS < 32L * 250L)
+        assertEquals(7_500L, HyperIslandNotifier.TIMER_WINDOW_MS)
+
+        // 2. Soglia periodica re-inflate pulito a 20 minuti esatti (mai prima, sempre da 20m in poi)
+        assertFalse(HyperIslandNotifier.shouldTriggerPeriodicReinflate(0L, 25L * 60_000L))
+        assertFalse(HyperIslandNotifier.shouldTriggerPeriodicReinflate(1_000L, 1_000L + 19L * 60_000L + 59_999L))
+        assertTrue(HyperIslandNotifier.shouldTriggerPeriodicReinflate(1_000L, 1_000L + 20L * 60_000L))
+
+        // 3. LyricsPlaybackStore: variazioni di maiuscole/spazi nei metadati dello stesso brano NON resettano il floor monotono
+        val prevTitle = LyricsPlaybackStore.title.value
+        val prevArtist = LyricsPlaybackStore.artist.value
+        val prevPlaying = LyricsPlaybackStore.isPlaying.value
+        val prevBasePos = LyricsPlaybackStore.basePositionMs.value
+        val prevOffset = LyricsPlaybackStore.syncOffsetMs.value
+        try {
+            LyricsPlaybackStore.isPlaying.value = false
+            LyricsPlaybackStore.syncOffsetMs.value = 0L
+            LyricsPlaybackStore.title.value = "Snowman"
+            LyricsPlaybackStore.artist.value = "Sia"
+            LyricsPlaybackStore.basePositionMs.value = 45_000L
+            LyricsPlaybackStore.resetMonotonicFloor("Snowman|Sia", 45_000L)
+            assertEquals(45_000L, LyricsPlaybackStore.currentPositionMs())
+
+            // Aggiornamento metadati con spazi/case diversi + micro-jitter indietro di 400ms (< 2500ms) -> floor preservato a 45_000ms!
+            LyricsPlaybackStore.title.value = "  SNOWMAN  "
+            LyricsPlaybackStore.artist.value = "sia "
+            LyricsPlaybackStore.basePositionMs.value = 44_600L
+            assertEquals(45_000L, LyricsPlaybackStore.currentPositionMs())
+
+            // Seek indietro reale (> 2500ms) in pausa -> accettato subito
+            LyricsPlaybackStore.basePositionMs.value = 12_000L
+            assertEquals(12_000L, LyricsPlaybackStore.currentPositionMs())
+        } finally {
+            LyricsPlaybackStore.title.value = prevTitle
+            LyricsPlaybackStore.artist.value = prevArtist
+            LyricsPlaybackStore.isPlaying.value = prevPlaying
+            LyricsPlaybackStore.basePositionMs.value = prevBasePos
+            LyricsPlaybackStore.syncOffsetMs.value = prevOffset
+        }
+
+        // 4. Pill7901Diagnostics: finestra mobile 60s, contatore cooldown e stato re-inflate
+        Pill7901Diagnostics.resetForTest()
+        try {
+            Pill7901Diagnostics.recordCleanReinflate(10_000L, "initial")
+            Pill7901Diagnostics.recordNotifySubmitted(10_000L, canSpinDisc = false, trackTitle = "Track 1")
+            Pill7901Diagnostics.recordNotifySubmitted(10_670L, canSpinDisc = true, trackTitle = "Track 1")
+            Pill7901Diagnostics.recordSkippedByCooldown(11_200L)
+            Pill7901Diagnostics.updateTrackSyncState(11_200L, LyricsSyncMode.WORD_SYNCED, "Track 1")
+
+            val snap1 = Pill7901Diagnostics.state.value
+            assertEquals(2, snap1.notifyCountLastMin)
+            assertEquals(1L, snap1.skippedByCooldownCount)
+            assertEquals(1, snap1.cleanReinflateCount)
+            assertEquals("initial", snap1.lastReinflateReason)
+            assertTrue(snap1.canSpinDisc)
+            assertEquals(LyricsSyncMode.WORD_SYNCED, snap1.syncMode)
+
+            // Dopo > 60s dalla prima notify (70_500ms): resta solo la seconda nella finestra mobile 60s
+            Pill7901Diagnostics.refreshRollingWindow(70_500L)
+            assertEquals(1, Pill7901Diagnostics.state.value.notifyCountLastMin)
+        } finally {
+            Pill7901Diagnostics.resetForTest()
+        }
     }
 }

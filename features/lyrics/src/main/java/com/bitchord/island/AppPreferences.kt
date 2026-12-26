@@ -1,5 +1,6 @@
 package com.bitchord.island
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,18 @@ enum class TargetFps(val fps: Int, val label: String) {
     companion object {
         fun fromFps(value: Int): TargetFps {
             return entries.firstOrNull { it.fps == value } ?: FPS_60
+        }
+    }
+}
+
+enum class HyperOs3CompatMode(val id: String, val label: String) {
+    AUTO("auto", "AUTO"),
+    ON("on", "ON"),
+    OFF("off", "OFF");
+
+    companion object {
+        fun fromId(id: String?): HyperOs3CompatMode {
+            return entries.firstOrNull { it.id == id } ?: AUTO
         }
     }
 }
@@ -61,6 +74,7 @@ object AppPreferences {
     private const val KEY_SHOW_AUDIO_QUALITY_ON_PILL = "show_audio_quality_on_pill"
     private const val KEY_SHOW_LYRICS_ON_PILL = "show_lyrics_on_pill"
     private const val KEY_PILL_BLUR_INTENSITY = "pill_blur_intensity"
+    private const val KEY_PILL_HYPEROS3_COMPAT_MODE = "pill_hyperos3_compat_mode"
     private const val KEY_LAST_CRASH = "last_uncaught_crash"
     private const val KEY_SHADER_SAFE_MODE = "shader_safe_mode"
     private const val KEY_SHADER_PENDING_FRAME = "shader_pending_frame"
@@ -68,6 +82,8 @@ object AppPreferences {
     private const val KEY_PER_TRACK_OFFSET_MAP = "per_track_sync_offsets_v1"
     private const val MAX_QUALITY_CACHE_ENTRIES = 100
     private const val MAX_TRACK_OFFSETS = 200
+    private val REGEX_WHITESPACE = Regex("""\s+""")
+    private val REGEX_REAL_SPEC = Regex("""\d+\s*(?:k|khz|bit|b)\b""", RegexOption.IGNORE_CASE)
 
     const val FACTORY_DEFAULT_OFFSET_MS = 0L
 
@@ -101,6 +117,7 @@ object AppPreferences {
     val showAudioQualityOnPill = MutableStateFlow(true)
     val showLyricsOnPill = MutableStateFlow(true)
     val pillBlurIntensity = MutableStateFlow(100)
+    val pillHyperOs3CompatMode = MutableStateFlow(HyperOs3CompatMode.AUTO)
     val lastUncaughtCrash = MutableStateFlow("")
     val shaderSafeMode = MutableStateFlow(false)
 
@@ -141,6 +158,7 @@ object AppPreferences {
     }
 
     @Synchronized
+    @SuppressLint("ApplySharedPref")
     fun init(context: Context) {
         installCrashLogger(context)
         if (prefs != null) return
@@ -154,6 +172,14 @@ object AppPreferences {
         showAudioQualityOnPill.value = safeBoolean(sp, KEY_SHOW_AUDIO_QUALITY_ON_PILL, true)
         showLyricsOnPill.value = safeBoolean(sp, KEY_SHOW_LYRICS_ON_PILL, true)
         pillBlurIntensity.value = safeInt(sp, KEY_PILL_BLUR_INTENSITY, 100).coerceIn(0, 150)
+        val loadedCompatMode = HyperOs3CompatMode.fromId(
+            safeString(sp, KEY_PILL_HYPEROS3_COMPAT_MODE, HyperOs3CompatMode.AUTO.id)
+        )
+        pillHyperOs3CompatMode.value = loadedCompatMode
+        Pill7901Diagnostics.updateHyperOs3CompatState(
+            mode = loadedCompatMode,
+            active = resolveHyperOs3CompatActive(loadedCompatMode)
+        )
         lastUncaughtCrash.value = safeString(sp, KEY_LAST_CRASH, "")
         loadQualityCacheLocked(sp)
         loadTrackOffsetsLocked(sp)
@@ -162,6 +188,7 @@ object AppPreferences {
         val savedSafeMode = safeBoolean(sp, KEY_SHADER_SAFE_MODE, false)
         if (wasPending) {
             try {
+                // Synchronous commit required before shader frame draw to persist crash-recovery flag
                 sp.edit()
                     .putBoolean(KEY_SHADER_PENDING_FRAME, false)
                     .putBoolean(KEY_SHADER_SAFE_MODE, true)
@@ -180,18 +207,22 @@ object AppPreferences {
         )
     }
 
+    @SuppressLint("ApplySharedPref")
     fun markShaderPendingFrameSync(context: Context, pending: Boolean) {
         init(context)
         try {
+            // Synchronous commit required before native shader frame execution
             prefs?.edit()?.putBoolean(KEY_SHADER_PENDING_FRAME, pending)?.commit()
         } catch (_: Throwable) {
         }
     }
 
+    @SuppressLint("ApplySharedPref")
     fun setShaderSafeMode(context: Context, enabled: Boolean) {
         init(context)
         shaderSafeMode.value = enabled
         try {
+            // Synchronous commit required so safe-mode state survives immediate restart
             prefs?.edit()
                 ?.putBoolean(KEY_SHADER_SAFE_MODE, enabled)
                 ?.putBoolean(KEY_SHADER_PENDING_FRAME, false)
@@ -200,15 +231,12 @@ object AppPreferences {
         }
     }
 
+    @SuppressLint("ApplySharedPref")
     fun installCrashLogger(context: Context) {
         if (crashHandlerInstalled) return
-        val procName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            try {
-                Application.getProcessName()
-            } catch (_: Throwable) {
-                ""
-            }
-        } else {
+        val procName = try {
+            Application.getProcessName()
+        } catch (_: Throwable) {
             ""
         }
         if (procName.endsWith(":crash")) return
@@ -302,12 +330,52 @@ object AppPreferences {
     }
 
     fun setPillBlurIntensity(context: Context, percent: Int) {
+        init(context)
         val clamped = percent.coerceIn(0, 150)
         pillBlurIntensity.value = clamped
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putInt(KEY_PILL_BLUR_INTENSITY, clamped)
-            .apply()
+        prefs?.edit()?.putInt(KEY_PILL_BLUR_INTENSITY, clamped)?.apply()
+    }
+
+    fun setPillHyperOs3CompatMode(context: Context, mode: HyperOs3CompatMode) {
+        init(context)
+        pillHyperOs3CompatMode.value = mode
+        prefs?.edit()?.putString(KEY_PILL_HYPEROS3_COMPAT_MODE, mode.id)?.apply()
+        Pill7901Diagnostics.updateHyperOs3CompatState(
+            mode = mode,
+            active = resolveHyperOs3CompatActive(mode)
+        )
+    }
+
+    internal fun isXiaomiFamilyDevice(
+        manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        brand: String = Build.BRAND.orEmpty()
+    ): Boolean {
+        val combined = "$manufacturer $brand".lowercase()
+        return combined.contains("xiaomi") ||
+            combined.contains("poco") ||
+            combined.contains("redmi")
+    }
+
+    internal fun resolveHyperOs3CompatActive(
+        mode: HyperOs3CompatMode,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        brand: String = Build.BRAND.orEmpty()
+    ): Boolean = when (mode) {
+        HyperOs3CompatMode.ON -> true
+        HyperOs3CompatMode.OFF -> false
+        HyperOs3CompatMode.AUTO -> sdkInt <= 36 && isXiaomiFamilyDevice(manufacturer, brand)
+    }
+
+    fun isHyperOs3CompatActive(context: Context): Boolean {
+        init(context)
+        val mode = pillHyperOs3CompatMode.value
+        val active = resolveHyperOs3CompatActive(mode)
+        val diagSnap = Pill7901Diagnostics.state.value
+        if (diagSnap.hyperOs3CompatMode != mode || diagSnap.hyperOs3CompatActive != active) {
+            Pill7901Diagnostics.updateHyperOs3CompatState(mode = mode, active = active)
+        }
+        return active
     }
 
     fun setDefaultSyncOffsetMs(context: Context, offsetMs: Long) {
@@ -323,9 +391,9 @@ object AppPreferences {
     }
 
     fun normalizeTrackKey(artist: String, title: String): String {
-        val cleanTitle = title.trim().lowercase().replace(Regex("""\s+"""), " ")
+        val cleanTitle = title.trim().lowercase().replace(REGEX_WHITESPACE, " ")
         if (cleanTitle.isBlank()) return ""
-        val cleanArtist = artist.trim().lowercase().replace(Regex("""\s+"""), " ")
+        val cleanArtist = artist.trim().lowercase().replace(REGEX_WHITESPACE, " ")
         return "$cleanArtist|$cleanTitle"
     }
 
@@ -461,7 +529,7 @@ object AppPreferences {
 
     private fun isRealRateOrBitSpec(spec: String): Boolean {
         if (spec.isBlank()) return false
-        return Regex("""\d+\s*(?:k|khz|bit|b)\b""", RegexOption.IGNORE_CASE).containsMatchIn(spec)
+        return REGEX_REAL_SPEC.containsMatchIn(spec)
     }
 
     private fun loadQualityCacheLocked(sp: SharedPreferences) {

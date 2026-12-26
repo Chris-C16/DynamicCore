@@ -95,28 +95,47 @@ class InteractiveHighlight(
         }
     }
 
+    private var cachedRadialCenter: Offset = Offset.Unspecified
+    private var cachedRadialRadius: Float = -1f
+    private var cachedRadialBrush: Brush? = null
+
     val drawOverlayModifier: Modifier = Modifier.drawWithContent {
         drawContent()
         val p = pressAnim.value
         if (p > 0.005f) {
+            val clampedP = p.coerceIn(0f, 1f)
             // Additive base luminance
             drawRect(
-                color = Color.White.copy(alpha = (0.08f * p).coerceIn(0f, 1f)),
+                color = Color.White.copy(alpha = (0.08f * clampedP).coerceIn(0f, 1f)),
                 blendMode = BlendMode.Plus
             )
-            // Radial finger-tracked highlight
+            // Radial finger-tracked highlight (cached per center/radius to avoid per-frame Brush allocations)
             val center = offsetAnim.value.let { pos ->
                 if (pos == Offset.Zero) Offset(size.width * 0.5f, size.height * 0.5f) else pos
             }
             val radius = (size.maxDimension * 0.75f).coerceAtLeast(24f)
-            drawRect(
-                brush = Brush.radialGradient(
-                    0.0f to Color.White.copy(alpha = (0.18f * p).coerceIn(0f, 1f)),
-                    0.55f to Color.White.copy(alpha = (0.06f * p).coerceIn(0f, 1f)),
+            val brush = if (
+                cachedRadialBrush != null &&
+                cachedRadialCenter == center &&
+                cachedRadialRadius == radius
+            ) {
+                cachedRadialBrush!!
+            } else {
+                Brush.radialGradient(
+                    0.0f to Color.White.copy(alpha = 0.18f),
+                    0.55f to Color.White.copy(alpha = 0.06f),
                     1.0f to Color.Transparent,
                     center = center,
                     radius = radius
-                ),
+                ).also {
+                    cachedRadialCenter = center
+                    cachedRadialRadius = radius
+                    cachedRadialBrush = it
+                }
+            }
+            drawRect(
+                brush = brush,
+                alpha = clampedP,
                 blendMode = BlendMode.Plus
             )
         }

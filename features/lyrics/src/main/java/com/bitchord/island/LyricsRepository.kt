@@ -3,6 +3,7 @@ package com.bitchord.island
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 import androidx.palette.graphics.Palette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
@@ -250,7 +251,8 @@ class MonotonicWordSweepTracker {
 /**
  * Soglia minima di salto all'indietro esplicito dell'utente per sbloccare il latch monotono per traccia.
  */
-internal const val EXPLICIT_BACKWARD_SEEK_RESET_MS: Long = 3_000L
+internal const val EXPLICIT_BACKWARD_SEEK_RESET_MS: Long = 1_500L
+internal const val MAX_UNCONFIRMED_FORWARD_SPIKE_MS: Long = 1_200L
 
 /**
  * Clamp monotono per traccia: impedisce micro-ritorni di millisecondi o 1–3s dovuti a jitter
@@ -314,6 +316,7 @@ class MonotonicTrackLatch(
         private set
 
     private var lastWordCompositeKey: String = ""
+    private var pendingForwardSpikeMs: Long = Long.MIN_VALUE
 
     fun reset(trackKey: String, newPosMs: Long = 0L) {
         synchronized(lock) {
@@ -322,6 +325,7 @@ class MonotonicTrackLatch(
             lastRenderedLineIndex = -1
             lastWordCompositeKey = ""
             lastWordProgress = 0f
+            pendingForwardSpikeMs = Long.MIN_VALUE
         }
     }
 
@@ -340,8 +344,20 @@ class MonotonicTrackLatch(
                 lastRenderedLineIndex = -1
                 lastWordCompositeKey = ""
                 lastWordProgress = 0f
+                pendingForwardSpikeMs = Long.MIN_VALUE
                 return safeMs
             }
+            // Sanity check anti-spike in avanti: ignora un salto isolato > MAX_UNCONFIRMED_FORWARD_SPIKE_MS
+            // finché non viene confermato da un secondo tick consecutivo coerente.
+            if (highWaterMarkMs > 0L && (safeMs - highWaterMarkMs) > MAX_UNCONFIRMED_FORWARD_SPIKE_MS) {
+                val confirmedBySecondTick = pendingForwardSpikeMs != Long.MIN_VALUE &&
+                    kotlin.math.abs(safeMs - pendingForwardSpikeMs) <= MAX_UNCONFIRMED_FORWARD_SPIKE_MS
+                if (!confirmedBySecondTick) {
+                    pendingForwardSpikeMs = safeMs
+                    return highWaterMarkMs
+                }
+            }
+            pendingForwardSpikeMs = Long.MIN_VALUE
             val effective = maxOf(highWaterMarkMs, safeMs)
             highWaterMarkMs = effective
             return effective
@@ -463,13 +479,17 @@ private val adLibTokens = setOf(
     "yeah", "yea", "oh", "ooh", "oooh", "ah", "aah", "uh", "uhh",
     "hey", "ay", "ayy", "woah", "whoa", "mmm", "hmm", "la", "na", "ha", "eh"
 )
+private val adLibNonAlphaRegex = Regex("[^a-z\\s']")
+private val adLibWhitespaceRegex = Regex("\\s+")
+private val multiSpaceCollapseRegex = Regex("""\s{2,}""")
+private val matchNonAlnumRegex = Regex("[^a-z0-9 ]")
 
 private fun isShortAdLibText(text: String): Boolean {
     val clean = text.lowercase()
-        .replace(Regex("[^a-z\\s']"), " ")
+        .replace(adLibNonAlphaRegex, " ")
         .trim()
     if (clean.isEmpty() || clean.length > 26) return false
-    val tokens = clean.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val tokens = clean.split(adLibWhitespaceRegex).filter { it.isNotEmpty() }
     if (tokens.isEmpty() || tokens.size > 4) return false
     return tokens.all { tok ->
         tok in adLibTokens || adLibTokens.any { base -> tok.startsWith(base) && tok.length <= base.length + 2 }
@@ -600,7 +620,7 @@ fun List<LyricLine>.withBackgroundVocals(): List<LyricLine> {
             if (cursor < trimmed.length) {
                 primaryBuilder.append(trimmed, cursor, trimmed.length)
             }
-            val mainText = primaryBuilder.toString().replace(Regex("""\s{2,}"""), " ").trim()
+            val mainText = primaryBuilder.toString().replace(multiSpaceCollapseRegex, " ").trim()
             val combinedBgText = bgTexts.joinToString(" ").trim()
 
             if (mainText.isNotEmpty() && combinedBgText.isNotEmpty()) {
@@ -911,9 +931,20 @@ object LyricsRepository {
     )
 
     private val l1Lock = Any()
+    private val diskWriteLock = Any()
     private val l1Cache = object : LinkedHashMap<String, CachedLyricsEntry>(L1_CACHE_CAPACITY, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedLyricsEntry>?): Boolean =
             size > L1_CACHE_CAPACITY
+    }
+
+    private inline fun <T> runCatchingNonFatal(block: () -> T): Result<T> {
+        return try {
+            Result.success(block())
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
     }
 
     @Volatile
@@ -1024,50 +1055,52 @@ object LyricsRepository {
 
     private fun writeDiskCache(key: String, entry: CachedLyricsEntry) {
         val dir = diskCacheDir ?: return
-        runCatching {
-            if (!dir.exists()) dir.mkdirs()
-            val fileName = hashKeyToFileName(key)
-            val tmp = File(dir, "$fileName.tmp")
-            val target = File(dir, fileName)
-            java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream())).use { out ->
-                out.writeInt(0x44434C59) // "DCLY"
-                out.writeInt(1)
-                out.writeUTF(entry.source)
-                out.writeBoolean(entry.isWordSynced)
-                out.writeInt(entry.lines.size)
-                for (l in entry.lines) {
-                    out.writeLong(l.startMs)
-                    out.writeLong(l.endMs)
-                    out.writeLong(l.endTimeMs)
-                    out.writeUTF(l.fullText)
-                    out.writeBoolean(l.hasWordTimestamps)
-                    out.writeUTF(l.translation.orEmpty())
-                    out.writeByte(l.vocalRole.ordinal)
-                    out.writeUTF(l.subText.orEmpty())
-                    out.writeInt(l.words.size)
-                    for (w in l.words) {
-                        out.writeUTF(w.text)
-                        out.writeLong(w.startMs)
-                        out.writeLong(w.endMs)
-                        out.writeInt(w.syllables.size)
-                        for (sy in w.syllables) {
-                            out.writeLong(sy.startMs)
-                            out.writeLong(sy.endMs)
-                            out.writeInt(sy.startChar)
-                            out.writeInt(sy.endChar)
+        synchronized(diskWriteLock) {
+            runCatching {
+                if (!dir.exists()) dir.mkdirs()
+                val fileName = hashKeyToFileName(key)
+                val tmp = File(dir, "$fileName.tmp")
+                val target = File(dir, fileName)
+                java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream())).use { out ->
+                    out.writeInt(0x44434C59) // "DCLY"
+                    out.writeInt(1)
+                    out.writeUTF(entry.source)
+                    out.writeBoolean(entry.isWordSynced)
+                    out.writeInt(entry.lines.size)
+                    for (l in entry.lines) {
+                        out.writeLong(l.startMs)
+                        out.writeLong(l.endMs)
+                        out.writeLong(l.endTimeMs)
+                        out.writeUTF(l.fullText)
+                        out.writeBoolean(l.hasWordTimestamps)
+                        out.writeUTF(l.translation.orEmpty())
+                        out.writeByte(l.vocalRole.ordinal)
+                        out.writeUTF(l.subText.orEmpty())
+                        out.writeInt(l.words.size)
+                        for (w in l.words) {
+                            out.writeUTF(w.text)
+                            out.writeLong(w.startMs)
+                            out.writeLong(w.endMs)
+                            out.writeInt(w.syllables.size)
+                            for (sy in w.syllables) {
+                                out.writeLong(sy.startMs)
+                                out.writeLong(sy.endMs)
+                                out.writeInt(sy.startChar)
+                                out.writeInt(sy.endChar)
+                            }
                         }
                     }
                 }
-            }
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-            val files = dir.listFiles()
-            if (files != null && files.size > L2_MAX_DISK_FILES) {
-                files.sortedBy { it.lastModified() }
-                    .take(files.size - L2_MAX_DISK_FILES + 20)
-                    .forEach { it.delete() }
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+                val files = dir.listFiles()
+                if (files != null && files.size > L2_MAX_DISK_FILES) {
+                    files.sortedBy { it.lastModified() }
+                        .take(files.size - L2_MAX_DISK_FILES + 20)
+                        .forEach { it.delete() }
+                }
             }
         }
     }
@@ -1415,26 +1448,26 @@ object LyricsRepository {
 
         val raceJobs = listOf(
             launch {
-                val lines = runCatching { queryBetterLyrics(bestTitle, bestArtist, album, durationSec) }.getOrDefault(emptyList())
+                val lines = runCatchingNonFatal { queryBetterLyrics(bestTitle, bestArtist, album, durationSec) }.getOrDefault(emptyList())
                 resultsChannel.trySend(Triple("BetterLyrics", lines, null))
             },
             launch {
-                val lines = runCatching { queryLyricsPlus(bestTitle, bestArtist, album, durationSec) }.getOrDefault(emptyList())
+                val lines = runCatchingNonFatal { queryLyricsPlus(bestTitle, bestArtist, album, durationSec) }.getOrDefault(emptyList())
                 resultsChannel.trySend(Triple("LyricsPlus", lines, null))
             },
             launch {
-                val lines = runCatching { queryBetterLyricsPortato(bestTitle, bestArtist, album, durationSec) }.getOrDefault(emptyList())
+                val lines = runCatchingNonFatal { queryBetterLyricsPortato(bestTitle, bestArtist, album, durationSec) }.getOrDefault(emptyList())
                 resultsChannel.trySend(Triple("Portato QRC", lines, null))
             },
             launch {
-                val lines = runCatching {
+                val lines = runCatchingNonFatal {
                     fetchFromLrclib(titleVariants, artistVariants, durationSec, bestTitle, bestArtist, cleanTitle, leetTitle, asciiTitle)
                 }.getOrDefault(emptyList())
                 resultsChannel.trySend(Triple("LRCLIB", lines, null))
             },
             launch {
                 // Ramo indipendente Bini + Deezer -> lrc.red (non blocca mai BetterLyrics/LyricsPlus/LRCLIB!)
-                val biniMeta = runCatching { queryBiniDirect(bestTitle, bestArtist, album, durationSec) }
+                val biniMeta = runCatchingNonFatal { queryBiniDirect(bestTitle, bestArtist, album, durationSec) }
                     .getOrDefault(BiniResult(null, null, null, emptyList()))
                 var isrc = biniMeta.isrc
                 if (biniMeta.lines.isStrongWordSynced(durationSec)) {
@@ -1442,10 +1475,10 @@ object LyricsRepository {
                     return@launch
                 }
                 if (isrc == null && biniMeta.lyricsUrl == null) {
-                    isrc = runCatching { resolveDeezerMeta(bestTitle, bestArtist, durationSec)?.isrc }.getOrNull()
+                    isrc = runCatchingNonFatal { resolveDeezerMeta(bestTitle, bestArtist, durationSec)?.isrc }.getOrNull()
                 }
                 val lrcRedLines = if (isrc != null || biniMeta.lyricsUrl != null) {
-                    runCatching { queryLrcRed(isrc, biniMeta.lyricsUrl) }.getOrDefault(emptyList())
+                    runCatchingNonFatal { queryLrcRed(isrc, biniMeta.lyricsUrl) }.getOrDefault(emptyList())
                 } else {
                     emptyList()
                 }
@@ -1514,19 +1547,19 @@ object LyricsRepository {
         val totalBranches = 4
         val jobs = listOf(
             launch {
-                val res = runCatching { queryBetterLyrics(rescueTitle, bestArtist, "", 0L) }.getOrDefault(emptyList())
+                val res = runCatchingNonFatal { queryBetterLyrics(rescueTitle, bestArtist, "", 0L) }.getOrDefault(emptyList())
                 resultsChannel.trySend("BetterLyrics (rescue)" to res)
             },
             launch {
-                val res = runCatching { queryLyricsPlus(rescueTitle, bestArtist, "", 0L, isrc) }.getOrDefault(emptyList())
+                val res = runCatchingNonFatal { queryLyricsPlus(rescueTitle, bestArtist, "", 0L, isrc) }.getOrDefault(emptyList())
                 resultsChannel.trySend("LyricsPlus (rescue)" to res)
             },
             launch {
-                val res = runCatching { queryBetterLyricsPortato(rescueTitle, bestArtist, "", 0L) }.getOrDefault(emptyList())
+                val res = runCatchingNonFatal { queryBetterLyricsPortato(rescueTitle, bestArtist, "", 0L) }.getOrDefault(emptyList())
                 resultsChannel.trySend("Portato QRC (rescue)" to res)
             },
             launch {
-                val res = runCatching { queryKugouDirect(rescueTitle, bestArtist, durationSec) }.getOrDefault(emptyList())
+                val res = runCatchingNonFatal { queryKugouDirect(rescueTitle, bestArtist, durationSec) }.getOrDefault(emptyList())
                 resultsChannel.trySend("KuGou KRC" to res)
             }
         )
@@ -1753,6 +1786,8 @@ object LyricsRepository {
             val body = httpGetString(url) ?: return emptyList()
             val synced = extractSyncedLrc(JSONObject(body)) ?: return emptyList()
             parseLrc(synced)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
             emptyList()
         }
@@ -1826,6 +1861,8 @@ object LyricsRepository {
                 if (parsed.isNotEmpty()) return parsed
             }
             emptyList()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
             emptyList()
         }
@@ -1835,7 +1872,7 @@ object LyricsRepository {
         if (raw.isBlank()) return ""
         return stripAccents(normalizeLeet(cleanTrackTitle(stripLeadingBadges(raw))))
             .lowercase()
-            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(matchNonAlnumRegex, " ")
             .replace(regexMultiSpace, " ")
             .trim()
     }
@@ -2748,6 +2785,7 @@ object LyricsRepository {
             inflater.setInput(payload)
             val out = java.io.ByteArrayOutputStream()
             val buf = ByteArray(2048)
+            val maxInflatedBytes = 512 * 1024
             try {
                 while (!inflater.finished()) {
                     val count = inflater.inflate(buf)
@@ -2755,6 +2793,7 @@ object LyricsRepository {
                         if (inflater.needsInput() || inflater.needsDictionary()) break
                         continue
                     }
+                    if (out.size() + count > maxInflatedBytes) return@runCatching emptyList<LyricLine>()
                     out.write(buf, 0, count)
                 }
             } finally {

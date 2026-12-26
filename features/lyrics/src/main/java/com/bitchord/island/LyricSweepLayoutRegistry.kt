@@ -11,6 +11,15 @@ object LyricSweepLayoutRegistry {
     val DURS_MS = intArrayOf(260, 440, 680, 1000, 1400, 1850, 2450, 3300, 4600, 6200)
     val HELD_DURS_MS = intArrayOf(1000, 1400, 1850, 2450, 3300)
 
+    // Guardrail anti-taglio (~20%) sull'ultima slice: anticipo reattività pillola (85 ms) + startOffset layer f3 (52 ms).
+    const val PILL_LEAD_GUARD_MS = 85L
+    const val FEATHER_F3_START_OFFSET_MS = 52L
+    const val LAST_SLICE_TAIL_GUARD_MS = PILL_LEAD_GUARD_MS + FEATHER_F3_START_OFFSET_MS
+    // Tolleranza micro-overlap su slice NON finali (< FEATHER_F3_START_OFFSET_MS) per eliminare pause morte tra parole.
+    const val NON_LAST_SLICE_OVERLAP_TOLERANCE_MS = 35L
+    // Massimo bucket reale in DELAYS_MS raggiungibile entro PRE_SCHEDULE_WINDOW_MS (4_500 ms).
+    const val MAX_REACHABLE_PRE_SCHEDULE_DELAY_MS = 3_800L
+
     private val LAYOUT_GRID: Array<IntArray> = arrayOf(
         intArrayOf(R.layout.island_sweep_slice_d0_t260, R.layout.island_sweep_slice_d0_t440, R.layout.island_sweep_slice_d0_t680, R.layout.island_sweep_slice_d0_t1000, R.layout.island_sweep_slice_d0_t1400, R.layout.island_sweep_slice_d0_t1850, R.layout.island_sweep_slice_d0_t2450, R.layout.island_sweep_slice_d0_t3300, R.layout.island_sweep_slice_d0_t4600, R.layout.island_sweep_slice_d0_t6200),
         intArrayOf(R.layout.island_sweep_slice_d150_t260, R.layout.island_sweep_slice_d150_t440, R.layout.island_sweep_slice_d150_t680, R.layout.island_sweep_slice_d150_t1000, R.layout.island_sweep_slice_d150_t1400, R.layout.island_sweep_slice_d150_t1850, R.layout.island_sweep_slice_d150_t2450, R.layout.island_sweep_slice_d150_t3300, R.layout.island_sweep_slice_d150_t4600, R.layout.island_sweep_slice_d150_t6200),
@@ -165,8 +174,27 @@ object LyricSweepLayoutRegistry {
         val layoutId: Int,
         val chosenDelayMs: Long,
         val chosenDurMs: Long,
-        val isHeldLayout: Boolean
+        val isHeldLayout: Boolean,
+        val isSchedulable: Boolean = true
     )
+
+    /**
+     * Verifica se esiste almeno un bucket in [DELAYS_MS] che rispetti la monotonicità stretta
+     * rispetto a [minDelayMs] senza superare [maxDelayMs].
+     */
+    fun canScheduleAfter(
+        delayMs: Long,
+        minDelayMs: Long,
+        maxDelayMs: Long = MAX_REACHABLE_PRE_SCHEDULE_DELAY_MS
+    ): Boolean {
+        val effectiveMaxDelay = maxDelayMs.coerceAtMost(DELAYS_MS.last().toLong())
+        val minAllowedDelay = (minDelayMs - NON_LAST_SLICE_OVERLAP_TOLERANCE_MS).coerceAtLeast(0L)
+        if (delayMs > effectiveMaxDelay || minAllowedDelay > effectiveMaxDelay) return false
+        return DELAYS_MS.any { d ->
+            val dl = d.toLong()
+            dl in minAllowedDelay..effectiveMaxDelay
+        }
+    }
 
     fun selectImmediateSliceLayout(
         durMs: Long,
@@ -205,6 +233,162 @@ object LyricSweepLayoutRegistry {
             isInstantLit = false,
             layoutId = grid[0][bestDurIdx],
             chosenDelayMs = 0L,
+            chosenDurMs = durs[bestDurIdx].toLong(),
+            isHeldLayout = useHeld
+        )
+    }
+
+    /**
+     * Seleziona il layout XML di una slice ancorando rigorosamente la fine massima al timestamp reale
+     * (`rawTargetEndOffsetMs = nextStartBound - lyricPosMs`) senza accumulare drift oltre `rawLineEndOffsetMs`:
+     * - calcola `remainingBudgetMs = targetEndOffsetMs - chosenDelay` e sceglie il bucket XML che sta DENTRO
+     *   `remainingBudgetMs` (preferendo il bucket leggermente più corto invece di sforare `line.endMs`);
+     * - sull'ultima slice della strofa sottrae `LAST_SLICE_TAIL_GUARD_MS` (`85 ms + 52 ms = 137 ms`) così
+     *   lo sweep (incluso il layer `f3`) completa il 100% appena prima del `notify()` della strofa successiva.
+     */
+    fun selectBoundedSliceLayout(
+        delayMs: Long,
+        durMs: Long,
+        minDelayMs: Long,
+        rawTargetEndOffsetMs: Long,
+        rawLineEndOffsetMs: Long = rawTargetEndOffsetMs,
+        isHeld: Boolean = false,
+        maxDelayMs: Long = Long.MAX_VALUE,
+        isLastSlice: Boolean = false
+    ): ScheduledSlice {
+        val minGridDur = DURS_MS.first().toLong() // 260 ms
+        val minHeldDur = HELD_DURS_MS.first().toLong() // 1000 ms
+        val lineCeilingMs = (rawLineEndOffsetMs - LAST_SLICE_TAIL_GUARD_MS).coerceAtLeast(150L)
+        val targetEndOffsetMs = if (isLastSlice) {
+            minOf(rawTargetEndOffsetMs - LAST_SLICE_TAIL_GUARD_MS, lineCeilingMs).coerceAtLeast(150L)
+        } else {
+            minOf(rawTargetEndOffsetMs, lineCeilingMs).coerceAtLeast(150L)
+        }
+
+        // Slice immediata (delay == 0)
+        if (delayMs <= 40L && minDelayMs <= 40L) {
+            val remainingBudgetMs = targetEndOffsetMs
+            val desiredDur = durMs.coerceAtLeast(150L).coerceAtMost(remainingBudgetMs)
+            if (remainingBudgetMs < minGridDur || (!isHeld && desiredDur <= 205L)) {
+                return ScheduledSlice(
+                    isInstantLit = false,
+                    layoutId = R.layout.island_sweep_slice_d0_t150,
+                    chosenDelayMs = 0L,
+                    chosenDurMs = 150L,
+                    isHeldLayout = false
+                )
+            }
+            val useHeld = isHeld && remainingBudgetMs >= minHeldDur && desiredDur >= 800L
+            val durs = if (useHeld) HELD_DURS_MS else DURS_MS
+            val maxCandMs = if (isLastSlice) {
+                remainingBudgetMs
+            } else {
+                minOf(remainingBudgetMs + NON_LAST_SLICE_OVERLAP_TOLERANCE_MS, lineCeilingMs)
+                    .coerceAtLeast(remainingBudgetMs)
+            }
+            var bestDurIdx = 0
+            var bestDiff = Long.MAX_VALUE
+            for (j in durs.indices) {
+                val cand = durs[j].toLong()
+                if (cand <= maxCandMs) {
+                    val diff = abs(cand - desiredDur)
+                    if (diff < bestDiff) {
+                        bestDiff = diff
+                        bestDurIdx = j
+                    }
+                }
+            }
+            val grid = if (useHeld) HELD_LAYOUT_GRID else LAYOUT_GRID
+            return ScheduledSlice(
+                isInstantLit = false,
+                layoutId = grid[0][bestDurIdx],
+                chosenDelayMs = 0L,
+                chosenDurMs = durs[bestDurIdx].toLong(),
+                isHeldLayout = useHeld
+            )
+        }
+
+        // Slice concatenata: monotonicità stretta senza mai arretrare sotto minAllowedDelay né sforare lineCeilingMs
+        val maxDelayForLine = lineCeilingMs - minGridDur
+        val effectiveMaxDelay = minOf(maxDelayMs, DELAYS_MS.last().toLong(), maxDelayForLine)
+        val minAllowedDelay = (minDelayMs - NON_LAST_SLICE_OVERLAP_TOLERANCE_MS).coerceAtLeast(0L)
+        if (effectiveMaxDelay < 0L || delayMs > maxDelayMs || minAllowedDelay > effectiveMaxDelay) {
+            return ScheduledSlice(
+                isInstantLit = false,
+                layoutId = R.layout.island_sweep_slice_dim,
+                chosenDelayMs = 0L,
+                chosenDurMs = 0L,
+                isHeldLayout = false,
+                isSchedulable = false
+            )
+        }
+
+        val desiredStartDelay = maxOf(delayMs, minDelayMs).coerceIn(minAllowedDelay, effectiveMaxDelay)
+        var delayIdx = -1
+        var bestDelayDiff = Long.MAX_VALUE
+        for (i in DELAYS_MS.indices) {
+            val d = DELAYS_MS[i].toLong()
+            if (d in minAllowedDelay..effectiveMaxDelay) {
+                val diff = abs(d - desiredStartDelay)
+                if (diff < bestDelayDiff) {
+                    bestDelayDiff = diff
+                    delayIdx = i
+                }
+            }
+        }
+        if (delayIdx < 0) {
+            return ScheduledSlice(
+                isInstantLit = false,
+                layoutId = R.layout.island_sweep_slice_dim,
+                chosenDelayMs = 0L,
+                chosenDurMs = 0L,
+                isHeldLayout = false,
+                isSchedulable = false
+            )
+        }
+
+        val chosenDelay = DELAYS_MS[delayIdx].toLong()
+        val remainingBudgetMs = (targetEndOffsetMs - chosenDelay).coerceAtLeast(minGridDur)
+        if (chosenDelay == 0L && (remainingBudgetMs < minGridDur || (!isHeld && durMs <= 205L))) {
+            return ScheduledSlice(
+                isInstantLit = false,
+                layoutId = R.layout.island_sweep_slice_d0_t150,
+                chosenDelayMs = 0L,
+                chosenDurMs = 150L,
+                isHeldLayout = false,
+                isSchedulable = true
+            )
+        }
+
+        val desiredEnd = minOf(delayMs.coerceAtLeast(0L) + durMs.coerceAtLeast(150L), targetEndOffsetMs)
+        val desiredDur = (desiredEnd - chosenDelay).coerceIn(minGridDur, maxOf(minGridDur, remainingBudgetMs))
+        val useHeld = isHeld && remainingBudgetMs >= minHeldDur && desiredDur >= 800L
+        val durs = if (useHeld) HELD_DURS_MS else DURS_MS
+        val maxCandMs = if (isLastSlice) {
+            remainingBudgetMs
+        } else {
+            minOf(
+                remainingBudgetMs + NON_LAST_SLICE_OVERLAP_TOLERANCE_MS,
+                (lineCeilingMs - chosenDelay).coerceAtLeast(remainingBudgetMs)
+            )
+        }
+        var bestDurIdx = 0
+        var bestDurDiff = Long.MAX_VALUE
+        for (j in durs.indices) {
+            val cand = durs[j].toLong()
+            if (cand <= maxCandMs) {
+                val diff = abs(cand - desiredDur)
+                if (diff < bestDurDiff) {
+                    bestDurDiff = diff
+                    bestDurIdx = j
+                }
+            }
+        }
+        val grid = if (useHeld) HELD_LAYOUT_GRID else LAYOUT_GRID
+        return ScheduledSlice(
+            isInstantLit = false,
+            layoutId = grid[delayIdx][bestDurIdx],
+            chosenDelayMs = chosenDelay,
             chosenDurMs = durs[bestDurIdx].toLong(),
             isHeldLayout = useHeld
         )

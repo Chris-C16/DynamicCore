@@ -79,9 +79,9 @@ class HyperIslandPayloadBuilderTest {
         assertEquals("miui.focus.pic_small", paramV2.getString("aodPic"))
         assertFalse(paramV2.getBoolean("enableFloat"))
         assertFalse(paramV2.getBoolean("islandFirstFloat"))
-        assertTrue(paramV2.getBoolean("isShowNotification"))
+        assertFalse(paramV2.has("isShowNotification"))
         assertTrue(paramV2.getBoolean("updatable"))
-        assertTrue(paramV2.getBoolean("reopen"))
+        assertEquals("reopen", paramV2.getString("reopen"))
 
         val paramIsland = paramV2.getJSONObject("param_island")
         assertEquals(1, paramIsland.getInt("islandProperty"))
@@ -440,7 +440,7 @@ class HyperIslandPayloadBuilderTest {
             rightSideNoCrestFallback = false
         )
 
-        assertEquals("🔄 86' Frattesi\n🟨 85' Barella", highlights.homeText)
+        assertEquals("🔄 86' Frattesi\n🟨 85' Barella\n⚽ 32' Lautaro", highlights.homeText)
         assertEquals("🟥 84' Theo Hernandez\n⚽ 18' Leao", highlights.awayText)
         assertTrue(payload.dedupKey.contains(highlights.homeText))
         assertTrue(payload.dedupKey.contains(highlights.awayText))
@@ -485,7 +485,7 @@ class HyperIslandPayloadBuilderTest {
     }
 
     @Test
-    fun `sliding window 2-line highlights keeps newest on top without Ammonito and formats penalty missed cleanly`() {
+    fun `complete highlights keeps newest on top without Ammonito and formats penalty missed cleanly`() {
         val now = 5_000_000L
         val match = sampleMatch(now).copy(
             timeline = listOf(
@@ -497,9 +497,8 @@ class HyperIslandPayloadBuilderTest {
             )
         )
         val highlights = IslandMatchHighlightsFormatter.formatTeamHighlights(match)
-        assertEquals("⚽ 54' M. Thuram\n🟨 35' C. Augusto", highlights.homeText)
+        assertEquals("⚽ 54' M. Thuram\n🟨 35' C. Augusto\n⚽ 20' Lautaro", highlights.homeText)
         assertFalse(highlights.homeText.contains("Ammonito", ignoreCase = true))
-        assertFalse(highlights.homeText.contains("Lautaro"))
         assertEquals("❌ 72' Rig. Lautaro\n⚽ 45+3' P. Sucic (Rig.)", highlights.awayText)
     }
 }

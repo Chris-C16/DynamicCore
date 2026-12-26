@@ -21,6 +21,7 @@ class WaterReminderWorker(
         val snapshot = preferences.snapshot()
         if (!snapshot.remindersEnabled) {
             WaterIslandNotifier(applicationContext).cancelReminder()
+            WaterReminderScheduler.cancel(applicationContext)
             return Result.success()
         }
 

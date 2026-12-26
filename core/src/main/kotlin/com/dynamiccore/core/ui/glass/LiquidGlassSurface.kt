@@ -65,6 +65,15 @@ import kotlin.math.abs
 
 private const val SCROLL_TICK_MIN_DELTA_PX = 24f
 private const val SCROLL_TICK_COOLDOWN_MS = 28L
+private val DefaultInnerShadow = InnerShadow(radius = 3.dp, alpha = 0.22f)
+private val DefaultLiquidButtonPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+private val LiquidPressScaleSpring = spring<Float>(dampingRatio = 0.50f, stiffness = 450f)
+private val LiquidPressTintSpring = spring<Float>(dampingRatio = 0.50f, stiffness = 300f)
+private val ConvexLensBrush = Brush.verticalGradient(
+    0.00f to Color.White.copy(alpha = 0.16f),
+    0.55f to Color.White.copy(alpha = 0.02f),
+    1.00f to Color.White.copy(alpha = 0.06f)
+)
 
 private fun createThrottledScrollObserver(tickState: MutableIntState): NestedScrollConnection =
     object : NestedScrollConnection {
@@ -193,10 +202,7 @@ fun Modifier.liquidPressEffect(
             animJob = launch {
                 scaleAnim.animateTo(
                     targetValue = target,
-                    animationSpec = spring(
-                        dampingRatio = 0.50f,
-                        stiffness = 450f
-                    )
+                    animationSpec = LiquidPressScaleSpring
                 )
             }
         }
@@ -341,31 +347,36 @@ fun LiquidGlassSurface(
         (depth < 2 || forceClearGlassBackdrop) &&
         (depth == 0 || isFloatingAtDepth1 || backdropOverride != null || exportedBackdrop != null || forceClearGlassBackdrop)
 
-    val interactionSource = remember { MutableInteractionSource() }
-    val interactiveHighlight = rememberInteractiveHighlight()
-    val pressAnim = remember { Animatable(0f) }
-    LaunchedEffect(interactionSource) {
-        val activePresses = mutableListOf<PressInteraction.Press>()
-        var animJob: Job? = null
-        interactionSource.interactions.collect { interaction ->
-            when (interaction) {
-                is PressInteraction.Press -> {
-                    activePresses.add(interaction)
+    val isInteractive = onClick != null || onLongClick != null
+    val interactionSource = if (isInteractive) remember { MutableInteractionSource() } else null
+    val interactiveHighlight = if (isInteractive) rememberInteractiveHighlight() else null
+    val pressState: State<Float>? = if (isInteractive && interactionSource != null) {
+        val pressAnim = remember { Animatable(0f) }
+        LaunchedEffect(interactionSource) {
+            val activePresses = mutableListOf<PressInteraction.Press>()
+            var animJob: Job? = null
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        activePresses.add(interaction)
+                    }
+                    is PressInteraction.Release -> activePresses.remove(interaction.press)
+                    is PressInteraction.Cancel -> activePresses.remove(interaction.press)
                 }
-                is PressInteraction.Release -> activePresses.remove(interaction.press)
-                is PressInteraction.Cancel -> activePresses.remove(interaction.press)
-            }
-            val target = if (activePresses.isNotEmpty()) 1f else 0f
-            animJob?.cancel()
-            animJob = launch {
-                pressAnim.animateTo(
-                    targetValue = target,
-                    animationSpec = spring(dampingRatio = 0.50f, stiffness = 300f)
-                )
+                val target = if (activePresses.isNotEmpty()) 1f else 0f
+                animJob?.cancel()
+                animJob = launch {
+                    pressAnim.animateTo(
+                        targetValue = target,
+                        animationSpec = LiquidPressTintSpring
+                    )
+                }
             }
         }
+        pressAnim.asState()
+    } else {
+        null
     }
-    val pressState = pressAnim.asState()
 
     // Scroll freeze prevention: incremented only when root position changes >= 0.5 px and read ONLY in draw.
     val layoutTick = remember { mutableIntStateOf(0) }
@@ -436,30 +447,33 @@ fun LiquidGlassSurface(
         block
     }
 
-    val highlightProvider = remember(highlightAlpha, useCompactClearLens) {
-        {
-            val baseAlpha = if (useCompactClearLens) 0.86f else highlightAlpha
-            Highlight.Default.copy(alpha = baseAlpha)
-        }
-    }
-    val shadowProvider = remember(shadowAlpha) { { Shadow(alpha = shadowAlpha) } }
-    val innerShadowProvider = remember { { InnerShadow(radius = 3.dp, alpha = 0.22f) } }
-
-    val isInteractive = onClick != null || onLongClick != null
-    val surfaceDrawProvider = remember(resolvedTintColor, accentTintColor, activeToken, resolvedContentTick, isInteractive, useBackdropGlass) {
-        val subtleSheen = LiquidGlassTokens.surfaceSheenBrush(activeToken)
-        val convexLensBrush = Brush.verticalGradient(
-            0.00f to Color.White.copy(alpha = 0.16f),
-            0.55f to Color.White.copy(alpha = 0.02f),
-            1.00f to Color.White.copy(alpha = 0.06f)
+    val highlightProvider: () -> Highlight = remember(highlightAlpha, useCompactClearLens) {
+        val cachedHighlight = Highlight.Default.copy(
+            alpha = if (useCompactClearLens) 0.86f else highlightAlpha
         )
+        val provider: () -> Highlight = { cachedHighlight }
+        provider
+    }
+    val shadowProvider: () -> Shadow = remember(shadowAlpha) {
+        val cachedShadow = Shadow(alpha = shadowAlpha)
+        val provider: () -> Shadow = { cachedShadow }
+        provider
+    }
+    val innerShadowProvider: () -> InnerShadow = remember { { DefaultInnerShadow } }
+
+    val surfaceDrawProvider = remember(resolvedTintColor, accentTintColor, activeToken, resolvedContentTick, isInteractive, useBackdropGlass, pressState, interactiveHighlight) {
+        val subtleSheen = LiquidGlassTokens.surfaceSheenBrush(activeToken)
         val pressedTargetAlpha = activeToken.pressedTintAlpha.coerceAtLeast(resolvedTintColor.alpha)
         val block: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
             @Suppress("UNUSED_VARIABLE")
             val tick = layoutTick.intValue
             @Suppress("UNUSED_VARIABLE")
             val scrollTick = resolvedContentTick?.value ?: 0
-            val p = maxOf(pressState.value, interactiveHighlight.pressProgress)
+            val p = if (isInteractive) {
+                maxOf(pressState?.value ?: 0f, interactiveHighlight?.pressProgress ?: 0f)
+            } else {
+                0f
+            }
             val currentAlpha = resolvedTintColor.alpha + (pressedTargetAlpha - resolvedTintColor.alpha) * p
             drawRect(resolvedTintColor.copy(alpha = currentAlpha))
             accentTintColor?.let {
@@ -468,7 +482,7 @@ fun LiquidGlassSurface(
                 drawRect(it.copy(alpha = (baseAlpha + p * 0.06f).coerceAtMost(0.32f)))
             }
             if (!useBackdropGlass && isInteractive) {
-                drawRect(convexLensBrush)
+                drawRect(ConvexLensBrush)
             } else {
                 drawRect(subtleSheen)
             }
@@ -483,10 +497,10 @@ fun LiquidGlassSurface(
         )
     }
 
-    val interactiveGestureModifier = if (isInteractive && enabled) {
+    val interactiveGestureModifier = if (isInteractive && enabled && interactiveHighlight != null) {
         interactiveHighlight.gestureModifier
     } else Modifier
-    val interactiveDrawModifier = if (isInteractive && enabled) {
+    val interactiveDrawModifier = if (isInteractive && enabled && interactiveHighlight != null) {
         interactiveHighlight.drawOverlayModifier
     } else Modifier
 
@@ -566,7 +580,7 @@ fun LiquidGlassButton(
     outlined: Boolean = false,
     style: LiquidButtonStyle = LiquidButtonStyle.Neutral,
     accentColor: Color = Color(0xFF38BDF8),
-    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    contentPadding: PaddingValues = DefaultLiquidButtonPadding,
     backdropEffectsEnabled: Boolean = true,
     content: @Composable RowScope.() -> Unit
 ) {

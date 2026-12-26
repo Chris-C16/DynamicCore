@@ -22,6 +22,10 @@ android {
         }
     }
 
+    androidResources {
+        localeFilters += listOf("it", "en")
+    }
+
     signingConfigs {
         val keystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
         if (!keystorePath.isNullOrBlank() && File(keystorePath).exists()) {
@@ -38,14 +42,20 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = signingConfigs.findByName("release")
                 ?: signingConfigs.getByName("debug")
         }
         debug {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
@@ -53,7 +63,16 @@ android {
         resources {
             excludes += setOf(
                 "META-INF/DEPENDENCIES",
-                "META-INF/INDEX.LIST"
+                "META-INF/INDEX.LIST",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+                "META-INF/androidx/**/LICENSE.txt",
+                "META-INF/*.version",
+                "META-INF/*.kotlin_module",
+                "kotlin/**/*.kotlin_builtins",
+                "DebugProbesKt.bin"
             )
         }
     }

@@ -202,7 +202,9 @@ class DynamicCoreApp : Application() {
                         markAvailable = waterAlreadySelected
                     )
                     WaterReminderScheduler.ensureScheduled(this@DynamicCoreApp)
-                    WaterIslandNotifier(this@DynamicCoreApp).publishManualSnapshot()
+                    if (waterAlreadySelected) {
+                        WaterIslandNotifier(this@DynamicCoreApp).publishManualSnapshot()
+                    }
                 } else {
                     WaterReminderScheduler.cancel(this@DynamicCoreApp)
                 }

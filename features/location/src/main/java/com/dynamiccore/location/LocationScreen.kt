@@ -60,6 +60,7 @@ import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.core.DynamicCoreControlStore
 import com.dynamiccore.core.ui.glass.LiquidGlassSwitch
 import com.dynamiccore.core.ui.glass.LiquidGlassTokens
+import com.dynamiccore.core.ui.glass.liquidPressEffect
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -72,6 +73,33 @@ import kotlin.math.sin
 
 private val LocationCardShape = LiquidGlassTokens.RegularGlass.defaultShape
 private val LocationFieldShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.RegularGlass.cornerRadius, 14.dp)
+private val LocationChip10Shape = RoundedCornerShape(10.dp)
+private val LocationFieldBorderBrush = LiquidGlassTokens.specularBorderBrush(
+    LiquidGlassTokens.RegularGlass.specularAlpha * 0.75f
+)
+private val LocationCursorBrush = SolidColor(Color(0xFF60A5FA))
+private val LocationFieldTextStyle = TextStyle(
+    color = Color.White,
+    fontSize = 13.5.sp,
+    fontWeight = FontWeight.Normal
+)
+private val LocationMemberCheckBorderBrush = LiquidGlassTokens.specularBorderBrush(
+    LiquidGlassTokens.ClearGlass.specularAlpha * 0.8f
+)
+private val LocationWelcomeBadgeBrush = Brush.linearGradient(
+    listOf(Color(0xFF5E5CE6), Color(0xFF38BDF8))
+)
+private val LocationPillTimedOptions = listOf(
+    com.dynamiccore.core.IslandPillDuration.SEC_1,
+    com.dynamiccore.core.IslandPillDuration.SEC_2,
+    com.dynamiccore.core.IslandPillDuration.SEC_3,
+    com.dynamiccore.core.IslandPillDuration.SEC_5,
+    com.dynamiccore.core.IslandPillDuration.SEC_10
+)
+private val LocationPillModeOptions = listOf(
+    com.dynamiccore.core.IslandPillDuration.AUTO,
+    com.dynamiccore.core.IslandPillDuration.NEVER
+)
 
 @Composable
 fun LocationScreen(
@@ -103,17 +131,21 @@ fun LocationScreen(
     var longitude by remember { mutableStateOf("") }
     var radius by remember { mutableStateOf("150") }
     var editingPlaceId by remember { mutableStateOf<String?>(null) }
+    var isBusy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
     fun execute(block: suspend () -> Unit) {
         scope.launch {
+            isBusy = true
             error = null
             message = null
             try {
                 block()
             } catch (exception: Exception) {
                 error = exception.message ?: "Operazione non riuscita"
+            } finally {
+                isBusy = false
             }
         }
     }
@@ -214,19 +246,13 @@ fun LocationScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        listOf(
-                                            com.dynamiccore.core.IslandPillDuration.SEC_1,
-                                            com.dynamiccore.core.IslandPillDuration.SEC_2,
-                                            com.dynamiccore.core.IslandPillDuration.SEC_3,
-                                            com.dynamiccore.core.IslandPillDuration.SEC_5,
-                                            com.dynamiccore.core.IslandPillDuration.SEC_10
-                                        ).forEach { opt ->
+                                        LocationPillTimedOptions.forEach { opt ->
                                             val active = selectedDuration == opt
                                             LiquidGlassSurface(
                                                 modifier = Modifier.weight(1f),
                                                 token = LiquidGlassTokens.ClearGlass,
                                                 tintColor = if (active) Color(0x4438BDF8) else Color.White.copy(alpha = 0.06f),
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = LocationChip10Shape,
                                                 backdropEffectsEnabled = false,
                                                 onClick = {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -246,16 +272,13 @@ fun LocationScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        listOf(
-                                            com.dynamiccore.core.IslandPillDuration.AUTO,
-                                            com.dynamiccore.core.IslandPillDuration.NEVER
-                                        ).forEach { opt ->
+                                        LocationPillModeOptions.forEach { opt ->
                                             val active = selectedDuration == opt
                                             LiquidGlassSurface(
                                                 modifier = Modifier.weight(1f),
                                                 token = LiquidGlassTokens.ClearGlass,
                                                 tintColor = if (active) Color(0x4434C759) else Color.White.copy(alpha = 0.06f),
-                                                shape = RoundedCornerShape(10.dp),
+                                                shape = LocationChip10Shape,
                                                 backdropEffectsEnabled = false,
                                                 onClick = {
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -348,11 +371,7 @@ fun LocationScreen(
                                         modifier = Modifier
                                             .size(44.dp)
                                             .clip(LocationFieldShape)
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(Color(0xFF5E5CE6), Color(0xFF38BDF8))
-                                                )
-                                            ),
+                                            .background(LocationWelcomeBadgeBrush),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text("⌖", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
@@ -507,6 +526,7 @@ fun LocationScreen(
                                     LocationActionButton(
                                         modifier = Modifier.weight(1f),
                                         accentColor = Color(0xFF64748B),
+                                        enabled = !isBusy,
                                         onClick = {
                                             execute { circles = repository.fetchCircles() }
                                         }
@@ -515,7 +535,14 @@ fun LocationScreen(
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(text = "Carica cerchie", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                            Text(
+                                                text = if (isBusy) "Caricamento…" else "Carica cerchie",
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
@@ -528,21 +555,23 @@ fun LocationScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    execute {
-                                                        repository.selectCircle(circle.id)
-                                                        selectedCircle = circle.id
-                                                        members = repository.fetchMembersForSelectedCircle()
-                                                        val previouslySelected = repository.selectedMemberIds()
-                                                        selectedMemberIds = if (previouslySelected.isEmpty()) {
-                                                            members.map { it.id }.toSet()
-                                                        } else {
-                                                            previouslySelected.intersect(members.map { it.id }.toSet())
+                                                .liquidPressEffect(
+                                                    pressedScale = 0.985f,
+                                                    onClick = {
+                                                        execute {
+                                                            repository.selectCircle(circle.id)
+                                                            selectedCircle = circle.id
+                                                            members = repository.fetchMembersForSelectedCircle()
+                                                            val previouslySelected = repository.selectedMemberIds()
+                                                            selectedMemberIds = if (previouslySelected.isEmpty()) {
+                                                                members.map { it.id }.toSet()
+                                                            } else {
+                                                                previouslySelected.intersect(members.map { it.id }.toSet())
+                                                            }
+                                                            repository.selectMembers(selectedMemberIds)
                                                         }
-                                                        repository.selectMembers(selectedMemberIds)
                                                     }
-                                                }
+                                                )
                                                 .padding(vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
@@ -601,12 +630,14 @@ fun LocationScreen(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .clickable {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        val updated = if (isSelected) selectedMemberIds - member.id else selectedMemberIds + member.id
-                                                        selectedMemberIds = updated
-                                                        execute { repository.selectMembers(updated) }
-                                                    }
+                                                    .liquidPressEffect(
+                                                        pressedScale = 0.985f,
+                                                        onClick = {
+                                                            val updated = if (isSelected) selectedMemberIds - member.id else selectedMemberIds + member.id
+                                                            selectedMemberIds = updated
+                                                            execute { repository.selectMembers(updated) }
+                                                        }
+                                                    )
                                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -622,7 +653,7 @@ fun LocationScreen(
                                                         )
                                                         .border(
                                                             LiquidGlassTokens.ClearGlass.borderWidth * 0.75f,
-                                                            LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass.specularAlpha * 0.8f),
+                                                            LocationMemberCheckBorderBrush,
                                                             CircleShape
                                                         ),
                                                     contentAlignment = Alignment.Center
@@ -998,6 +1029,9 @@ private fun IOSStyledTextField(
     placeholder: String,
     isPassword: Boolean = false
 ) {
+    val visualTransformation = remember(isPassword) {
+        if (isPassword) PasswordVisualTransformation() else VisualTransformation.None
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1005,7 +1039,7 @@ private fun IOSStyledTextField(
             .background(LiquidGlassTokens.InnerFieldTintColor)
             .border(
                 LiquidGlassTokens.RegularGlass.borderWidth * 0.7f,
-                LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.75f),
+                LocationFieldBorderBrush,
                 LocationFieldShape
             )
             .heightIn(min = 52.dp)
@@ -1023,13 +1057,9 @@ private fun IOSStyledTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            cursorBrush = SolidColor(Color(0xFF60A5FA)),
-            visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
-            textStyle = TextStyle(
-                color = Color.White,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Normal
-            ),
+            cursorBrush = LocationCursorBrush,
+            visualTransformation = visualTransformation,
+            textStyle = LocationFieldTextStyle,
             modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart)
         )
     }
@@ -1039,6 +1069,7 @@ private fun IOSStyledTextField(
 private fun LocationActionButton(
     modifier: Modifier = Modifier,
     accentColor: Color,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -1048,6 +1079,7 @@ private fun LocationActionButton(
     }
     com.dynamiccore.core.ui.glass.LiquidGlassButton(
         modifier = modifier,
+        enabled = enabled,
         style = style,
         accentColor = accentColor,
         onClick = onClick

@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.annotation.Keep
 import com.dynamiccore.core.DynamicCoreControlStore
 import com.dynamiccore.weather.ui.weather.WeatherIslandNotifier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +68,8 @@ object WeatherRepository {
                 DynamicCoreControlStore.recordWakeup(appCtx, "weather")
                 WeatherIslandNotifier(appCtx).publishWeather(fetched)
                 fetched
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (t: Throwable) {
                 _error.value = t.message ?: "Errore aggiornamento meteo"
                 _state.value

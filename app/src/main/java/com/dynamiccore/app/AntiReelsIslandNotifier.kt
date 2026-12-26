@@ -10,19 +10,12 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PorterDuff
-import android.graphics.RadialGradient
-import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.ColorUtils
 import com.dynamiccore.core.DynamicCoreControlStore
 import com.dynamiccore.core.HyperIslandCoordinator
 import com.dynamiccore.core.HyperIslandNotificationRouter
@@ -104,19 +97,6 @@ class AntiReelsIslandNotifier(context: Context) {
         }
         ensureChannel()
         val nowMs = System.currentTimeMillis()
-        val notification = buildNotification(state, nowMs)
-        val content = IslandContent.Custom(
-            moduleId = MODULE_ID,
-            title = compactLeftText(state, nowMs),
-            subtitle = "Anti-Reels & Shorts",
-            details = listOf(
-                chipText(state, nowMs),
-                "${state.blockedCount} blocchi oggi",
-                lastBlockedText(state),
-                statusLineText(state, nowMs)
-            )
-        )
-
         val coordState = HyperIslandCoordinator.shared.state.value
         val selectedNow = coordState.selectedModuleId
         val musicPlaying = (coordState.moduleContent["lyrics"] as? IslandContent.Music)?.isPlaying == true
@@ -137,6 +117,38 @@ class AntiReelsIslandNotifier(context: Context) {
                 (selectedNow.isNotEmpty() && selectedNow != MODULE_ID)
         }
 
+        val canSwitch = HyperIslandNotificationRouter.shared.hasOtherAvailableModule(MODULE_ID)
+        val pauseMins = if (state.isPaused) state.remainingPauseMinutes(nowMs) else 0
+        val signature = buildString {
+            append(state.isBlockingEnabled).append('|')
+            append(state.isPaused).append('|')
+            append(pauseMins).append('|')
+            append(state.isServiceRunning).append('|')
+            append(state.blockedCount).append('|')
+            append(state.lastBlockedApp).append('|')
+            append(state.instagramEnabled).append(state.youtubeEnabled)
+                .append(state.facebookEnabled).append(state.tikTokEnabled).append('|')
+            append(canSwitch).append('|')
+            append(shouldDefer)
+        }
+        if (!forceSelect && signature == lastPublishedSignature) {
+            return
+        }
+        lastPublishedSignature = signature
+
+        val notification = buildNotification(state, nowMs, canSwitch)
+        val content = IslandContent.Custom(
+            moduleId = MODULE_ID,
+            title = compactLeftText(state, nowMs),
+            subtitle = "Anti-Reels & Shorts",
+            details = listOf(
+                chipText(state, nowMs),
+                "${state.blockedCount} blocchi oggi",
+                lastBlockedText(state),
+                statusLineText(state, nowMs)
+            )
+        )
+
         HyperIslandCoordinator.shared.updateBase(content, markAvailable = true)
         HyperIslandNotificationRouter.shared.submitBase(
             moduleId = MODULE_ID,
@@ -150,18 +162,28 @@ class AntiReelsIslandNotifier(context: Context) {
     }
 
     fun cancelIsland() {
+        lastPublishedSignature = null
         HyperIslandNotificationRouter.shared.removeBase(MODULE_ID)
     }
 
-    private fun buildNotification(state: AntiReelsState, nowMs: Long): Notification {
+    private fun buildNotification(
+        state: AntiReelsState,
+        nowMs: Long,
+        canSwitch: Boolean = HyperIslandNotificationRouter.shared.hasOtherAvailableModule(MODULE_ID)
+    ): Notification {
         val openPending = openModulePendingIntent()
-        val largeIconBitmap96 = getOrCreateLargeIconBitmap96(appContext)
-        val focusLeftBitmap96 = getOrCreateFocusLeftBitmap96(appContext)
-        val focusSmallBitmap96 = getOrCreateFocusSmallBitmap96(appContext)
-        val blankBitmap96 = getOrCreateBlankBitmap96()
+        val badgeBitmap96 = getOrCreateBadgeBitmap96(appContext)
+        val badgeIcon = getOrCreateBadgeIcon(appContext)
+        val isActivelyProtecting = state.isBlockingEnabled && !state.isPaused && state.isServiceRunning
+        val (meshPrimary, meshSecondary) = when {
+            !state.isBlockingEnabled -> 0xFF64748B.toInt() to 0xFF475569.toInt()
+            state.isPaused -> 0xFFF59E0B.toInt() to 0xFFFB7185.toInt()
+            !state.isServiceRunning -> 0xFFEF4444.toInt() to 0xFF7C3AED.toInt()
+            else -> 0xFFFB7185.toInt() to 0xFF9333EA.toInt()
+        }
         val meshBg = LiquidGlassIslandBitmapRenderer.getOrCreateMeshGlowBitmap(
-            0xFFFB7185.toInt(),
-            0xFF9333EA.toInt()
+            meshPrimary,
+            meshSecondary
         )
 
         val chipLabel = chipText(state, nowMs)
@@ -170,13 +192,23 @@ class AntiReelsIslandNotifier(context: Context) {
         val appsLabel = compactAppsText(state)
         val leftTitle = compactLeftText(state, nowMs)
         val rightTitle = compactRightText(state, nowMs)
-        val canSwitch = HyperIslandNotificationRouter.shared.hasOtherAvailableModule(MODULE_ID)
+        val highlightRight = state.isPaused || (state.isBlockingEnabled && !state.isServiceRunning)
+        val highlightHex = when {
+            state.isPaused -> "#F59E0B"
+            state.isBlockingEnabled && !state.isServiceRunning -> "#FCA5A5"
+            else -> HIGHLIGHT_COLOR_HEX
+        }
 
         val expandedRv = runCatching {
             RemoteViews(appContext.packageName, R.layout.island_anti_reels_expanded).apply {
                 setImageViewBitmap(R.id.iv_anti_reels_bg, meshBg)
-                setImageViewBitmap(R.id.iv_anti_reels_badge, largeIconBitmap96)
-                setProgressBar(R.id.pb_anti_reels_pulse, 0, 0, true)
+                setImageViewBitmap(R.id.iv_anti_reels_badge, badgeBitmap96)
+                if (isActivelyProtecting) {
+                    setViewVisibility(R.id.pb_anti_reels_pulse, View.VISIBLE)
+                    setProgressBar(R.id.pb_anti_reels_pulse, 0, 0, true)
+                } else {
+                    setViewVisibility(R.id.pb_anti_reels_pulse, View.GONE)
+                }
                 setViewVisibility(R.id.btn_switch_anti_reels_mode, if (canSwitch) View.VISIBLE else View.GONE)
                 setOnClickPendingIntent(
                     R.id.btn_switch_anti_reels_mode,
@@ -190,7 +222,7 @@ class AntiReelsIslandNotifier(context: Context) {
                     when {
                         !state.isBlockingEnabled -> 0xFFD1D5DB.toInt()
                         state.isPaused -> 0xFFFDE68A.toInt()
-                        state.isServiceRunning -> 0xFFFFFFFF.toInt()
+                        state.isServiceRunning -> 0xFF86EFAC.toInt()
                         else -> 0xFFFCA5A5.toInt()
                     }
                 )
@@ -208,6 +240,10 @@ class AntiReelsIslandNotifier(context: Context) {
                     R.id.btn_anti_reels_toggle,
                     if (state.isBlockingEnabled) "Disattiva" else "Attiva"
                 )
+                setViewVisibility(
+                    R.id.btn_anti_reels_pause,
+                    if (state.isBlockingEnabled) View.VISIBLE else View.GONE
+                )
                 setTextViewText(
                     R.id.btn_anti_reels_pause,
                     if (state.isPaused) "Riprendi" else "Pausa 5m"
@@ -222,17 +258,21 @@ class AntiReelsIslandNotifier(context: Context) {
             }
         }.getOrNull()
 
-        val payload = buildFocusPayload(leftTitle = leftTitle, rightTitle = rightTitle)
+        val payload = buildFocusPayload(
+            leftTitle = leftTitle,
+            rightTitle = rightTitle,
+            highlightHex = highlightHex,
+            highlightRight = highlightRight
+        )
         val picsBundle = Bundle().apply {
-            putParcelable(PIC_LEFT_KEY, Icon.createWithBitmap(focusLeftBitmap96))
-            putParcelable(PIC_SMALL_KEY, Icon.createWithBitmap(focusSmallBitmap96))
-            putParcelable(PIC_BLANK_KEY, Icon.createWithBitmap(blankBitmap96))
+            putParcelable(PIC_LEFT_KEY, badgeIcon)
+            putParcelable(PIC_SMALL_KEY, badgeIcon)
         }
-        val accentColor = Color.parseColor(HIGHLIGHT_COLOR_HEX)
+        val accentColor = Color.parseColor(highlightHex)
 
         val builder = Notification.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_anti_reels)
-            .setLargeIcon(largeIconBitmap96)
+            .setLargeIcon(badgeBitmap96)
             .setContentTitle("Anti-Reels & Shorts · $chipLabel")
             .setContentText("$statusLabel · ${state.blockedCount} blocchi oggi")
             .setColor(accentColor)
@@ -267,7 +307,12 @@ class AntiReelsIslandNotifier(context: Context) {
         val ticker: String
     )
 
-    private fun buildFocusPayload(leftTitle: String, rightTitle: String): FocusPayload {
+    private fun buildFocusPayload(
+        leftTitle: String,
+        rightTitle: String,
+        highlightHex: String,
+        highlightRight: Boolean
+    ): FocusPayload {
         val ticker = "$leftTitle • $rightTitle"
         val aodTitle = "Anti-Reels · $leftTitle"
 
@@ -284,6 +329,7 @@ class AntiReelsIslandNotifier(context: Context) {
                 "textInfo",
                 JSONObject().apply {
                     put("title", leftTitle)
+                    put("narrowFont", true)
                     put("showHighlightColor", false)
                 }
             )
@@ -295,7 +341,8 @@ class AntiReelsIslandNotifier(context: Context) {
                 "textInfo",
                 JSONObject().apply {
                     put("title", rightTitle)
-                    put("showHighlightColor", false)
+                    put("narrowFont", true)
+                    put("showHighlightColor", highlightRight)
                 }
             )
         }
@@ -330,7 +377,7 @@ class AntiReelsIslandNotifier(context: Context) {
         val paramIsland = JSONObject().apply {
             put("islandProperty", 1)
             put("dismissible", false)
-            put("highlightColor", HIGHLIGHT_COLOR_HEX)
+            put("highlightColor", highlightHex)
             put("bigIslandArea", bigIslandArea)
             put("smallIslandArea", smallIslandArea)
         }
@@ -477,103 +524,32 @@ class AntiReelsIslandNotifier(context: Context) {
 
         private const val PIC_LEFT_KEY = "miui.focus.pic_anti_reels_left"
         private const val PIC_SMALL_KEY = "miui.focus.pic_anti_reels_small"
-        private const val PIC_BLANK_KEY = "miui.focus.pic_anti_reels_blank"
+
+        private val BADGE_LOCK = Any()
 
         @Volatile
-        private var cachedLargeIconBitmap96: Bitmap? = null
+        private var lastPublishedSignature: String? = null
 
         @Volatile
-        private var cachedFocusLeftBitmap96: Bitmap? = null
+        private var cachedBadgeBitmap96: Bitmap? = null
 
         @Volatile
-        private var cachedFocusSmallBitmap96: Bitmap? = null
+        private var cachedBadgeIcon: Icon? = null
 
-        @Volatile
-        private var cachedBlankBitmap96: Bitmap? = null
-
-        private fun getOrCreateLargeIconBitmap96(context: Context): Bitmap {
-            cachedLargeIconBitmap96?.let { if (!it.isRecycled) return it }
-            return renderBadgeBitmap(context, ISLAND_ICON_SIZE_PX).also { cachedLargeIconBitmap96 = it }
+        private fun getOrCreateBadgeBitmap96(context: Context): Bitmap {
+            cachedBadgeBitmap96?.let { if (!it.isRecycled) return it }
+            return synchronized(BADGE_LOCK) {
+                cachedBadgeBitmap96?.let { if (!it.isRecycled) return@synchronized it }
+                renderBadgeBitmap(context, ISLAND_ICON_SIZE_PX).also { cachedBadgeBitmap96 = it }
+            }
         }
 
-        private fun getOrCreateFocusLeftBitmap96(context: Context): Bitmap {
-            cachedFocusLeftBitmap96?.let { if (!it.isRecycled) return it }
-            return renderBadgeBitmap(context, ISLAND_ICON_SIZE_PX).also { cachedFocusLeftBitmap96 = it }
-        }
-
-        private fun getOrCreateFocusSmallBitmap96(context: Context): Bitmap {
-            cachedFocusSmallBitmap96?.let { if (!it.isRecycled) return it }
-            return renderBadgeBitmap(context, ISLAND_ICON_SIZE_PX).also { cachedFocusSmallBitmap96 = it }
-        }
-
-        private fun getOrCreateBlankBitmap96(): Bitmap {
-            cachedBlankBitmap96?.let { if (!it.isRecycled) return it }
-            return Bitmap.createBitmap(
-                ISLAND_ICON_SIZE_PX,
-                ISLAND_ICON_SIZE_PX,
-                Bitmap.Config.ARGB_8888
-            ).also { cachedBlankBitmap96 = it }
-        }
-
-        @Volatile
-        private var cachedExpandedGlowBitmap: Bitmap? = null
-
-        private fun getOrCreateExpandedGlowBitmap(): Bitmap {
-            cachedExpandedGlowBitmap?.let { if (!it.isRecycled) return it }
-            val w = 320
-            val h = 140
-            val cornerRadius = 26f
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-
-            val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
-            val clipPath = Path().apply {
-                addRoundRect(rect, cornerRadius, cornerRadius, Path.Direction.CW)
+        private fun getOrCreateBadgeIcon(context: Context): Icon {
+            cachedBadgeIcon?.let { return it }
+            return synchronized(BADGE_LOCK) {
+                cachedBadgeIcon?.let { return@synchronized it }
+                Icon.createWithBitmap(getOrCreateBadgeBitmap96(context)).also { cachedBadgeIcon = it }
             }
-            canvas.save()
-            canvas.clipPath(clipPath)
-
-            val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFF0B0F1A.toInt()
-            }
-            canvas.drawRoundRect(rect, cornerRadius, cornerRadius, basePaint)
-
-            val roseGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    w * 0.84f,
-                    h * 0.80f,
-                    w * 0.58f,
-                    intArrayOf(
-                        ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), 0x52),
-                        ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), 0x1E),
-                        ColorUtils.setAlphaComponent(0xFFFB7185.toInt(), 0x00)
-                    ),
-                    floatArrayOf(0f, 0.48f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawRoundRect(rect, cornerRadius, cornerRadius, roseGlow)
-
-            val violetGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    w * 0.16f,
-                    h * 0.78f,
-                    w * 0.56f,
-                    intArrayOf(
-                        ColorUtils.setAlphaComponent(0xFF9333EA.toInt(), 0x46),
-                        ColorUtils.setAlphaComponent(0xFF9333EA.toInt(), 0x18),
-                        ColorUtils.setAlphaComponent(0xFF9333EA.toInt(), 0x00)
-                    ),
-                    floatArrayOf(0f, 0.48f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.drawRoundRect(rect, cornerRadius, cornerRadius, violetGlow)
-            canvas.restore()
-
-            cachedExpandedGlowBitmap = bmp
-            return bmp
         }
 
         private fun renderBadgeBitmap(context: Context, sizePx: Int): Bitmap {

@@ -582,10 +582,6 @@ object Big5GoalCelebrationRenderer {
             alpha = 235 // ~92%
         }
         canvas.drawBitmap(maskedBitmap, drawLeft, drawTop, compPaint)
-        maskedBitmap.recycle()
-        if (trimmed !== artBitmap) {
-            trimmed.recycle()
-        }
     }
 
     private fun drawRightCrestWatermark(

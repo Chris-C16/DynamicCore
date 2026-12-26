@@ -51,8 +51,11 @@ class AutoLyricsMediaService : MediaBrowserService() {
     @Volatile
     private var isDestroyed = false
 
+    @Volatile
     private var lastVisualKey: String = ""
+    @Volatile
     private var lastRenderedArt: Bitmap? = null
+    @Volatile
     private var lastMetadataKey: String = ""
 
     private val stateListener: (AutoLyricsState?) -> Unit = { state ->
@@ -267,6 +270,7 @@ class AutoLyricsMediaService : MediaBrowserService() {
         isDestroyed = true
         isClientBound = false
         renderGeneration.incrementAndGet()
+        mainHandler.removeCallbacksAndMessages(null)
         AutoLyricsBridge.unregisterListener(stateListener)
         renderExecutor.shutdownNow()
         renderer.clearCache()

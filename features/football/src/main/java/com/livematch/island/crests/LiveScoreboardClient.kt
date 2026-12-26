@@ -1,5 +1,6 @@
 package com.livematch.island.crests
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -155,20 +156,27 @@ object LiveScoreboardClient {
 
             // Arricchisci eventuali gare extra da all/scoreboard tramite summary?event=<id>
             if (needsSummary.isNotEmpty()) {
-                needsSummary.take(12).map { candidate ->
+                val enrichedSummaries = needsSummary.take(12).map { candidate ->
                     async {
                         val summary = fetchEventSummary(candidate.espnEventId, includeFinished = false)
                         if (summary != null) {
-                            merged[candidate.espnEventId] = summary.candidate ?: candidate.copy(
+                            candidate.espnEventId to (summary.candidate ?: candidate.copy(
                                 leagueCode = summary.leagueSlug.ifBlank { candidate.leagueCode },
                                 competitionName = summary.competitionName.ifBlank { candidate.competitionName },
                                 competitionLogoUrl = summary.competitionLogoUrl ?: candidate.competitionLogoUrl,
                                 matchdayOrRound = summary.matchdayOrRound.ifBlank { candidate.matchdayOrRound },
                                 isKnockout = summary.isKnockout
-                            )
+                            ))
+                        } else {
+                            null
                         }
                     }
                 }.awaitAll()
+                for (entry in enrichedSummaries) {
+                    if (entry != null) {
+                        merged[entry.first] = entry.second
+                    }
+                }
             }
 
             merged.values.sortedWith(
@@ -267,6 +275,8 @@ object LiveScoreboardClient {
                 isKnockout = isKo,
                 candidate = parsedCandidate
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Throwable) {
             null
         }

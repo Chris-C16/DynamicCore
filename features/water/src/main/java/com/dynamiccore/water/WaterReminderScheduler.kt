@@ -118,7 +118,7 @@ object WaterReminderScheduler {
 
         val lastReminder = snapshot.lastReminderAtMs
         val effectiveIntervalMinutes = snapshot.reminderIntervalMinutes.toLong() * intervalMultiplier.coerceAtLeast(1)
-        val nextReminder = if (lastReminder > 0L) {
+        val rawNextReminder = if (lastReminder > 0L) {
             LocalDateTime.ofInstant(
                 java.time.Instant.ofEpochMilli(lastReminder),
                 ZoneId.systemDefault()
@@ -126,7 +126,17 @@ object WaterReminderScheduler {
         } else {
             now.plusMinutes(effectiveIntervalMinutes)
         }
-        val nextRun = if (nextReminder.isBefore(end)) nextReminder else end
+        val nextReminder = if (rawNextReminder.isAfter(now)) {
+            rawNextReminder
+        } else {
+            now.plusMinutes(effectiveIntervalMinutes)
+        }
+        val nextRun = if (nextReminder.isBefore(end)) {
+            nextReminder
+        } else {
+            now.toLocalDate().plusDays(1).atStartOfDay()
+                .plusMinutes(snapshot.activeStartMinute.toLong())
+        }
         return Duration.between(now, nextRun).toMillis().coerceAtLeast(1_000L)
     }
 }

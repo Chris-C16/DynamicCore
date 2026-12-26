@@ -21,7 +21,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 private val Context.locationDataStore by preferencesDataStore(name = "dynamiccore_location")
 
-class LocationSettingsStore(private val context: Context) {
+class LocationSettingsStore(context: Context) {
+    private val context: Context = context.applicationContext
     private val encryptedTokenKey = stringPreferencesKey("encrypted_life360_token")
     private val selectedCircleKey = stringPreferencesKey("selected_circle_id")
     private val selectedMembersKey = stringPreferencesKey("selected_member_ids")
@@ -39,7 +40,11 @@ class LocationSettingsStore(private val context: Context) {
 
     suspend fun readToken(): String? {
         val encrypted = context.locationDataStore.data.first()[encryptedTokenKey] ?: return null
-        return TokenCipher.decrypt(encrypted)
+        return runCatching { TokenCipher.decrypt(encrypted) }
+            .onFailure { err ->
+                android.util.Log.w("LocationSettingsStore", "Decifratura token Life360 fallita (chiave KeyStore invalidata?)", err)
+            }
+            .getOrNull()
     }
 
     suspend fun selectedCircleId(): String? =

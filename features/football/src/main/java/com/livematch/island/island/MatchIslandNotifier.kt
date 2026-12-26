@@ -67,6 +67,8 @@ class MatchIslandNotifier(context: Context) {
         @Volatile
         var useNativeGoalFlipper: Boolean = true
 
+        private val trimmedCrestCache = android.util.LruCache<String, Bitmap>(24)
+
         fun resetDeduplication() {
             lastStateKey = ""
         }
@@ -927,9 +929,10 @@ class MatchIslandNotifier(context: Context) {
             setOnClickPendingIntent(R.id.btn_match_next, nextMatchPending)
             setOnClickPendingIntent(R.id.btn_close_island, closePending)
             val nextModuleIntent = IslandModuleSwitchReceiver.nextPendingIntent(appContext, "football")
+            val canSwitch = HyperIslandNotificationRouter.shared.hasOtherAvailableModule("football")
             val hideSwitchForGoal = activeAlert != null &&
                 (activeAlert.type == MatchEventType.GOAL || activeAlert.type == MatchEventType.PENALTY_SCORED)
-            val switchVis = if (hideSwitchForGoal) View.INVISIBLE else View.VISIBLE
+            val switchVis = if (hideSwitchForGoal || !canSwitch) View.INVISIBLE else View.VISIBLE
             setViewVisibility(R.id.btn_switch_island_mode, switchVis)
             setViewVisibility(R.id.football_switch_icon, switchVis)
             setOnClickPendingIntent(R.id.btn_switch_island_mode, nextModuleIntent)
@@ -1014,8 +1017,6 @@ class MatchIslandNotifier(context: Context) {
             MatchEventType.SCORE_UPDATE -> R.drawable.ic_event_goal
         }
     }
-
-    private val trimmedCrestCache = android.util.LruCache<String, Bitmap>(24)
 
     private fun centerTrimmedCrest(clubId: String, src: Bitmap?): Bitmap? {
         if (src == null || src.isRecycled) return src

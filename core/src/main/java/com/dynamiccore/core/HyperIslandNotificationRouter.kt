@@ -36,6 +36,7 @@ class HyperIslandNotificationRouter(
     private val dismissedEventKeys = ArrayDeque<String>()
     private val dismissedEventKeySet = mutableSetOf<String>()
     private val moduleRefreshHandlers = mutableMapOf<String, () -> Unit>()
+    @Volatile
     private var notificationManager: NotificationManager? = null
     private var appContext: Context? = null
     private var collectorScope: CoroutineScope? = null
@@ -49,6 +50,7 @@ class HyperIslandNotificationRouter(
     private var postGoalPreviousModuleId: String? = null
     private var manualPinnedModuleId: String? = null
     private val expiredFixedDurationModules = mutableSetOf<String>()
+    @Volatile
     private var renderGeneration: Long = 0L
     private var borderSettlementJob: Job? = null
     private val lastRefreshDispatchedAtMs = mutableMapOf<String, Long>()
@@ -70,7 +72,8 @@ class HyperIslandNotificationRouter(
             val moduleLabel: String,
             val isAlert: Boolean,
             val reason: String = "unknown",
-            val immediate: Boolean = false
+            val immediate: Boolean = false,
+            val forceCleanReinflate: Boolean = false
         ) : DispatchOp
         data class Cancel(val moduleId: String) : DispatchOp
     }
@@ -311,7 +314,8 @@ class HyperIslandNotificationRouter(
         moduleId: String,
         notification: Notification,
         deferUntilSelected: Boolean = false,
-        immediate: Boolean = false
+        immediate: Boolean = false,
+        forceCleanReinflate: Boolean = false
     ) {
         synchronized(lock) {
             if (moduleId !in enabledModules) {
@@ -372,7 +376,12 @@ class HyperIslandNotificationRouter(
                 moduleId !in deferredBaseModules &&
                 !coordinator.shouldSuppressBaseNotificationUpdatesFor(moduleId)
             if (shouldRender) {
-                render(reason = "submitBase", immediate = immediate)
+                render(
+                    forceNotify = forceCleanReinflate,
+                    reason = if (forceCleanReinflate) "cleanReinflate" else "submitBase",
+                    immediate = immediate || forceCleanReinflate,
+                    forceCleanReinflate = forceCleanReinflate
+                )
             }
         }
     }
@@ -625,7 +634,9 @@ class HyperIslandNotificationRouter(
             render(forceNotify = true, reason = "duration")
             moduleRefreshHandlers[nextModuleId]?.let { nextModuleId to it }
         }
-        refreshPair?.second?.invoke()
+        if (refreshPair != null) {
+            dispatchRefresh(refreshPair.first, refreshPair.second, force = true)
+        }
     }
 
     private fun scheduleModuleDurationLocked(moduleId: String) {
@@ -702,12 +713,26 @@ class HyperIslandNotificationRouter(
         }
     }
 
+    private fun clearPendingNonAlertLocked(exceptModuleLabel: String? = null, clearTimestamps: Boolean = false) {
+        val keys = if (exceptModuleLabel == null) {
+            (pendingNonAlertNotify.keys + notifyFlushRunnables.keys).toList()
+        } else {
+            (pendingNonAlertNotify.keys + notifyFlushRunnables.keys).filter { it != exceptModuleLabel }
+        }
+        for (key in keys) {
+            pendingNonAlertNotify.remove(key)
+            notifyFlushRunnables.remove(key)?.let { notifyHandler.removeCallbacks(it) }
+            if (clearTimestamps) {
+                lastNonAlertDispatchMs.remove(key)
+            }
+        }
+    }
+
     private fun enqueueNotificationDispatch(manager: NotificationManager, op: DispatchOp) {
         if (op is DispatchOp.Notify && !op.isAlert) {
             if (op.immediate) {
                 synchronized(notifyCoalesceLock) {
-                    pendingNonAlertNotify.remove(op.moduleLabel)
-                    notifyFlushRunnables.remove(op.moduleLabel)?.let { notifyHandler.removeCallbacks(it) }
+                    clearPendingNonAlertLocked(exceptModuleLabel = null)
                     lastNonAlertDispatchMs[op.moduleLabel] = SystemClock.elapsedRealtime()
                 }
                 dispatchImmediate(manager, op)
@@ -715,6 +740,7 @@ class HyperIslandNotificationRouter(
             }
             var immediateOp: DispatchOp.Notify? = null
             synchronized(notifyCoalesceLock) {
+                clearPendingNonAlertLocked(exceptModuleLabel = op.moduleLabel)
                 val now = SystemClock.elapsedRealtime()
                 val lastSent = lastNonAlertDispatchMs[op.moduleLabel] ?: 0L
                 val elapsed = now - lastSent
@@ -747,12 +773,11 @@ class HyperIslandNotificationRouter(
             immediateOp?.let { dispatchImmediate(manager, it) }
             return
         }
-        if (op is DispatchOp.Cancel) {
-            synchronized(notifyCoalesceLock) {
-                pendingNonAlertNotify.remove(op.moduleId)
-                notifyFlushRunnables.remove(op.moduleId)?.let { notifyHandler.removeCallbacks(it) }
-                lastNonAlertDispatchMs.remove(op.moduleId)
-            }
+        synchronized(notifyCoalesceLock) {
+            clearPendingNonAlertLocked(
+                exceptModuleLabel = null,
+                clearTimestamps = op is DispatchOp.Cancel
+            )
         }
         dispatchImmediate(manager, op)
     }
@@ -776,6 +801,11 @@ class HyperIslandNotificationRouter(
                         "mod=${op.moduleLabel} kb=${if (sizeBytes >= 0) sizeBytes / 1024 else -1} ch=${op.notification.channelId} alert=${op.isAlert} gen=$renderGeneration reason=${op.reason}"
                     )
                     try {
+                        if (op.forceCleanReinflate) {
+                            logIslandEvent("REINFLATE", "mod=${op.moduleLabel}")
+                            PillDiagnosticLog.log("REINFLATE", "id=7901 mod=${op.moduleLabel} gen=$renderGeneration")
+                            runCatching { manager.cancel(HyperIslandCoordinator.NOTIFICATION_ID) }
+                        }
                         manager.notify(HyperIslandCoordinator.NOTIFICATION_ID, op.notification)
                     } catch (t: Throwable) {
                         PillDiagnosticLog.log("ERR", "notify failed: ${t.javaClass.simpleName}: ${t.message}")
@@ -876,7 +906,12 @@ class HyperIslandNotificationRouter(
         }
     }
 
-    private fun render(forceNotify: Boolean = false, reason: String = "unknown", immediate: Boolean = false) {
+    private fun render(
+        forceNotify: Boolean = false,
+        reason: String = "unknown",
+        immediate: Boolean = false,
+        forceCleanReinflate: Boolean = false
+    ) {
         val manager = notificationManager ?: return
         val currentState = coordinator.state.value
         val activeAlert = currentState.activeAlert
@@ -929,7 +964,14 @@ class HyperIslandNotificationRouter(
                 lastRenderedNotification = notification
                 enqueueNotificationDispatch(
                     manager,
-                    DispatchOp.Notify(notification, moduleId, isAlert = false, reason = reason, immediate = immediate)
+                    DispatchOp.Notify(
+                        notification = notification,
+                        moduleLabel = moduleId,
+                        isAlert = false,
+                        reason = reason,
+                        immediate = immediate,
+                        forceCleanReinflate = forceCleanReinflate
+                    )
                 )
                 renderGeneration
             } else {
@@ -956,13 +998,14 @@ class HyperIslandNotificationRouter(
         private const val BASE_NOTIFY_COALESCE_MS = 140L
         private val eventLogLock = Any()
         private val eventLogBuffer = ArrayDeque<String>()
+        private val eventTimeFormat = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
         private val _recentEvents = MutableStateFlow<List<String>>(emptyList())
         val recentEvents: StateFlow<List<String>> = _recentEvents.asStateFlow()
 
         fun logIslandEvent(tag: String, detail: String) {
-            val stamp = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
-            val line = "$stamp [$tag]$detail"
             synchronized(eventLogLock) {
+                val stamp = eventTimeFormat.format(java.util.Date())
+                val line = "$stamp [$tag]$detail"
                 eventLogBuffer.addFirst(line)
                 while (eventLogBuffer.size > 15) eventLogBuffer.removeLast()
                 _recentEvents.value = eventLogBuffer.toList()

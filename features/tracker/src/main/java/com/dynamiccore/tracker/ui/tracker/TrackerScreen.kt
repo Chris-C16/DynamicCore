@@ -1,5 +1,8 @@
 package com.dynamiccore.tracker.ui.tracker
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -26,18 +29,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dynamiccore.core.HyperIslandNotificationRouter
@@ -48,6 +56,14 @@ import com.dynamiccore.core.ui.glass.LiquidGlassTokens
 import com.dynamiccore.tracker.data.tracker.TrackerCatalog
 import com.dynamiccore.tracker.data.tracker.TrackerPreferences
 import kotlinx.coroutines.delay
+
+private val TrackerCard22Shape = RoundedCornerShape(22.dp)
+private val TrackerCard26Shape = RoundedCornerShape(26.dp)
+private val TrackerChip12Shape = RoundedCornerShape(12.dp)
+private val TrackerProgressSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMediumLow
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -75,6 +91,14 @@ fun TrackerScreen(
         runCatching { Color(android.graphics.Color.parseColor(state.accentColorHex)) }
             .getOrDefault(Color(0xFF38BDF8))
     }
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = Color.White,
+        unfocusedTextColor = Color.White,
+        focusedBorderColor = accentColor,
+        unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
+        focusedLabelColor = accentColor,
+        unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
+    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -107,11 +131,11 @@ fun TrackerScreen(
         }
 
         // Multi-counter selector (max 2 pinned to pill)
-        item {
+        item(key = "tracker_selector") {
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth(),
                 token = LiquidGlassTokens.ClearGlass,
-                shape = RoundedCornerShape(22.dp)
+                shape = TrackerCard22Shape
             ) {
                 Column(
                     modifier = Modifier
@@ -135,7 +159,6 @@ fun TrackerScreen(
                             tintColor = accentColor.copy(alpha = 0.25f),
                             shape = CircleShape,
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 val updated = TrackerPreferences.addItem(
                                     context = context,
                                     label = "Contatore ${state.items.size + 1}"
@@ -158,33 +181,36 @@ fun TrackerScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         state.items.forEach { item ->
-                            val isSelected = item.id == state.activeItemId
-                            val itemColor = runCatching {
-                                Color(android.graphics.Color.parseColor(item.accentColorHex))
-                            }.getOrDefault(accentColor)
-                            LiquidGlassSurface(
-                                token = LiquidGlassTokens.ClearGlass,
-                                tintColor = if (isSelected) itemColor.copy(alpha = 0.28f) else Color.Transparent,
-                                shape = CircleShape,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    TrackerPreferences.selectActiveItem(context, item.id)
+                            key(item.id) {
+                                val isSelected = item.id == state.activeItemId
+                                val itemColor = remember(item.accentColorHex, accentColor) {
+                                    runCatching {
+                                        Color(android.graphics.Color.parseColor(item.accentColorHex))
+                                    }.getOrDefault(accentColor)
                                 }
-                            ) {
-                                Text(
-                                    text = buildString {
-                                        append(TrackerCatalog.glyphFor(item.iconKey))
-                                        append(" ")
-                                        append(item.label)
-                                        append(" · ")
-                                        append(item.compactValueText)
-                                        if (item.pinnedToPill) append(" 📌")
-                                    },
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
-                                )
+                                LiquidGlassSurface(
+                                    token = LiquidGlassTokens.ClearGlass,
+                                    tintColor = if (isSelected) itemColor.copy(alpha = 0.28f) else Color.Transparent,
+                                    shape = CircleShape,
+                                    onClick = {
+                                        TrackerPreferences.selectActiveItem(context, item.id)
+                                    }
+                                ) {
+                                    Text(
+                                        text = buildString {
+                                            append(TrackerCatalog.glyphFor(item.iconKey))
+                                            append(" ")
+                                            append(item.label)
+                                            append(" · ")
+                                            append(item.compactValueText)
+                                            if (item.pinnedToPill) append(" 📌")
+                                        },
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -198,7 +224,7 @@ fun TrackerScreen(
                             modifier = Modifier.weight(1f),
                             token = LiquidGlassTokens.ClearGlass,
                             tintColor = if (activePinned) Color(0x3334C759) else Color.Transparent,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = TrackerChip12Shape,
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 val updated = TrackerPreferences.setPinnedToPill(
@@ -228,7 +254,7 @@ fun TrackerScreen(
                             LiquidGlassSurface(
                                 token = LiquidGlassTokens.ClearGlass,
                                 tintColor = Color(0x33EF4444),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = TrackerChip12Shape,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     val updated = TrackerPreferences.deleteItem(context, state.activeItemId)
@@ -250,11 +276,11 @@ fun TrackerScreen(
         }
 
         // Main counter card
-        item {
+        item(key = "tracker_main_card") {
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth(),
                 token = LiquidGlassTokens.ClearGlass,
-                shape = RoundedCornerShape(26.dp)
+                shape = TrackerCard26Shape
             ) {
                 Column(
                     modifier = Modifier
@@ -269,6 +295,7 @@ fun TrackerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -281,7 +308,9 @@ fun TrackerScreen(
                                 text = state.label,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (state.isGoalReached) {
@@ -311,21 +340,29 @@ fun TrackerScreen(
                     if (state.hasTarget) {
                         val target = (state.target ?: 1).coerceAtLeast(1)
                         val progress = (state.count.toFloat() / target.toFloat()).coerceIn(0f, 1f)
+                        val animatedProgressState = animateFloatAsState(
+                            targetValue = progress,
+                            animationSpec = TrackerProgressSpring,
+                            label = "tracker_progress"
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.14f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(progress)
-                                    .height(6.dp)
-                                    .clip(CircleShape)
-                                    .background(accentColor)
-                            )
-                        }
+                                .drawBehind {
+                                    val w = size.width * animatedProgressState.value
+                                    if (w > 0.5f) {
+                                        val r = size.height * 0.5f
+                                        drawRoundRect(
+                                            color = accentColor,
+                                            size = Size(w, size.height),
+                                            cornerRadius = CornerRadius(r, r)
+                                        )
+                                    }
+                                }
+                        )
                     }
 
                     Row(
@@ -336,7 +373,6 @@ fun TrackerScreen(
                             modifier = Modifier.weight(1f),
                             style = LiquidButtonStyle.Neutral,
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 val updated = TrackerPreferences.decrement(context)
                                 TrackerIslandNotifier(context).publishTracker(updated)
                             }
@@ -353,7 +389,6 @@ fun TrackerScreen(
                             style = LiquidButtonStyle.Accent,
                             accentColor = accentColor,
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 val updated = TrackerPreferences.increment(context)
                                 TrackerIslandNotifier(context).publishTracker(updated)
                             }
@@ -416,11 +451,11 @@ fun TrackerScreen(
         }
 
         // Quick presets
-        item {
+        item(key = "tracker_presets") {
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth(),
                 token = LiquidGlassTokens.ClearGlass,
-                shape = RoundedCornerShape(22.dp)
+                shape = TrackerCard22Shape
             ) {
                 Column(
                     modifier = Modifier
@@ -439,26 +474,27 @@ fun TrackerScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         TrackerCatalog.presets.forEach { preset ->
-                            val selected = state.label == preset.label && state.iconKey == preset.iconKey
-                            LiquidGlassSurface(
-                                token = LiquidGlassTokens.ClearGlass,
-                                tintColor = if (selected) accentColor.copy(alpha = 0.25f) else Color.Transparent,
-                                shape = CircleShape,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val updated = TrackerPreferences.applyPreset(context, preset)
-                                    labelDraft = updated.label
-                                    targetDraft = updated.target?.toString().orEmpty()
-                                    TrackerIslandNotifier(context).publishTracker(updated)
+                            key(preset.name) {
+                                val selected = state.label == preset.label && state.iconKey == preset.iconKey
+                                LiquidGlassSurface(
+                                    token = LiquidGlassTokens.ClearGlass,
+                                    tintColor = if (selected) accentColor.copy(alpha = 0.25f) else Color.Transparent,
+                                    shape = CircleShape,
+                                    onClick = {
+                                        val updated = TrackerPreferences.applyPreset(context, preset)
+                                        labelDraft = updated.label
+                                        targetDraft = updated.target?.toString().orEmpty()
+                                        TrackerIslandNotifier(context).publishTracker(updated)
+                                    }
+                                ) {
+                                    Text(
+                                        text = "${TrackerCatalog.glyphFor(preset.iconKey)} ${preset.name}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
                                 }
-                            ) {
-                                Text(
-                                    text = "${TrackerCatalog.glyphFor(preset.iconKey)} ${preset.name}",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
                             }
                         }
                     }
@@ -467,11 +503,11 @@ fun TrackerScreen(
         }
 
         // Custom label, step, target, icon, accent
-        item {
+        item(key = "tracker_customization") {
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth(),
                 token = LiquidGlassTokens.ClearGlass,
-                shape = RoundedCornerShape(22.dp)
+                shape = TrackerCard22Shape
             ) {
                 Column(
                     modifier = Modifier
@@ -496,14 +532,7 @@ fun TrackerScreen(
                         label = { Text("Nome / Etichetta") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = accentColor,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
-                            focusedLabelColor = accentColor,
-                            unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
-                        )
+                        colors = textFieldColors
                     )
 
                     Text(
@@ -518,7 +547,7 @@ fun TrackerScreen(
                                 modifier = Modifier.weight(1f),
                                 token = LiquidGlassTokens.ClearGlass,
                                 tintColor = if (selected) accentColor.copy(alpha = 0.28f) else Color.Transparent,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = TrackerChip12Shape,
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     val updated = TrackerPreferences.updateConfig(context, step = stepOption)
@@ -559,14 +588,7 @@ fun TrackerScreen(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            focusedBorderColor = accentColor,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
-                            focusedLabelColor = accentColor,
-                            unfocusedLabelColor = Color.White.copy(alpha = 0.65f)
-                        )
+                        colors = textFieldColors
                     )
 
                     Text(
@@ -579,23 +601,24 @@ fun TrackerScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         TrackerCatalog.icons.forEach { iconOpt ->
-                            val selected = state.iconKey == iconOpt.key
-                            LiquidGlassSurface(
-                                token = LiquidGlassTokens.ClearGlass,
-                                tintColor = if (selected) accentColor.copy(alpha = 0.28f) else Color.Transparent,
-                                shape = CircleShape,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val updated = TrackerPreferences.updateConfig(context, iconKey = iconOpt.key)
-                                    TrackerIslandNotifier(context).publishTracker(updated)
+                            key(iconOpt.key) {
+                                val selected = state.iconKey == iconOpt.key
+                                LiquidGlassSurface(
+                                    token = LiquidGlassTokens.ClearGlass,
+                                    tintColor = if (selected) accentColor.copy(alpha = 0.28f) else Color.Transparent,
+                                    shape = CircleShape,
+                                    onClick = {
+                                        val updated = TrackerPreferences.updateConfig(context, iconKey = iconOpt.key)
+                                        TrackerIslandNotifier(context).publishTracker(updated)
+                                    }
+                                ) {
+                                    Text(
+                                        text = "${iconOpt.glyph} ${iconOpt.title}",
+                                        fontSize = 12.5.sp,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
                                 }
-                            ) {
-                                Text(
-                                    text = "${iconOpt.glyph} ${iconOpt.title}",
-                                    fontSize = 12.5.sp,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                )
                             }
                         }
                     }
@@ -607,27 +630,29 @@ fun TrackerScreen(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         TrackerCatalog.accents.forEach { accent ->
-                            val color = Color(android.graphics.Color.parseColor(accent.hex))
-                            val selected = state.accentColorHex.equals(accent.hex, ignoreCase = true)
-                            LiquidGlassSurface(
-                                modifier = Modifier.size(34.dp),
-                                token = LiquidGlassTokens.ClearGlass,
-                                tintColor = color.copy(alpha = 0.85f),
-                                shape = CircleShape,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    val updated = TrackerPreferences.updateConfig(context, accentColorHex = accent.hex)
-                                    TrackerIslandNotifier(context).publishTracker(updated)
+                            key(accent.hex) {
+                                val color = remember(accent.hex) { Color(android.graphics.Color.parseColor(accent.hex)) }
+                                val selected = state.accentColorHex.equals(accent.hex, ignoreCase = true)
+                                LiquidGlassSurface(
+                                    modifier = Modifier.size(34.dp),
+                                    token = LiquidGlassTokens.ClearGlass,
+                                    tintColor = color.copy(alpha = 0.85f),
+                                    shape = CircleShape,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val updated = TrackerPreferences.updateConfig(context, accentColorHex = accent.hex)
+                                        TrackerIslandNotifier(context).publishTracker(updated)
+                                    }
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .then(
+                                                if (selected) Modifier.border(2.dp, Color.White, CircleShape)
+                                                else Modifier
+                                            )
+                                    )
                                 }
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .then(
-                                            if (selected) Modifier.border(2.dp, Color.White, CircleShape)
-                                            else Modifier
-                                        )
-                                )
                             }
                         }
                     }
@@ -635,7 +660,7 @@ fun TrackerScreen(
             }
         }
 
-        item {
+        item(key = "tracker_bottom_spacer") {
             Spacer(modifier = Modifier.height(8.dp))
         }
     }

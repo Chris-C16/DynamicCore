@@ -25,6 +25,7 @@ object AutoLyricsBridge {
     var currentState: AutoLyricsState? = null
         private set
 
+    @Volatile
     private var listener: ((AutoLyricsState?) -> Unit)? = null
 
     fun registerListener(cb: (AutoLyricsState?) -> Unit) {

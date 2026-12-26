@@ -3,8 +3,7 @@ package com.dynamiccore.app
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,16 +16,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -41,11 +42,13 @@ import com.dynamiccore.core.ui.glass.LiquidGlassButton
 import com.dynamiccore.core.ui.glass.LiquidGlassSurface
 import com.dynamiccore.core.ui.glass.LiquidGlassSwitch
 import com.dynamiccore.core.ui.glass.LiquidGlassTokens
+import com.dynamiccore.core.ui.glass.liquidPressEffect
 import kotlinx.coroutines.delay
 
 private val AntiReelsAccent = Color(0xFF38BDF8)
 private val AntiReelsSwitchOn = Color(0xFF34C759)
 private val AntiReelsSwitchOff = Color(0xFF1B2438)
+private val AntiReelsButtonPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
 
 @Composable
 fun AntiReelsScreen(
@@ -53,7 +56,7 @@ fun AntiReelsScreen(
     contentPadding: PaddingValues = PaddingValues()
 ) {
     val context = LocalContext.current
-    remember(context) { AntiReelsPreferences.init(context) }
+    LaunchedEffect(context) { AntiReelsPreferences.init(context) }
     val state by AntiReelsPreferences.state.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -150,16 +153,41 @@ fun AntiReelsScreen(
                                 color = Color.White
                             )
                         }
-                        Text(
-                            text = "◉",
-                            fontSize = 28.sp,
-                            color = when {
-                                !state.isBlockingEnabled -> Color.White.copy(alpha = 0.42f)
-                                state.isPaused -> Color(0xFFF59E0B)
-                                state.isServiceRunning -> AntiReelsSwitchOn
-                                else -> AntiReelsAccent
-                            }
-                        )
+                        val statusBadgeColor = when {
+                            !state.isBlockingEnabled -> Color(0xFF94A3B8)
+                            state.isPaused -> Color(0xFFF59E0B)
+                            state.isServiceRunning -> AntiReelsSwitchOn
+                            else -> AntiReelsAccent
+                        }
+                        val statusBadgeLabel = when {
+                            !state.isBlockingEnabled -> "SPENTO"
+                            state.isPaused -> "IN PAUSA"
+                            state.isServiceRunning -> "ATTIVO"
+                            else -> "SETUP"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(statusBadgeColor.copy(alpha = 0.16f))
+                                .border(0.75.dp, statusBadgeColor.copy(alpha = 0.45f), CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(statusBadgeColor)
+                            )
+                            Text(
+                                text = statusBadgeLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp,
+                                color = Color.White
+                            )
+                        }
                     }
 
                     Text(
@@ -391,9 +419,8 @@ private fun AntiReelsSwitchRow(
     val rowModifier = if (onRowClick != null) {
         Modifier
             .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+            .liquidPressEffect(
+                pressedScale = 0.985f,
                 onClick = onRowClick
             )
             .padding(vertical = 12.dp)
@@ -408,8 +435,21 @@ private fun AntiReelsSwitchRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = Color.White)
-            Text(subtitle, fontSize = 12.sp, color = Color.White.copy(alpha = 0.58f))
+            Text(
+                text = title,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.58f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         LiquidGlassSwitch(
             checked = checked,
@@ -436,7 +476,7 @@ private fun AntiReelsActionButton(
         enabled = enabled,
         style = if (accent) LiquidButtonStyle.Accent else LiquidButtonStyle.Neutral,
         accentColor = AntiReelsAccent,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
+        contentPadding = AntiReelsButtonPadding
     ) {
         Text(
             text = label,

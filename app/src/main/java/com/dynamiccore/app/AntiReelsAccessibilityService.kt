@@ -17,6 +17,10 @@ class AntiReelsAccessibilityService : AccessibilityService() {
 
         private val STORY_LABEL_PATTERN = Regex("""\b(story|stories|storia|storie)\b""")
         private val STORY_REPLY_PATTERN = Regex("""\b(reply|replied|rispondi|risposta)\b""")
+        private val NON_ALPHA_PATTERN = Regex("[^a-z]")
+        private val NON_ALNUM_PATTERN = Regex("[^a-z0-9]")
+        private val NON_ALNUM_SPACE_PATTERN = Regex("[^a-z0-9 ]")
+        private val MULTI_WHITESPACE_PATTERN = Regex("\\s+")
         private val STORY_CLASS_MARKERS = listOf("viewer", "player", "activity", "fragment")
         private val STORY_ID_EXACT = listOf(
             "story_viewer",
@@ -29,6 +33,18 @@ class AntiReelsAccessibilityService : AccessibilityService() {
         )
         private val STORY_ID_TERMS = listOf("story", "stories", "storia", "storie")
         private val STORY_ID_PARTS = listOf("viewer", "playback", "fullscreen", "progress", "reply", "response")
+        private val NAV_ID_HINTS = listOf("tab", "nav", "button", "entry", "destination")
+        private val IG_SHORT_PLAYER_IDS = listOf("reel_viewer", "reels_viewer", "clips_viewer")
+        private val YT_SHORT_PLAYER_IDS = listOf("shorts_player", "shorts_view", "shorts_player_view")
+        private val FB_SHORT_PLAYER_IDS = listOf("reels_viewer", "reels_container", "reel_viewer")
+        private val TT_SHORT_PLAYER_IDS = listOf("for_you_feed", "feed_for_you", "video_feed_page", "aweme_detail", "player_view")
+        private val IG_PLAYER_CLASSES = listOf("clipsviewer", "reelviewer", "reelsviewer")
+        private val IG_REELS_PLAYER_IDS = listOf(
+            "clips_viewer", "clips_player", "clips_video_player",
+            "reel_viewer", "reel_player", "reels_viewer", "reels_player"
+        )
+        private val SAFE_HOME_IDS = listOf("feed_tab", "tab_home", "home_tab")
+        private val SAFE_FOLLOWING_IDS = listOf("following", "follow_tab", "friends_tab")
 
         val isServiceConnected = MutableStateFlow(false)
     }
@@ -169,7 +185,7 @@ class AntiReelsAccessibilityService : AccessibilityService() {
     }
 
     private fun isBlockedNavigationId(resourceId: String, target: AntiReelsAppTarget): Boolean {
-        val isNav = listOf("tab", "nav", "button", "entry", "destination").any(resourceId::contains)
+        val isNav = NAV_ID_HINTS.any(resourceId::contains)
         if (!isNav) return false
         return when (target) {
             AntiReelsAppTarget.INSTAGRAM -> resourceId.contains("reel") || resourceId.contains("clips")
@@ -200,15 +216,10 @@ class AntiReelsAccessibilityService : AccessibilityService() {
     }
 
     private fun isShortVideoPlayerId(resourceId: String, target: AntiReelsAppTarget): Boolean = when (target) {
-        AntiReelsAppTarget.INSTAGRAM ->
-            listOf("reel_viewer", "reels_viewer", "clips_viewer").any(resourceId::contains)
-        AntiReelsAppTarget.YOUTUBE ->
-            listOf("shorts_player", "shorts_view", "shorts_player_view").any(resourceId::contains)
-        AntiReelsAppTarget.FACEBOOK ->
-            listOf("reels_viewer", "reels_container", "reel_viewer").any(resourceId::contains)
-        AntiReelsAppTarget.TIKTOK ->
-            listOf("for_you_feed", "feed_for_you", "video_feed_page", "aweme_detail", "player_view")
-                .any(resourceId::contains)
+        AntiReelsAppTarget.INSTAGRAM -> IG_SHORT_PLAYER_IDS.any(resourceId::contains)
+        AntiReelsAppTarget.YOUTUBE -> YT_SHORT_PLAYER_IDS.any(resourceId::contains)
+        AntiReelsAppTarget.FACEBOOK -> FB_SHORT_PLAYER_IDS.any(resourceId::contains)
+        AntiReelsAppTarget.TIKTOK -> TT_SHORT_PLAYER_IDS.any(resourceId::contains)
     }
 
     private fun String.isSelectedShortSection(target: AntiReelsAppTarget): Boolean {
@@ -223,7 +234,7 @@ class AntiReelsAccessibilityService : AccessibilityService() {
 
     private fun isInstagramStoryViewer(root: AccessibilityNodeInfo, activityClass: String): Boolean {
         val classNames = listOf(activityClass, root.className?.toString().orEmpty())
-            .map { it.lowercase().replace(Regex("[^a-z]"), "") }
+            .map { it.lowercase().replace(NON_ALPHA_PATTERN, "") }
         if (classNames.any { name ->
                 STORY_ID_TERMS.any(name::contains) && STORY_CLASS_MARKERS.any(name::contains)
             }
@@ -268,22 +279,17 @@ class AntiReelsAccessibilityService : AccessibilityService() {
     }
 
     private fun isInstagramReelsPlayer(root: AccessibilityNodeInfo, activityClass: String): Boolean {
-        val playerClasses = listOf("clipsviewer", "reelviewer", "reelsviewer")
-        val classNames = listOf(activityClass, root.className?.toString().orEmpty())
-            .map { it.lowercase().replace(Regex("[^a-z0-9]"), "") }
-        if (classNames.any { name -> playerClasses.any(name::contains) }) return true
+        val normActivity = activityClass.lowercase().replace(NON_ALNUM_PATTERN, "")
+        val normRoot = root.className?.toString().orEmpty().lowercase().replace(NON_ALNUM_PATTERN, "")
+        if (IG_PLAYER_CLASSES.any { normActivity.contains(it) || normRoot.contains(it) }) return true
 
-        val playerIds = listOf(
-            "clips_viewer", "clips_player", "clips_video_player",
-            "reel_viewer", "reel_player", "reels_viewer", "reels_player"
-        )
         val pending = ArrayDeque<AccessibilityNodeInfo>()
         pending.add(root)
         var visited = 0
         while (pending.isNotEmpty() && visited++ < MAX_NODES_TO_SCAN) {
             val node = pending.removeFirst()
             val resId = node.viewIdResourceName.orEmpty().lowercase()
-            if (node.isVisibleToUser && playerIds.any(resId::contains)) return true
+            if (node.isVisibleToUser && IG_REELS_PLAYER_IDS.any(resId::contains)) return true
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let(pending::addLast)
             }
@@ -320,10 +326,10 @@ class AntiReelsAccessibilityService : AccessibilityService() {
         labels: List<String>,
         target: AntiReelsAppTarget
     ): Int {
-        val isSafeHomeId = listOf("feed_tab", "tab_home", "home_tab").any(resourceId::contains) &&
+        val isSafeHomeId = SAFE_HOME_IDS.any(resourceId::contains) &&
             !resourceId.contains("reel")
         val isSafeFollowingId = target == AntiReelsAppTarget.TIKTOK &&
-            listOf("following", "follow_tab", "friends_tab").any(resourceId::contains)
+            SAFE_FOLLOWING_IDS.any(resourceId::contains)
         if (isSafeHomeId || isSafeFollowingId) return 0
 
         return when (target) {
@@ -361,5 +367,5 @@ class AntiReelsAccessibilityService : AccessibilityService() {
     }
 
     private fun String.normalizeLabel(): String =
-        replace(Regex("[^a-z0-9 ]"), " ").trim().replace(Regex("\\s+"), " ")
+        replace(NON_ALNUM_SPACE_PATTERN, " ").trim().replace(MULTI_WHITESPACE_PATTERN, " ")
 }

@@ -12,13 +12,17 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
@@ -44,6 +48,7 @@ import com.dynamiccore.core.ui.glass.LiquidGlassButton
 class AntiReelsLiteActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         val initialSite = intent.getStringExtra(EXTRA_SITE).orEmpty()
         setContent {
             DynamicCoreTheme {
@@ -74,6 +79,7 @@ private fun AntiReelsLiteScreen(initialSite: String) {
     val currentSite by rememberUpdatedState(selectedSite)
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loadedSite by remember { mutableStateOf("") }
+    var isPageLoading by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -90,6 +96,7 @@ private fun AntiReelsLiteScreen(initialSite: String) {
         val browser = webView ?: return@LaunchedEffect
         if (loadedSite != selectedSite) {
             loadedSite = selectedSite
+            isPageLoading = true
             browser.loadUrl(siteUrl(selectedSite))
         }
     }
@@ -99,6 +106,7 @@ private fun AntiReelsLiteScreen(initialSite: String) {
             .fillMaxSize()
             .background(Color(0xFF040710))
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -142,12 +150,24 @@ private fun AntiReelsLiteScreen(initialSite: String) {
                 Text("Chiudi", fontSize = 12.sp, color = Color.White)
             }
         }
+        if (isPageLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(Color(0xFFFB7185).copy(alpha = 0.72f))
+            )
+        }
         AndroidView(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             factory = { viewContext ->
-                createLiteWebView(viewContext) { currentSite }.also { webView = it }
+                createLiteWebView(
+                    context = viewContext,
+                    site = { currentSite },
+                    onLoadingChanged = { loading -> isPageLoading = loading }
+                ).also { webView = it }
             },
             update = { browser ->
                 if (webView !== browser) webView = browser
@@ -175,7 +195,11 @@ private fun LiteSiteButton(
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun createLiteWebView(context: Context, site: () -> String): WebView =
+private fun createLiteWebView(
+    context: Context,
+    site: () -> String,
+    onLoadingChanged: (Boolean) -> Unit
+): WebView =
     WebView(context).apply {
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -191,10 +215,18 @@ private fun createLiteWebView(context: Context, site: () -> String): WebView =
             setSupportMultipleWindows(false)
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
-        webViewClient = LiteFilteringWebViewClient(site)
+        webViewClient = LiteFilteringWebViewClient(site, onLoadingChanged)
     }
 
-private class LiteFilteringWebViewClient(private val site: () -> String) : WebViewClient() {
+private class LiteFilteringWebViewClient(
+    private val site: () -> String,
+    private val onLoadingChanged: (Boolean) -> Unit
+) : WebViewClient() {
+    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+        super.onPageStarted(view, url, favicon)
+        onLoadingChanged(true)
+    }
+
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val uri = request.url
         val selectedSite = site()
@@ -214,6 +246,7 @@ private class LiteFilteringWebViewClient(private val site: () -> String) : WebVi
 
     override fun onPageFinished(view: WebView, url: String) {
         super.onPageFinished(view, url)
+        onLoadingChanged(false)
         val selectedSite = site()
         if (isAllowedHost(Uri.parse(url).host.orEmpty(), selectedSite)) {
             val script = if (selectedSite == AntiReelsLiteActivity.SITE_YOUTUBE) {

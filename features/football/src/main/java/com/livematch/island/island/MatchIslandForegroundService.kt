@@ -125,6 +125,7 @@ class MatchIslandForegroundService : Service() {
 
         fun stop(context: Context) {
             val appCtx = context.applicationContext
+            com.livematch.island.engine.PendingKickoffScheduler.cancelAllPendingAlarms(appCtx)
             appCtx.getSystemService(NotificationManager::class.java)?.cancel(LEGACY_FOREGROUND_NOTIFICATION_ID)
             MatchIslandNotifier(appCtx).cancelIslandNotification()
             if (isRunning) {
@@ -249,12 +250,15 @@ class MatchIslandForegroundService : Service() {
         MatchStateRepository.expireAlertsIfNeeded(nowMs)
         val active = MatchStateRepository.getActiveMatch()
         if (active != null && active.activeAlertAt(nowMs) == null) {
+            val totalCount = MatchStateRepository.getSnapshotMatches().size
             syncJob?.cancel()
-            notifier.notifyInstantResetSync(
-                match = active,
-                totalMatchCount = MatchStateRepository.getSnapshotMatches().size,
-                nowMs = nowMs
-            )
+            syncJob = serviceScope.launch(Dispatchers.IO) {
+                notifier.notifyInstantResetSync(
+                    match = active,
+                    totalMatchCount = totalCount,
+                    nowMs = nowMs
+                )
+            }
             scheduleNextMinuteTick()
             scheduleNextCleanup(nowMs)
         } else {
@@ -278,6 +282,9 @@ class MatchIslandForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP || !DynamicCoreControlStore.isModuleEnabled(this, "football")) {
+            if (intent != null && intent.action != ACTION_STOP && !isForegroundActive) {
+                runCatching { ensureForegroundStarted() }
+            }
             stopIslandAndSelf()
             return START_NOT_STICKY
         }
@@ -285,7 +292,7 @@ class MatchIslandForegroundService : Service() {
         val hasMatches = MatchStateRepository.getSnapshotMatches().isNotEmpty()
         if (!hasMatches) {
             if (intent != null && !isForegroundActive) {
-                ensureForegroundStarted()
+                runCatching { ensureForegroundStarted() }
             }
             stopIslandAndSelf()
             return START_NOT_STICKY
@@ -330,6 +337,7 @@ class MatchIslandForegroundService : Service() {
         syncJob?.cancel()
         crestFetchJob?.cancel()
         scoreboardPollJob?.cancel()
+        goalAnimJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
     }

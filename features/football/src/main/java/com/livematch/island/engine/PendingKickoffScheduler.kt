@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
@@ -82,14 +83,14 @@ object PendingKickoffScheduler {
         matchKey: String,
         triggerAtMs: Long,
         nowMs: Long = System.currentTimeMillis()
-    ): Boolean {
+    ): Boolean = synchronized(scheduledAlarms) {
         pruneStaleEntries(nowMs)
         val existingTrigger = scheduledAlarms[matchKey]
         if (existingTrigger != null && (nowMs - existingTrigger) < STALE_ENTRY_TTL_MS) {
-            return false
+            return@synchronized false
         }
         scheduledAlarms[matchKey] = triggerAtMs
-        return true
+        true
     }
 
     internal fun clearSlot(matchKey: String) {
@@ -105,6 +106,32 @@ object PendingKickoffScheduler {
     fun resetForTests() {
         scheduledAlarms.clear()
         inFlightLookups.clear()
+    }
+
+    fun cancelAllPendingAlarms(context: Context) {
+        val appCtx = context.applicationContext
+        val alarmManager = appCtx.getSystemService(AlarmManager::class.java)
+        val keys = scheduledAlarms.keys.toList()
+        scheduledAlarms.clear()
+        inFlightLookups.clear()
+        if (alarmManager != null) {
+            for (matchKey in keys) {
+                val intent = Intent(appCtx, PendingKickoffReceiver::class.java).apply {
+                    action = ACTION_CHECK_KICKOFF
+                }
+                val reqCode = 61000 + (matchKey.hashCode() and 0x7FFF)
+                val existing = PendingIntent.getBroadcast(
+                    appCtx,
+                    reqCode,
+                    intent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (existing != null) {
+                    runCatching { alarmManager.cancel(existing) }
+                    runCatching { existing.cancel() }
+                }
+            }
+        }
     }
 
     private fun isMatchAlreadyTracked(homeTeam: String, awayTeam: String): Boolean {
@@ -237,6 +264,10 @@ object PendingKickoffScheduler {
             .ifBlank { buildMatchKey(homeTeam, awayTeam) }
         val attempt = intent.getIntExtra(EXTRA_ATTEMPT, 0)
 
+        if (!com.dynamiccore.core.DynamicCoreControlStore.isModuleEnabled(appCtx, "football")) {
+            clearSlot(matchKey)
+            return
+        }
         if (homeTeam.isBlank() || awayTeam.isBlank()) {
             clearSlot(matchKey)
             return
@@ -309,6 +340,7 @@ class PendingKickoffReceiver : BroadcastReceiver() {
                 Log.e("PendingKickoffReceiver", "Eccezione handleKickoffAlarm", t)
             } finally {
                 pendingResult.finish()
+                scope.cancel()
             }
         }
     }

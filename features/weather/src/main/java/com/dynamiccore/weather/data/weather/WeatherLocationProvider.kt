@@ -8,11 +8,11 @@ import android.location.Address
 import android.location.Geocoder
 import android.location.Location
 import android.location.LocationManager
-import android.os.Build
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -66,6 +66,8 @@ object WeatherLocationProvider {
         longitude = 12.4964,
         label = "Roma · fallback"
     )
+    private val REGEX_DIACRITICS = Regex("\\p{M}+")
+    private val REGEX_SPACE_HYPHEN = Regex("[\\s\\-]+")
 
     fun hasLocationPermission(context: Context): Boolean =
         hasCoarsePermission(context) || hasFinePermission(context)
@@ -175,12 +177,14 @@ object WeatherLocationProvider {
         timeoutMs: Long
     ): Location? = withTimeoutOrNull(timeoutMs) {
         suspendCancellableCoroutine<Location?> { cont ->
+            val cts = CancellationTokenSource()
+            cont.invokeOnCancellation { cts.cancel() }
             val req = CurrentLocationRequest.Builder()
                 .setPriority(priority)
                 .setMaxUpdateAgeMillis(5 * 60 * 1000L)
                 .build()
             runCatching {
-                fused.getCurrentLocation(req, null)
+                fused.getCurrentLocation(req, cts.token)
                     .addOnSuccessListener { loc ->
                         if (cont.isActive) cont.resume(loc)
                     }
@@ -214,7 +218,7 @@ object WeatherLocationProvider {
     }
 
     private fun saveLastRealLocation(context: Context, lat: Double, lon: Double, label: String) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_LAST_LAT, lat.toString())
             .putString(KEY_LAST_LON, lon.toString())
             .putString(KEY_LAST_LABEL, label)
@@ -226,11 +230,12 @@ object WeatherLocationProvider {
         context: Context,
         preferNeighborhood: Boolean
     ): WeatherCoordinates? {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val lat = prefs.getString(KEY_LAST_LAT, null)?.toDoubleOrNull() ?: return null
         val lon = prefs.getString(KEY_LAST_LON, null)?.toDoubleOrNull() ?: return null
         if (lat == 0.0 && lon == 0.0) return null
-        val freshLabel = resolveCityLabel(context, lat, lon, preferNeighborhood)
+        val freshLabel = resolveCityLabel(appCtx, lat, lon, preferNeighborhood)
         prefs.edit().putString(KEY_LAST_LABEL, freshLabel).apply()
         return WeatherCoordinates(latitude = lat, longitude = lon, label = freshLabel)
     }
@@ -281,24 +286,17 @@ object WeatherLocationProvider {
     ): List<Address> {
         if (!Geocoder.isPresent()) return emptyList()
         val geocoder = Geocoder(context, Locale.ITALIAN)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            withTimeoutOrNull(2_500L) {
-                suspendCancellableCoroutine { cont ->
-                    runCatching {
-                        geocoder.getFromLocation(lat, lon, 3) { list ->
-                            if (cont.isActive) cont.resume(list)
-                        }
-                    }.onFailure {
-                        if (cont.isActive) cont.resume(emptyList())
+        return withTimeoutOrNull(2_500L) {
+            suspendCancellableCoroutine { cont ->
+                runCatching {
+                    geocoder.getFromLocation(lat, lon, 3) { list ->
+                        if (cont.isActive) cont.resume(list)
                     }
+                }.onFailure {
+                    if (cont.isActive) cont.resume(emptyList())
                 }
-            } ?: emptyList()
-        } else {
-            runCatching {
-                @Suppress("DEPRECATION")
-                geocoder.getFromLocation(lat, lon, 3).orEmpty()
-            }.getOrDefault(emptyList())
-        }
+            }
+        } ?: emptyList()
     }
 
     private fun fetchNominatimFieldsCached(
@@ -307,7 +305,7 @@ object WeatherLocationProvider {
         lon: Double
     ): List<AddressFields> {
         val bucket = String.format(Locale.US, "%.3f,%.3f", lat, lon)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val cachedBucket = prefs.getString(KEY_REV_CACHE_BUCKET, null)
         val cachedTime = prefs.getLong(KEY_REV_CACHE_TIME, 0L)
         if (cachedBucket == bucket && System.currentTimeMillis() - cachedTime in 0L..REVERSE_GEOCODE_CACHE_TTL_MS) {
@@ -461,7 +459,7 @@ object WeatherLocationProvider {
 
     private fun normalizePlaceKey(value: String): String {
         val normalized = Normalizer.normalize(value.trim().lowercase(Locale.ITALIAN), Normalizer.Form.NFD)
-        return normalized.replace(Regex("\\p{M}+"), "").replace(Regex("[\\s\\-]+"), "")
+        return normalized.replace(REGEX_DIACRITICS, "").replace(REGEX_SPACE_HYPHEN, "")
     }
 
     private fun isUsefulLocationName(name: String): Boolean =

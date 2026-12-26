@@ -36,8 +36,7 @@ data class LiquidGlassToken(
     val useChromaticAberration: Boolean,
     val useDepthEffect: Boolean
 ) {
-    val defaultShape: RoundedCornerShape
-        get() = RoundedCornerShape(cornerRadius)
+    val defaultShape: RoundedCornerShape = RoundedCornerShape(cornerRadius)
 }
 
 /**
@@ -141,31 +140,35 @@ object LiquidGlassTokens {
         )
     }
 
+    private val SurfaceSheenBrush: Brush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.00f to Color.White.copy(alpha = 0.04f),
+            0.18f to Color.Transparent,
+            1.00f to Color.Transparent
+        )
+    )
+
+    private val ClearSpecularBorderBrush: Brush by lazy { specularBorderBrush(ClearGlass.specularAlpha) }
+    private val RegularSpecularBorderBrush: Brush by lazy { specularBorderBrush(RegularGlass.specularAlpha) }
+    private val FrostedSpecularBorderBrush: Brush by lazy { specularBorderBrush(FrostedSheetGlass.specularAlpha) }
+
     /**
      * Barely perceptible top-edge sheen (max 0.04 alpha) so dark crystal glass never looks milky.
      */
     fun surfaceSheenBrush(
         @Suppress("UNUSED_PARAMETER") specularAlpha: Float = 0.64f,
         @Suppress("UNUSED_PARAMETER") tintAlphaScale: Float = 0.22f
-    ): Brush = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.00f to Color.White.copy(alpha = 0.04f),
-            0.18f to Color.Transparent,
-            1.00f to Color.Transparent
-        )
-    )
+    ): Brush = SurfaceSheenBrush
 
-    fun specularBorderBrush(token: LiquidGlassToken): Brush =
-        specularBorderBrush(token.specularAlpha)
+    fun specularBorderBrush(token: LiquidGlassToken): Brush = when {
+        token.material == LiquidGlassMaterial.ClearGlass && token.specularAlpha == ClearGlass.specularAlpha -> ClearSpecularBorderBrush
+        token.material == LiquidGlassMaterial.RegularGlass && token.specularAlpha == RegularGlass.specularAlpha -> RegularSpecularBorderBrush
+        token.material == LiquidGlassMaterial.FrostedSheetGlass && token.specularAlpha == FrostedSheetGlass.specularAlpha -> FrostedSpecularBorderBrush
+        else -> specularBorderBrush(token.specularAlpha)
+    }
 
     fun surfaceSheenBrush(
         @Suppress("UNUSED_PARAMETER") token: LiquidGlassToken,
         @Suppress("UNUSED_PARAMETER") tintAlphaScale: Float = 0.22f
-    ): Brush = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.00f to Color.White.copy(alpha = 0.04f),
-            0.18f to Color.Transparent,
-            1.00f to Color.Transparent
-        )
-    )
+    ): Brush = SurfaceSheenBrush
 }

@@ -32,7 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -111,6 +113,22 @@ object ClubCatalog {
     }
 }
 
+private val FilterPillSelectedBorderBrush = LiquidGlassTokens.specularBorderBrush(
+    LiquidGlassTokens.ClearGlass.specularAlpha
+)
+private val FilterPillUnselectedBorderBrush = LiquidGlassTokens.specularBorderBrush(
+    LiquidGlassTokens.ClearGlass.specularAlpha * 0.45f
+)
+private val SelectorCyclePillShape = LiquidGlassTokens.concentricShape(
+    LiquidGlassTokens.RegularGlass.cornerRadius,
+    12.dp
+)
+private val SelectorCyclePillBorderBrush = LiquidGlassTokens.specularBorderBrush(
+    LiquidGlassTokens.RegularGlass.specularAlpha * 0.8f
+)
+private val SimChipShape = RoundedCornerShape(50)
+private val SimChipScaleSpring = spring<Float>(dampingRatio = 0.65f, stiffness = 560f)
+
 @Composable
 private fun FilterModePill(
     label: String,
@@ -129,10 +147,7 @@ private fun FilterModePill(
             )
             .border(
                 LiquidGlassTokens.ClearGlass.borderWidth * 0.7f,
-                LiquidGlassTokens.specularBorderBrush(
-                    if (selected) LiquidGlassTokens.ClearGlass.specularAlpha
-                    else LiquidGlassTokens.ClearGlass.specularAlpha * 0.45f
-                ),
+                if (selected) FilterPillSelectedBorderBrush else FilterPillUnselectedBorderBrush,
                 CircleShape
             )
             .liquidPressEffect(onClick = onClick, pressedScale = 0.96f)
@@ -254,10 +269,7 @@ fun LiveSimulatorPanelCard(
                         )
                         .border(
                             LiquidGlassTokens.ClearGlass.borderWidth * 0.7f,
-                            LiquidGlassTokens.specularBorderBrush(
-                                if (selected) LiquidGlassTokens.ClearGlass.specularAlpha
-                                else LiquidGlassTokens.ClearGlass.specularAlpha * 0.45f
-                            ),
+                            if (selected) FilterPillSelectedBorderBrush else FilterPillUnselectedBorderBrush,
                             CircleShape
                         )
                                     .liquidPressEffect(
@@ -387,15 +399,14 @@ private fun SelectorCyclePill(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val pillShape = LiquidGlassTokens.concentricShape(LiquidGlassTokens.RegularGlass.cornerRadius, 12.dp)
     Column(
         modifier = modifier
-            .clip(pillShape)
+            .clip(SelectorCyclePillShape)
             .background(LiquidGlassTokens.InnerFieldTintColor)
             .border(
                 LiquidGlassTokens.RegularGlass.borderWidth * 0.75f,
-                LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.RegularGlass.specularAlpha * 0.8f),
-                pillShape
+                SelectorCyclePillBorderBrush,
+                SelectorCyclePillShape
             )
             .liquidPressEffect(onClick = onClick, pressedScale = 0.90f)
             .padding(horizontal = 11.dp, vertical = 8.dp)
@@ -426,11 +437,12 @@ private fun SimActionChip(
     font: FontFamily,
     onClick: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 560f),
+        animationSpec = SimChipScaleSpring,
         label = "simChipScale"
     )
     Box(
@@ -441,7 +453,7 @@ private fun SimActionChip(
                 scaleY = scale
             }
             .iosGlassSurfaceBorder(
-                shape = RoundedCornerShape(50),
+                shape = SimChipShape,
                 elevated = false,
                 pressed = pressed,
                 tintColor = accent.copy(alpha = 0.24f)
@@ -449,7 +461,10 @@ private fun SimActionChip(
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
             )
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {

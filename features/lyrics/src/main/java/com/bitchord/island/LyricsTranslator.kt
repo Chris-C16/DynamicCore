@@ -1,7 +1,10 @@
 package com.bitchord.island
 
 import android.util.LruCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,10 +41,11 @@ object LyricsTranslator {
         var detectedItalian = false
 
         for (chunk in chunks) {
+            currentCoroutineContext().ensureActive()
             val joined = chunk.joinToString("\n") { it.second }
             val encoded = URLEncoder.encode(joined, "UTF-8")
             val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=it&dt=t&q=$encoded"
-            val body = runCatching {
+            val body = try {
                 val req = Request.Builder()
                     .url(url)
                     .header("User-Agent", "Mozilla/5.0")
@@ -49,7 +53,11 @@ object LyricsTranslator {
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) resp.body?.string() else null
                 }
-            }.getOrNull() ?: continue
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
+            } ?: continue
 
             runCatching {
                 val root = JSONArray(body)

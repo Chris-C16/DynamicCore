@@ -113,6 +113,7 @@ object MatchStateRepository {
             appContext = null
             matchesMap.clear()
             goalConfirmationByMatch.clear()
+            pendingScoreRegressionByMatch.clear()
             _matches.value = emptyList()
             _activeMatchId.value = null
             _rawLogs.value = emptyList()
@@ -1546,6 +1547,8 @@ object MatchStateRepository {
     fun removeMatch(matchId: String) {
         synchronized(lock) {
             if (matchesMap.remove(matchId) == null) return
+            goalConfirmationByMatch.remove(matchId)
+            pendingScoreRegressionByMatch.remove(matchId)
             if (_activeMatchId.value == matchId) {
                 _activeMatchId.value = matchesMap.keys.firstOrNull()
             }
@@ -1556,6 +1559,8 @@ object MatchStateRepository {
     fun clearAllMatches() {
         synchronized(lock) {
             matchesMap.clear()
+            goalConfirmationByMatch.clear()
+            pendingScoreRegressionByMatch.clear()
             _activeMatchId.value = null
             emitAndPersistLocked()
         }
@@ -1579,7 +1584,11 @@ object MatchStateRepository {
                 .map { it.id }
 
             if (expiredIds.isEmpty()) return emptyList()
-            expiredIds.forEach { matchesMap.remove(it) }
+            expiredIds.forEach { id ->
+                matchesMap.remove(id)
+                goalConfirmationByMatch.remove(id)
+                pendingScoreRegressionByMatch.remove(id)
+            }
             if (_activeMatchId.value in expiredIds || _activeMatchId.value !in matchesMap) {
                 _activeMatchId.value = matchesMap.keys.firstOrNull()
             }

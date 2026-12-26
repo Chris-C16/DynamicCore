@@ -35,6 +35,13 @@ class FootballNotificationHandler {
         private const val HARD_REBIND_COOLDOWN_MS = 2500L
         private const val STALE_ACTIVE_NOTIFICATION_AGE_MS = 2L * 60L * 60L * 1000L
         private const val CENTRAL_LISTENER_SERVICE = "com.dynamiccore.app.DynamicCoreNotificationListenerService"
+        private val NON_GOAL_MARKERS = listOf(
+            "giallo", "ammonizione", "ammonito", "ammonita", "yellow card",
+            "rosso", "espulsione", "espulso", "espulsa", "red card",
+            "annullato", "annullata", "var", "rigore sbagliato", "missed penalty"
+        )
+        private val REGEX_MINUTE_SCORER = Regex("""(\d{1,3}(?:\+\d+)?['’]\s*[A-ZÀ-ÿ][A-Za-zÀ-ÿ.'\- ]{1,24})""")
+        private val REGEX_GOL_DI_SCORER = Regex("""\bGol\s+di\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ.'\- ]{1,24})""", RegexOption.IGNORE_CASE)
 
         @Volatile
         private var instance: FootballNotificationHandler? = null
@@ -159,8 +166,11 @@ class FootballNotificationHandler {
                 Log.e("FootballNotifHandler", "Eccezione non gestita in FootballNotificationHandler", t)
             }
     )
+    @Volatile
     private var serviceContext: Context? = null
+    @Volatile
     private var activeNotificationSnapshot: Array<StatusBarNotification>? = null
+    @Volatile
     private var cancelNotificationAction: ((String) -> Unit)? = null
 
     fun onServiceCreated(context: Context) {
@@ -259,6 +269,8 @@ class FootballNotificationHandler {
 
     fun onListenerDisconnected() {
         isServiceConnected.value = false
+        activeNotificationSnapshot = null
+        cancelNotificationAction = null
         if (instance === this) instance = null
     }
 
@@ -281,6 +293,10 @@ class FootballNotificationHandler {
         if (instance === this) {
             instance = null
         }
+        companionHandler.removeCallbacksAndMessages(null)
+        activeNotificationSnapshot = null
+        cancelNotificationAction = null
+        serviceContext = null
         scope.cancel()
     }
 
@@ -397,16 +413,10 @@ class FootballNotificationHandler {
         val fullText = extracted.fullCombinedText()
         val fullTextLower = fullText.lowercase(java.util.Locale.ROOT)
         val hasNonGoalMarkerInFullText = fullText.contains("🟨") || fullText.contains("🟥") ||
-            listOf(
-                "giallo", "ammonizione", "ammonito", "ammonita", "yellow card",
-                "rosso", "espulsione", "espulso", "espulsa", "red card",
-                "annullato", "annullata", "var", "rigore sbagliato", "missed penalty"
-            ).any { fullTextLower.contains(it) }
+            NON_GOAL_MARKERS.any { fullTextLower.contains(it) }
         val parsedScorerFromText = if (!hasNonGoalMarkerInFullText) {
-            Regex("""(\d{1,3}(?:\+\d+)?['’]\s*[A-ZÀ-ÿ][A-Za-zÀ-ÿ.'\- ]{1,24})""")
-                .find(fullText)?.groupValues?.getOrNull(1)?.trim()
-                ?: Regex("""\bGol\s+di\s+([A-ZÀ-ÿ][A-Za-zÀ-ÿ.'\- ]{1,24})""", RegexOption.IGNORE_CASE)
-                    .find(fullText)?.groupValues?.getOrNull(1)?.trim()
+            REGEX_MINUTE_SCORER.find(fullText)?.groupValues?.getOrNull(1)?.trim()
+                ?: REGEX_GOL_DI_SCORER.find(fullText)?.groupValues?.getOrNull(1)?.trim()
         } else {
             null
         }

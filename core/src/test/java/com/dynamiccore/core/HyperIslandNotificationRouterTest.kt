@@ -68,4 +68,59 @@ class HyperIslandNotificationRouterTest {
         assertFalse(coordinator.shouldSuppressBaseNotificationUpdates())
         assertEquals("football", coordinator.state.value.selectedModuleId)
     }
+
+    @Test
+    fun notificationIdConstantRemainsFrozenAt7901AndModuleCycleWrapsCleanly() {
+        assertEquals(7901, HyperIslandCoordinator.NOTIFICATION_ID)
+        val expectedOrder = listOf("lyrics", "football", "location", "water", "weather", "tracker", "anti-reels")
+        for (i in expectedOrder.indices) {
+            val current = expectedOrder[i]
+            val expectedNext = expectedOrder[(i + 1) % expectedOrder.size]
+            assertEquals(expectedNext, nextIslandModuleId(current))
+        }
+    }
+
+    @Test
+    fun computeAutoPriorityScore_differentiatesActiveVsIdleAcrossAllModules() {
+        val activeState = HyperIslandState(
+            moduleContent = mapOf(
+                "lyrics" to IslandContent.Music("Song", "Artist", isPlaying = true),
+                "football" to IslandContent.Match("Roma 1 - 0 Lazio", "Serie A"),
+                "weather" to IslandContent.Custom("weather", "14°", "Roma", listOf("Pioggia prevista tra 15 min")),
+                "anti-reels" to IslandContent.Custom("anti-reels", "Protezione attiva", "Instagram"),
+                "location" to IslandContent.Location("Monitoraggio attivo", "Casa"),
+                "tracker" to IslandContent.Custom("tracker", "Caffè · 1", "Passo +1")
+            )
+        )
+        val idleState = HyperIslandState(
+            moduleContent = mapOf(
+                "lyrics" to IslandContent.Music("Song", "Artist", isPlaying = false),
+                "weather" to IslandContent.Custom("weather", "24°", "Roma", listOf("Cielo sereno")),
+                "anti-reels" to IslandContent.Custom("anti-reels", "Pausa 15m", "Instagram"),
+                "location" to IslandContent.Location("In attesa", "Casa")
+            )
+        )
+
+        assertTrue(
+            computeAutoPriorityScore("lyrics", activeState, true) >
+                computeAutoPriorityScore("lyrics", idleState, true)
+        )
+        assertTrue(
+            computeAutoPriorityScore("football", activeState, true) >
+                computeAutoPriorityScore("football", idleState, true)
+        )
+        assertTrue(
+            computeAutoPriorityScore("weather", activeState, true) >
+                computeAutoPriorityScore("weather", idleState, true)
+        )
+        assertTrue(
+            computeAutoPriorityScore("anti-reels", activeState, true) >
+                computeAutoPriorityScore("anti-reels", idleState, true)
+        )
+        assertTrue(
+            computeAutoPriorityScore("location", activeState, true) >
+                computeAutoPriorityScore("location", idleState, true)
+        )
+        assertEquals(20, computeAutoPriorityScore("tracker", activeState, true))
+    }
 }

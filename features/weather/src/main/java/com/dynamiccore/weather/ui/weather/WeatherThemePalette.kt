@@ -1,10 +1,12 @@
 package com.dynamiccore.weather.ui.weather
 
 import android.graphics.Color
+import androidx.compose.runtime.Immutable
 import androidx.core.graphics.ColorUtils
 import com.dynamiccore.weather.data.weather.WeatherCodeMapper
 import com.dynamiccore.weather.data.weather.WeatherConditionCategory
 
+@Immutable
 data class WeatherGlassColors(
     val primaryColor: Int,
     val secondaryColor: Int,

@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -477,18 +478,17 @@ fun LiquidFootballBackdrop(
         modifier = Modifier
             .fillMaxSize()
             .background(com.dynamiccore.core.ui.glass.LiquidGlassTokens.AmbientBackgroundColor)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 1f || h <= 1f) return@Canvas
-
-            val r1 = (w * 0.92f).coerceAtLeast(1f)
-            val r2 = (w * 0.95f).coerceAtLeast(1f)
-
-            val c1 = Offset(w * 0.14f, h * 0.18f)
-            drawCircle(
-                brush = Brush.radialGradient(
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                if (w <= 1f || h <= 1f) {
+                    return@drawWithCache onDrawBehind { }
+                }
+                val r1 = (w * 0.92f).coerceAtLeast(1f)
+                val r2 = (w * 0.95f).coerceAtLeast(1f)
+                val c1 = Offset(w * 0.14f, h * 0.18f)
+                val c2 = Offset(w * 0.86f, h * 0.72f)
+                val brush1 = Brush.radialGradient(
                     colors = listOf(
                         homeColor.copy(alpha = 0.56f),
                         homeColor.copy(alpha = 0.18f),
@@ -496,14 +496,8 @@ fun LiquidFootballBackdrop(
                     ),
                     center = c1,
                     radius = r1
-                ),
-                center = c1,
-                radius = r1
-            )
-
-            val c2 = Offset(w * 0.86f, h * 0.72f)
-            drawCircle(
-                brush = Brush.radialGradient(
+                )
+                val brush2 = Brush.radialGradient(
                     colors = listOf(
                         awayColor.copy(alpha = 0.52f),
                         awayColor.copy(alpha = 0.16f),
@@ -511,26 +505,29 @@ fun LiquidFootballBackdrop(
                     ),
                     center = c2,
                     radius = r2
-                ),
-                center = c2,
-                radius = r2
-            )
-
-            // Riflettori morbidi da stadio serale (bassa opacità per massima leggibilità)
-            rotate(degrees = -22f, pivot = Offset(w * 0.5f, h * 0.25f)) {
-                val beamH = (h * 0.24f).coerceAtLeast(2f)
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.30f to Color(0xFF10B981).copy(alpha = 0.14f),
-                        0.50f to Color(0xFF38BDF8).copy(alpha = 0.16f),
-                        0.75f to Color(0xFF6366F1).copy(alpha = 0.10f),
-                        1.0f to Color.Transparent
-                    ),
-                    topLeft = Offset(-w * 0.25f, h * 0.08f),
-                    size = androidx.compose.ui.geometry.Size(w * 1.6f, beamH)
                 )
+                val beamH = (h * 0.24f).coerceAtLeast(2f)
+                val beamPivot = Offset(w * 0.5f, h * 0.25f)
+                val beamTopLeft = Offset(-w * 0.25f, h * 0.08f)
+                val beamSize = androidx.compose.ui.geometry.Size(w * 1.6f, beamH)
+                val beamBrush = Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.30f to Color(0xFF10B981).copy(alpha = 0.14f),
+                    0.50f to Color(0xFF38BDF8).copy(alpha = 0.16f),
+                    0.75f to Color(0xFF6366F1).copy(alpha = 0.10f),
+                    1.0f to Color.Transparent
+                )
+                onDrawBehind {
+                    drawCircle(brush = brush1, center = c1, radius = r1)
+                    drawCircle(brush = brush2, center = c2, radius = r2)
+                    rotate(degrees = -22f, pivot = beamPivot) {
+                        drawRoundRect(
+                            brush = beamBrush,
+                            topLeft = beamTopLeft,
+                            size = beamSize
+                        )
+                    }
+                }
             }
-        }
-    }
+    )
 }

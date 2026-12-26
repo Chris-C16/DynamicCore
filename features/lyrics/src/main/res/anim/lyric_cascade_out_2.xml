@@ -1,15 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fillAfter="true"
+    android:fillBefore="true"
+    android:fillEnabled="true"
     android:interpolator="@anim/lyric_bit_handoff"
     android:shareInterpolator="true">
     <translate
-        android:duration="320"
+        android:duration="340"
+        android:fillAfter="true"
+        android:fillBefore="true"
+        android:fillEnabled="true"
         android:fromYDelta="0%"
-        android:startOffset="20"
-        android:toYDelta="-40%" />
+        android:startOffset="28"
+        android:toYDelta="-32%" />
     <alpha
         android:duration="220"
+        android:fillAfter="true"
+        android:fillBefore="true"
+        android:fillEnabled="true"
         android:fromAlpha="1.0"
-        android:startOffset="20"
+        android:startOffset="28"
         android:toAlpha="0.0" />
+    <scale
+        android:duration="340"
+        android:fillAfter="true"
+        android:fillBefore="true"
+        android:fillEnabled="true"
+        android:fromXScale="1.0"
+        android:fromYScale="1.0"
+        android:pivotX="0%"
+        android:pivotY="50%"
+        android:startOffset="28"
+        android:toXScale="0.98"
+        android:toYScale="0.98" />
 </set>

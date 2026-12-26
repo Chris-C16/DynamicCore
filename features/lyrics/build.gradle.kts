@@ -33,5 +33,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.wearable)
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
 }

@@ -29,23 +29,33 @@ object TeamCrestRepository {
     private const val CONNECT_TIMEOUT_MS = 2500
     private const val READ_TIMEOUT_MS = 2500
     private const val NETWORK_SEARCH_TIMEOUT_MS = 4500L
+    private const val MAX_RAM_CACHE_ENTRIES = 96
 
-    private val ramCache = ConcurrentHashMap<String, CachedTeamCrest>()
+    private val ramCacheLock = Any()
+    private val ramCache = object : LinkedHashMap<String, CachedTeamCrest>(MAX_RAM_CACHE_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedTeamCrest>?): Boolean {
+            return size > MAX_RAM_CACHE_ENTRIES
+        }
+    }
     private val negativeCache = ConcurrentHashMap<String, Long>()
 
+    private fun getRamCache(slug: String): CachedTeamCrest? = synchronized(ramCacheLock) { ramCache[slug] }
+    private fun putRamCache(slug: String, entry: CachedTeamCrest) = synchronized(ramCacheLock) { ramCache[slug] = entry }
+    private fun ramCacheSize(): Int = synchronized(ramCacheLock) { ramCache.size }
+
     fun resetMemoryCachesForTests() {
-        ramCache.clear()
+        synchronized(ramCacheLock) { ramCache.clear() }
         negativeCache.clear()
     }
 
     fun getCachedInstant(teamName: String): CachedTeamCrest? {
         val slug = TeamAliasRegistry.canonicalMatchSlug(teamName)
-        return ramCache[slug]
+        return getRamCache(slug)
     }
 
     fun getOrGenerateFallbackInstant(teamName: String): CachedTeamCrest {
         val slug = TeamAliasRegistry.canonicalMatchSlug(teamName)
-        ramCache[slug]?.let { return it }
+        getRamCache(slug)?.let { return it }
         val (shield, color) = ShieldCrestGenerator.generateShield(teamName)
         return CachedTeamCrest(
             teamName = teamName,
@@ -62,11 +72,11 @@ object TeamCrestRepository {
     fun getBestAvailableCrestInstant(context: Context, teamName: String): CachedTeamCrest {
         val cleanName = teamName.trim().ifBlank { "Team" }
         val slug = TeamAliasRegistry.canonicalMatchSlug(cleanName)
-        ramCache[slug]?.takeIf { !it.bitmap.isRecycled }?.let { return it }
+        getRamCache(slug)?.takeIf { !it.bitmap.isRecycled }?.let { return it }
 
         val fromDisk = runCatching { tryReadDiskCache(context, cleanName, slug) }.getOrNull()
         if (fromDisk != null) {
-            ramCache[slug] = fromDisk
+            putRamCache(slug, fromDisk)
             return fromDisk
         }
 
@@ -80,7 +90,7 @@ object TeamCrestRepository {
     ): Boolean {
         val cleanName = teamName.trim().ifBlank { "Team" }
         val slug = TeamAliasRegistry.canonicalMatchSlug(cleanName)
-        val mem = ramCache[slug]
+        val mem = getRamCache(slug)
         if (mem != null && !mem.bitmap.isRecycled && !mem.isFallbackShield) return true
 
         val negTs = negativeCache[slug]
@@ -98,7 +108,7 @@ object TeamCrestRepository {
     ): CachedTeamCrest {
         val cleanName = teamName.trim().ifBlank { "Team" }
         val slug = TeamAliasRegistry.canonicalMatchSlug(cleanName)
-        ramCache[slug]?.let { cached ->
+        getRamCache(slug)?.let { cached ->
             if (!cached.bitmap.isRecycled && (!cached.isFallbackShield || preferredLogoUrl.isNullOrBlank())) {
                 return cached
             }
@@ -111,14 +121,14 @@ object TeamCrestRepository {
         }
 
         return withContext(Dispatchers.IO) {
-            ramCache[slug]?.let { cached ->
+            getRamCache(slug)?.let { cached ->
                 if (!cached.bitmap.isRecycled && (!cached.isFallbackShield || preferredLogoUrl.isNullOrBlank())) {
                     return@withContext cached
                 }
             }
 
             tryReadDiskCache(context, cleanName, slug)?.let { diskEntry ->
-                ramCache[slug] = diskEntry
+                putRamCache(slug, diskEntry)
                 return@withContext diskEntry
             }
 
@@ -146,7 +156,7 @@ object TeamCrestRepository {
                     dominantColorHex = colorHex,
                     isFallbackShield = false
                 )
-                ramCache[slug] = entry
+                putRamCache(slug, entry)
                 return@withContext entry
             }
 
@@ -157,7 +167,7 @@ object TeamCrestRepository {
 
     suspend fun clearCache(context: Context) {
         withContext(Dispatchers.IO) {
-            ramCache.clear()
+            synchronized(ramCacheLock) { ramCache.clear() }
             negativeCache.clear()
             val cacheDir = File(context.applicationContext.filesDir, DISK_CACHE_DIR)
             if (cacheDir.exists()) {
@@ -169,7 +179,7 @@ object TeamCrestRepository {
     fun cacheCount(context: Context): Int {
         val diskCount = File(context.applicationContext.filesDir, DISK_CACHE_DIR)
             .listFiles { file -> file.extension == "png" }?.size ?: 0
-        return maxOf(ramCache.size, diskCount)
+        return maxOf(ramCacheSize(), diskCount)
     }
 
     private fun tryReadDiskCache(context: Context, cleanName: String, slug: String): CachedTeamCrest? {
@@ -264,19 +274,19 @@ object TeamCrestRepository {
         return list.toList()
     }
 
+    private val UI_JUNK_HINTS = listOf("commons-logo", "wikidata", "edit-icon", "ambox", "crystal_clear")
+    private val CREST_HINTS = listOf("logo", "crest", "stemma", "badge", "scudetto", "emblem", "coat", "flag")
+    private val NON_CREST_TOKEN_REGEX = Regex(
+        """(?:^|[^a-z0-9])(?:stadium|stadio|campo|ground|aerial|player|coach|manager|jersey|maglia|divisa|tifosi|supporters)(?:$|[^a-z0-9])"""
+    )
+
     internal fun isLikelyTeamCrestUrlOrTitle(raw: String): Boolean {
         val lower = raw.lowercase(Locale.ROOT)
         if (lower.isBlank()) return false
-        val uiJunk = listOf("commons-logo", "wikidata", "edit-icon", "ambox", "crystal_clear")
-        if (uiJunk.any { lower.contains(it) }) return false
+        if (UI_JUNK_HINTS.any { lower.contains(it) }) return false
+        if (NON_CREST_TOKEN_REGEX.containsMatchIn(lower)) return false
 
-        val nonCrestTokenRegex = Regex(
-            """(?:^|[^a-z0-9])(?:stadium|stadio|campo|ground|aerial|player|coach|manager|jersey|maglia|divisa|tifosi|supporters)(?:$|[^a-z0-9])"""
-        )
-        if (nonCrestTokenRegex.containsMatchIn(lower)) return false
-
-        val crestHints = listOf("logo", "crest", "stemma", "badge", "scudetto", "emblem", "coat", "flag")
-        val hasCrestHint = crestHints.any { lower.contains(it) }
+        val hasCrestHint = CREST_HINTS.any { lower.contains(it) }
         val isVectorOrPng = lower.endsWith(".svg") || lower.endsWith(".png") ||
             lower.contains(".svg/") || lower.contains(".png")
         val isPhotoJpg = (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) && !hasCrestHint

@@ -16,6 +16,7 @@
     <application
         android:name=".DynamicCoreApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="DynamicCore"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -63,9 +64,11 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- MediaBrowserService must stay exported without a custom permission for Android Auto -->
         <service
             android:name="com.bitchord.island.AutoLyricsMediaService"
-            android:exported="true">
+            android:exported="true"
+            tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>

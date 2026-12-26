@@ -55,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -88,7 +90,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bitchord.island.AppPreferences as LyricsPreferences
 import com.bitchord.island.BitChordListenerService
+import com.bitchord.island.HyperOs3CompatMode
 import com.bitchord.island.LyricsPlaybackStore
+import com.bitchord.island.LyricsSyncMode
+import com.bitchord.island.Pill7901Diagnostics
 import com.bitchord.island.PreferredPlayer
 import com.bitchord.island.TargetFps as LyricsTargetFps
 import com.bitchord.island.openAccessibilitySettings
@@ -135,6 +140,59 @@ private val SettingsActiveChipTint = Color(0x4038BDF8)
 private val SettingsInactiveChipTint = Color.White.copy(alpha = 0.08f)
 private val SettingsSwitchChecked = Color(0xFF34C759)
 private val SettingsSwitchUnchecked = Color(0xFF26334D)
+
+private val SettingsBrandBrush = Brush.linearGradient(listOf(Color(0xFF38BDF8), Color(0xFF6366F1), Color(0xFFA855F7)))
+private val SettingsSystemBrush = Brush.linearGradient(listOf(Color(0xFF64748B), Color(0xFF334155)))
+private val SettingsMusicBrush = Brush.linearGradient(listOf(Color(0xFFFF375F), Color(0xFFEC4899)))
+private val SettingsFootballBrush = Brush.linearGradient(listOf(Color(0xFF30D158), Color(0xFF059669)))
+private val SettingsLocationBrush = Brush.linearGradient(listOf(Color(0xFF5E5CE6), Color(0xFF3B82F6)))
+private val SettingsWeatherBrush = Brush.linearGradient(listOf(Color(0xFF06B6D4), Color(0xFFF59E0B)))
+private val SettingsWaterBrush = Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF38BDF8)))
+private val SettingsTrackerBrush = Brush.linearGradient(listOf(Color(0xFFA78BFA), Color(0xFF38BDF8)))
+private val SettingsAntiReelsBrush = Brush.linearGradient(listOf(Color(0xFFFB7185), Color(0xFF9333EA)))
+private val SettingsFpsBrush = Brush.linearGradient(listOf(Color(0xFFFF9F0A), Color(0xFFF97316)))
+private val SettingsSyncBrush = Brush.linearGradient(listOf(Color(0xFF32ADE6), Color(0xFF2563EB)))
+private val SettingsAutoMatchBrush = Brush.linearGradient(listOf(Color(0xFF10B981), Color(0xFF0284C7)))
+private val SettingsAutoHomeBrush = Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF38BDF8)))
+private val SettingsRootModuleEntries = listOf(
+    Triple("lyrics", "Musica", SettingsMusicBrush to "♫"),
+    Triple("football", "Partita", SettingsFootballBrush to "⚽"),
+    Triple("location", "Luoghi", SettingsLocationBrush to "⌖"),
+    Triple("weather", "Meteo & Nowcast", SettingsWeatherBrush to "☀"),
+    Triple("water", "Acqua", SettingsWaterBrush to "💧"),
+    Triple("tracker", "Tracker / Contatore", SettingsTrackerBrush to "✦"),
+    Triple("anti-reels", "Anti-Reels & Shorts", SettingsAntiReelsBrush to "◉")
+)
+private val SettingsChip12Shape = RoundedCornerShape(12.dp)
+private val SettingsWaterFieldShape = LiquidGlassTokens.concentricShape(
+    LiquidGlassTokens.concentricRadius(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 16.dp),
+    10.dp
+)
+private val SettingsWaterFieldBorderBrush = LiquidGlassTokens.specularBorderBrush(
+    LiquidGlassTokens.ClearGlass.specularAlpha * 0.65f
+)
+private val SettingsWaterCursorBrush = SolidColor(Color(0xFF38BDF8))
+private val SettingsWaterFieldTextStyle = TextStyle(color = Color.White, fontSize = 14.sp)
+private val SettingsOffsetStepperItems = listOf(
+    -100L to "-0.10s",
+    -10L to "-0.01s",
+    10L to "+0.01s",
+    100L to "+0.10s"
+)
+private val SettingsOffsetChipBorderBrush = LiquidGlassTokens.specularBorderBrush(
+    LiquidGlassTokens.ClearGlass.specularAlpha * 0.7f
+)
+private val SettingsPillTimedOptions = listOf(
+    com.dynamiccore.core.IslandPillDuration.SEC_1,
+    com.dynamiccore.core.IslandPillDuration.SEC_2,
+    com.dynamiccore.core.IslandPillDuration.SEC_3,
+    com.dynamiccore.core.IslandPillDuration.SEC_5,
+    com.dynamiccore.core.IslandPillDuration.SEC_10
+)
+private val SettingsPillModeOptions = listOf(
+    com.dynamiccore.core.IslandPillDuration.AUTO,
+    com.dynamiccore.core.IslandPillDuration.NEVER
+)
 
 // GUIDA FUTURI MODULI (Impostazioni):
 // 1. Aggiungi una nuova voce a IOSSettingsRoute e mappala in initialRouteForSection() e nell'AnimatedContent.
@@ -257,7 +315,6 @@ fun SettingsSheet(
                                 title = route.title,
                                 showBack = route != IOSSettingsRoute.ROOT,
                                 onBack = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     route = if (route == IOSSettingsRoute.DIAGNOSTICS) {
                                         IOSSettingsRoute.SYSTEM
                                     } else {
@@ -409,9 +466,8 @@ private fun IOSNavigationHeader(
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
+                            .liquidPressEffect(
+                                pressedScale = 0.94f,
                                 onClick = onBack
                             )
                             .padding(vertical = 8.dp),
@@ -483,12 +539,14 @@ private fun IOSSettingsRootPage(
 
     val readiness = remember(resumeTick) { readSetupReadiness(context) }
 
+    val fpsLabels = remember { LyricsTargetFps.entries.map { it.label } }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().clipToBounds(),
         contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item {
+        item(key = "root_title") {
             Text(
                 text = "Impostazioni",
                 fontSize = 32.sp,
@@ -499,7 +557,7 @@ private fun IOSSettingsRootPage(
             )
         }
 
-        item {
+        item(key = "root_brand") {
             IOSInsetGroup {
                 Row(
                     modifier = Modifier
@@ -516,11 +574,7 @@ private fun IOSSettingsRootPage(
                         modifier = Modifier
                             .size(54.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(Color(0xFF38BDF8), Color(0xFF6366F1), Color(0xFFA855F7))
-                                )
-                            ),
+                            .background(SettingsBrandBrush),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -565,10 +619,10 @@ private fun IOSSettingsRootPage(
             }
         }
 
-        item {
+        item(key = "root_modules_nav") {
             IOSSectionColumn(header = "MODULI & FUNZIONI") {
                 IOSNavRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFF64748B), Color(0xFF334155))),
+                    iconBg = SettingsSystemBrush,
                     icon = { IOSGearGlyph() },
                     title = "Sistema & Permessi",
                     value = if (readiness.isReady) "Attivo" else "Richiesto",
@@ -577,7 +631,7 @@ private fun IOSSettingsRootPage(
                 )
                 IOSInsetDivider()
                 IOSNavRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFFFF375F), Color(0xFFEC4899))),
+                    iconBg = SettingsMusicBrush,
                     icon = { Text("♫", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
                     title = "Musica & Testi",
                     value = player.label,
@@ -585,7 +639,7 @@ private fun IOSSettingsRootPage(
                 )
                 IOSInsetDivider()
                 IOSNavRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFF30D158), Color(0xFF059669))),
+                    iconBg = SettingsFootballBrush,
                     icon = { Text("⚽", fontSize = 14.sp) },
                     title = "Partita & Live Island",
                     value = "${goalSeconds}s",
@@ -593,7 +647,7 @@ private fun IOSSettingsRootPage(
                 )
                 IOSInsetDivider()
                 IOSNavRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFF5E5CE6), Color(0xFF3B82F6))),
+                    iconBg = SettingsLocationBrush,
                     icon = { Text("⌖", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White) },
                     title = "Luoghi & Cerchia",
                     value = if (LocationPollingService.isRunning) "Attivo" else "In pausa",
@@ -601,7 +655,7 @@ private fun IOSSettingsRootPage(
                 )
                 IOSInsetDivider()
                 IOSNavRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFF06B6D4), Color(0xFFF59E0B))),
+                    iconBg = SettingsWeatherBrush,
                     icon = { Text("☀", fontSize = 15.sp, color = Color.White) },
                     title = "Meteo & Nowcast",
                     value = if ("weather" in enabledModules) "Attivo" else "Disattivato",
@@ -610,7 +664,7 @@ private fun IOSSettingsRootPage(
                 )
                 IOSInsetDivider()
                 IOSNavRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF38BDF8))),
+                    iconBg = SettingsWaterBrush,
                     icon = { Text("💧", fontSize = 14.sp) },
                     title = "Acqua",
                     value = if (currentWater.remindersEnabled) "${currentWater.goalMl} ml" else "In pausa",
@@ -618,7 +672,7 @@ private fun IOSSettingsRootPage(
                 )
                 IOSInsetDivider()
                 IOSNavRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFFA78BFA), Color(0xFF38BDF8))),
+                    iconBg = SettingsTrackerBrush,
                     icon = { Text("✦", fontSize = 14.sp, color = Color.White) },
                     title = "Tracker / Contatore",
                     value = if ("tracker" in enabledModules) "Attivo" else "Disattivato",
@@ -627,7 +681,7 @@ private fun IOSSettingsRootPage(
                 )
                 IOSInsetDivider()
                 IOSNavRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFFFB7185), Color(0xFF9333EA))),
+                    iconBg = SettingsAntiReelsBrush,
                     icon = { Text("◉", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) },
                     title = "Anti-Reels & Shorts",
                     value = when {
@@ -649,7 +703,7 @@ private fun IOSSettingsRootPage(
             }
         }
 
-        item {
+        item(key = "root_display_perf") {
             IOSSectionColumn(
                 header = "DISPLAY & PRESTAZIONI",
                 footer = "60 FPS bilancia fluidità e batteria; 120 FPS sfrutta il massimo refresh rate del pannello."
@@ -664,9 +718,7 @@ private fun IOSSettingsRootPage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        IOSIconBadge(
-                            Brush.linearGradient(listOf(Color(0xFFFF9F0A), Color(0xFFF97316)))
-                        ) {
+                        IOSIconBadge(SettingsFpsBrush) {
                             Text("⚡", fontSize = 14.sp, color = Color.White)
                         }
                         Text(
@@ -685,7 +737,7 @@ private fun IOSSettingsRootPage(
                     }
 
                     LiquidGlassSegmentedControl(
-                        options = LyricsTargetFps.entries.map { it.label },
+                        options = fpsLabels,
                         selectedIndex = LyricsTargetFps.entries.indexOf(fps).coerceAtLeast(0),
                         onSelect = { idx ->
                             val chosen = LyricsTargetFps.entries[idx]
@@ -710,9 +762,7 @@ private fun IOSSettingsRootPage(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        IOSIconBadge(
-                            Brush.linearGradient(listOf(Color(0xFF32ADE6), Color(0xFF2563EB)))
-                        ) {
+                        IOSIconBadge(SettingsSyncBrush) {
                             Text("≡", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         }
                         Text(
@@ -755,21 +805,12 @@ private fun IOSSettingsRootPage(
         }
 
 
-        item {
+        item(key = "root_active_modules") {
             IOSSectionColumn(
                 header = "MODULI ATTIVI",
                 footer = "I moduli disattivati vengono nascosti dalla barra inferiore, dall'Hub e dal ciclo ⇄ e arrestano i relativi servizi."
             ) {
-                val modules = listOf(
-                    Triple("lyrics", "Musica", Brush.linearGradient(listOf(Color(0xFFFF375F), Color(0xFFEC4899))) to "♫"),
-                    Triple("football", "Partita", Brush.linearGradient(listOf(Color(0xFF30D158), Color(0xFF059669))) to "⚽"),
-                    Triple("location", "Luoghi", Brush.linearGradient(listOf(Color(0xFF5E5CE6), Color(0xFF3B82F6))) to "⌖"),
-                    Triple("weather", "Meteo & Nowcast", Brush.linearGradient(listOf(Color(0xFF06B6D4), Color(0xFFF59E0B))) to "☀"),
-                    Triple("water", "Acqua", Brush.linearGradient(listOf(Color(0xFF0284C7), Color(0xFF38BDF8))) to "💧"),
-                    Triple("tracker", "Tracker / Contatore", Brush.linearGradient(listOf(Color(0xFFA78BFA), Color(0xFF38BDF8))) to "✦"),
-                    Triple("anti-reels", "Anti-Reels & Shorts", Brush.linearGradient(listOf(Color(0xFFFB7185), Color(0xFF9333EA))) to "◉")
-                )
-                modules.forEachIndexed { index, (moduleId, label, badge) ->
+                SettingsRootModuleEntries.forEachIndexed { index, (moduleId, label, badge) ->
                     if (index > 0) IOSInsetDivider()
                     IOSSwitchRow(
                         iconBg = badge.first,
@@ -786,13 +827,13 @@ private fun IOSSettingsRootPage(
             }
         }
 
-        item {
+        item(key = "root_automations") {
             IOSSectionColumn(
                 header = "AUTOMAZIONI SMART",
                 footer = "Sinergia automatica tra moduli a costo zero in background."
             ) {
                 IOSSwitchRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFF10B981), Color(0xFF0284C7))),
+                    iconBg = SettingsAutoMatchBrush,
                     icon = { Text("⏸", fontSize = 14.sp, color = Color.White) },
                     title = "Pausa Acqua durante partita live",
                     subtitle = "Posticipa i promemoria Acqua mentre segui un match",
@@ -804,7 +845,7 @@ private fun IOSSettingsRootPage(
                 )
                 IOSInsetDivider()
                 IOSSwitchRow(
-                    iconBg = Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF38BDF8))),
+                    iconBg = SettingsAutoHomeBrush,
                     icon = { Text("⌂", fontSize = 15.sp, color = Color.White) },
                     title = "Modalità discreta fuori casa",
                     subtitle = "Silenzia e dirada i promemoria se sei fuori da \"Casa\"",
@@ -889,7 +930,7 @@ private fun IOSSystemPermissionsPage(
         contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item {
+        item(key = "sys_permissions") {
             IOSSectionColumn(
                 header = "AUTORIZZAZIONI RICHIESTE",
                 footer = "Per evitare chiusure in background su HyperOS, imposta Risparmio energetico su \"Nessuna restrizione\" in Info App."
@@ -923,7 +964,7 @@ private fun IOSSystemPermissionsPage(
             }
         }
 
-        item {
+        item(key = "sys_bg_service") {
             IOSSectionColumn(header = "SERVIZIO IN BACKGROUND") {
                 IOSNavRow(
                     iconBg = Brush.linearGradient(listOf(Color(0xFF5E5CE6), Color(0xFF4F46E5))),
@@ -942,7 +983,7 @@ private fun IOSSystemPermissionsPage(
             }
         }
 
-        item {
+        item(key = "sys_backup") {
             IOSSectionColumn(
                 header = "BACKUP LOCALE (JSON)",
                 footer = "Esporta o ripristina moduli attivi, serie e impostazioni Acqua, luoghi/geofence, offset globali/per-brano e automazioni smart."
@@ -984,7 +1025,7 @@ private fun IOSSystemPermissionsPage(
             }
         }
 
-        item {
+        item(key = "sys_tools") {
             IOSSectionColumn(
                 header = "STRUMENTI SISTEMA",
                 footer = "Mostra servizi attivi, conteggio wake-up nelle ultime 24h e FPS in tempo reale senza overhead extra."
@@ -1025,7 +1066,7 @@ private fun IOSDiagnosticsPage() {
         contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item {
+        item(key = "diag_display") {
             IOSSectionColumn(header = "PRESTAZIONI DISPLAY") {
                 IOSStatRow(
                     label = "FPS correnti",
@@ -1046,7 +1087,7 @@ private fun IOSDiagnosticsPage() {
             }
         }
 
-        item {
+        item(key = "diag_services") {
             IOSSectionColumn(header = "SERVIZI & MODULI ATTIVI") {
                 IOSStatRow(
                     label = "Musica (Listener)",
@@ -1122,7 +1163,7 @@ private fun IOSDiagnosticsPage() {
             }
         }
 
-        item {
+        item(key = "diag_wakeups") {
             IOSSectionColumn(
                 header = "WAKE-UP / POLLING (ULTIME 24H)",
                 footer = "Contatori incrementati solo sugli eventi reali dei moduli, senza job aggiuntivi in background."
@@ -1137,7 +1178,7 @@ private fun IOSDiagnosticsPage() {
             }
         }
 
-        item {
+        item(key = "diag_automations") {
             IOSSectionColumn(header = "SEGNALI AUTOMAZIONI SMART") {
                 IOSStatRow(
                     label = "Partita live attiva",
@@ -1161,7 +1202,11 @@ private fun IOSDiagnosticsPage() {
             }
         }
 
-        item {
+        item(key = "diag_pill7901") {
+            IOSPill7901DiagnosticsSection(defaultExpanded = true)
+        }
+
+        item(key = "diag_events_log") {
             val diagContext = LocalContext.current
             IOSSectionColumn(header = "LOG EVENTI PILLOLA (ULTIMI 15)") {
                 IOSNavRow(
@@ -1284,7 +1329,7 @@ private fun IOSSwitchRow(
 private fun IOSMusicSettingsPage() {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    remember(context) { LyricsPreferences.init(context) }
+    LaunchedEffect(context) { LyricsPreferences.init(context) }
     val player by LyricsPreferences.preferredPlayer.collectAsState()
     val offsetMs by LyricsPreferences.defaultSyncOffsetMs.collectAsState()
     val showAudioQuality by LyricsPreferences.showAudioQualityOnPill.collectAsState()
@@ -1297,7 +1342,7 @@ private fun IOSMusicSettingsPage() {
         contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item {
+        item(key = "music_pill_content") {
             IOSSectionColumn(
                 header = "CONTENUTI SULLA PILLOLA",
                 footer = "Le modifiche vengono sincronizzate con il player attivo."
@@ -1378,7 +1423,7 @@ private fun IOSMusicSettingsPage() {
             }
         }
 
-        item {
+        item(key = "music_module") {
             IOSSectionColumn(
                 header = "MODULO MUSICA & TESTI",
                 footer = "Il player selezionato viene usato quando apri la pillola musicale."
@@ -1409,9 +1454,9 @@ private fun IOSMusicSettingsPage() {
             }
         }
 
-        item { IOSPillDurationSection(moduleId = "lyrics") }
+        item(key = "music_pill_duration") { IOSPillDurationSection(moduleId = "lyrics") }
 
-        item {
+        item(key = "music_player") {
             IOSSectionColumn(
                 header = "PLAYER PREDEFINITO",
                 footer = "Automatico controlla l'ultima app musicale avviata senza aprire player esterni."
@@ -1432,7 +1477,7 @@ private fun IOSMusicSettingsPage() {
             }
         }
 
-        item {
+        item(key = "music_sync") {
             IOSSectionColumn(
                 header = "SINCRONIZZAZIONE TESTI",
                 footer = "Valori positivi anticipano il testo rispetto all'audio."
@@ -1507,6 +1552,173 @@ private fun IOSMusicSettingsPage() {
                 }
             }
         }
+
+        item(key = "music_pill7901_diag") {
+            IOSPill7901DiagnosticsSection(defaultExpanded = false)
+        }
+    }
+}
+
+private val SettingsHyperOs3CompatOptions = HyperOs3CompatMode.entries.map { it.label }
+
+@Composable
+private fun IOSPill7901DiagnosticsSection(
+    defaultExpanded: Boolean = false
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    var expanded by rememberSaveable { mutableStateOf(defaultExpanded) }
+    val diag by Pill7901Diagnostics.state.collectAsState()
+    val hyperOs3CompatMode by LyricsPreferences.pillHyperOs3CompatMode.collectAsState()
+    var nowElapsedMs by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+
+    LaunchedEffect(context) {
+        LyricsPreferences.isHyperOs3CompatActive(context)
+    }
+
+    LaunchedEffect(expanded) {
+        while (expanded) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            Pill7901Diagnostics.refreshRollingWindow(now)
+            nowElapsedMs = now
+            delay(1000L)
+        }
+    }
+
+    val reinflateAgeText = remember(diag.lastCleanReinflateElapsedMs, diag.cleanReinflateCount, diag.lastReinflateReason, nowElapsedMs) {
+        if (diag.lastCleanReinflateElapsedMs <= 0L) {
+            "In attesa primo post"
+        } else {
+            val ageSec = ((nowElapsedMs - diag.lastCleanReinflateElapsedMs).coerceAtLeast(0L)) / 1000L
+            val ageFormatted = when {
+                ageSec < 60L -> "${ageSec}s fa"
+                ageSec < 3600L -> "${ageSec / 60L}m ${ageSec % 60L}s fa"
+                else -> "${ageSec / 3600L}h ${(ageSec % 3600L) / 60L}m fa"
+            }
+            "$ageFormatted (#${diag.cleanReinflateCount} · ${diag.lastReinflateReason})"
+        }
+    }
+
+    IOSSectionColumn(
+        header = "DIAGNOSTICA PILLOLA 7901",
+        footer = if (expanded) {
+            "Telemetria in-memory a costo zero su disco. Usa \"Forza Re-inflate 7901\" per ricreare ViewFlipper e animazioni su HyperOS 3/4."
+        } else {
+            null
+        }
+    ) {
+        IOSNavRow(
+            iconBg = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF6366F1))),
+            icon = { Text("⚙", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+            title = "Diagnostica Pillola 7901",
+            value = if (expanded) "Nascondi" else "Mostra",
+            valueColor = Color(0xFF7DD3FC),
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                expanded = !expanded
+            }
+        )
+        AnimatedVisibility(visible = expanded) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                IOSInsetDivider(startPadding = 16.dp)
+                IOSStatRow(
+                    label = "Notify ultimi 60s",
+                    value = "${diag.notifyCountLastMin} / min",
+                    valueColor = Color(0xFF86EFAC)
+                )
+                IOSInsetDivider(startPadding = 16.dp)
+                IOSStatRow(
+                    label = "Skipped da cooldown",
+                    value = "${diag.skippedByCooldownCount}",
+                    valueColor = Color.White.copy(alpha = 0.85f)
+                )
+                IOSInsetDivider(startPadding = 16.dp)
+                IOSStatRow(
+                    label = "Ultimo re-inflate",
+                    value = reinflateAgeText,
+                    valueColor = Color(0xFF7DD3FC)
+                )
+                IOSInsetDivider(startPadding = 16.dp)
+                IOSStatRow(
+                    label = "MonotonicTrackLatch",
+                    value = "${diag.highWaterMarkMs} ms · riga ${diag.lastRenderedLineIndex}",
+                    valueColor = Color(0xFFFCD34D)
+                )
+                IOSInsetDivider(startPadding = 16.dp)
+                IOSStatRow(
+                    label = "Modalità brano",
+                    value = diag.syncMode.label,
+                    valueColor = when (diag.syncMode) {
+                        LyricsSyncMode.WORD_SYNCED -> Color(0xFF86EFAC)
+                        LyricsSyncMode.LINE_SYNCED -> Color(0xFF60A5FA)
+                        LyricsSyncMode.NONE -> Color.White.copy(alpha = 0.55f)
+                    }
+                )
+                IOSInsetDivider(startPadding = 16.dp)
+                IOSStatRow(
+                    label = "Vinile (canSpinDisc)",
+                    value = if (diag.canSpinDisc) "ON (child 1)" else "OFF (child 0)",
+                    valueColor = if (diag.canSpinDisc) Color(0xFF86EFAC) else Color(0xFFFCD34D)
+                )
+                IOSInsetDivider(startPadding = 16.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Compatibilità HyperOS 3",
+                            fontSize = 14.sp,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                        Text(
+                            text = diag.hyperOs3CompatStatusLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (diag.hyperOs3CompatActive) Color(0xFF86EFAC) else Color(0xFF94A3B8)
+                        )
+                    }
+                    LiquidGlassSegmentedControl(
+                        options = SettingsHyperOs3CompatOptions,
+                        selectedIndex = HyperOs3CompatMode.entries.indexOf(hyperOs3CompatMode).coerceAtLeast(0),
+                        onSelect = { idx ->
+                            val chosen = HyperOs3CompatMode.entries[idx]
+                            if (chosen != hyperOs3CompatMode) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                LyricsPreferences.setPillHyperOs3CompatMode(context, chosen)
+                                BitChordListenerService.forceCleanReinflate7901(
+                                    context = context,
+                                    reason = "compat_${chosen.id}"
+                                )
+                            }
+                        }
+                    )
+                }
+                IOSInsetDivider()
+                IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFFEC4899))),
+                    icon = { Text("↻", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Forza Re-inflate 7901",
+                    value = "Esegui",
+                    valueColor = Color(0xFFFDA4AF),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        BitChordListenerService.forceCleanReinflate7901(context)
+                        android.widget.Toast.makeText(
+                            context,
+                            "Re-inflate pulito 7901 richiesto",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -1566,7 +1778,7 @@ private fun IOSFootballSettingsPage() {
         contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item {
+        item(key = "football_module") {
             IOSSectionColumn(header = "MODULO PARTITA & LIVE ISLAND") {
                 IOSSwitchRow(
                     iconBg = Brush.linearGradient(listOf(Color(0xFF30D158), Color(0xFF059669))),
@@ -1630,9 +1842,9 @@ private fun IOSFootballSettingsPage() {
             }
         }
 
-        item { IOSPillDurationSection(moduleId = "football") }
+        item(key = "football_pill_duration") { IOSPillDurationSection(moduleId = "football") }
 
-        item {
+        item(key = "football_goal_alert") {
             IOSSectionColumn(
                 header = "AVVISI GOAL HYPERISLAND",
                 footer = "Tempo di permanenza dell'animazione goal nella pillola prima di tornare al risultato."
@@ -1673,7 +1885,7 @@ private fun IOSFootballSettingsPage() {
             }
         }
 
-        item {
+        item(key = "football_goal_test") {
             IOSSectionColumn(
                 header = "TEST ANIMAZIONE GOL (BROADCAST PRO)",
                 footer = "Simula subito un gol reale su HyperIsland (~4.8s) con il club selezionato e rientra automaticamente alla card partita."
@@ -1714,7 +1926,7 @@ private fun IOSFootballSettingsPage() {
             }
         }
 
-        item {
+        item(key = "football_raw_logs") {
             IOSSectionColumn(header = "LOG NOTIFICHE DIRETTA / FLASHSCORE") {
                 IOSNavRow(
                     iconBg = Brush.linearGradient(listOf(Color(0xFFEF4444), Color(0xFF991B1B))),
@@ -1862,7 +2074,7 @@ private fun IOSWeatherSettingsPage() {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item {
+        item(key = "weather_module") {
             IOSSectionColumn(
                 header = "MODULO METEO & NOWCAST",
                 footer = "Il modulo abilitato resta disponibile nell'Hub e nella HyperIsland."
@@ -1925,9 +2137,9 @@ private fun IOSWeatherSettingsPage() {
             }
         }
 
-        item { IOSPillDurationSection(moduleId = "weather") }
+        item(key = "weather_pill_duration") { IOSPillDurationSection(moduleId = "weather") }
 
-        item {
+        item(key = "weather_location_nowcast") {
             IOSSectionColumn(
                 header = "LOCALITÀ & NOWCAST",
                 footer = "Usa la posizione GPS o di rete quando concessa, con cache locale e fallback su Roma solo se non c'è alcun rilevamento disponibile."
@@ -2065,7 +2277,7 @@ private fun IOSTrackerSettingsPage() {
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item {
+        item(key = "tracker_module") {
             IOSSectionColumn(
                 header = "MODULO TRACKER",
                 footer = "Il conteggio non si azzera mai automaticamente: puoi resettarlo solo manualmente."
@@ -2084,9 +2296,9 @@ private fun IOSTrackerSettingsPage() {
             }
         }
 
-        item { IOSPillDurationSection(moduleId = "tracker") }
+        item(key = "tracker_pill_duration") { IOSPillDurationSection(moduleId = "tracker") }
 
-        item {
+        item(key = "tracker_counters") {
             IOSSectionColumn(
                 header = "CONTATORI SULLA PILLOLA (MAX 2)",
                 footer = "Scegli i contatori da mostrare, rinominali o azzera i valori singolarmente."
@@ -2211,7 +2423,7 @@ private fun IOSTrackerSettingsPage() {
             }
         }
 
-        item {
+        item(key = "tracker_presets") {
             IOSSectionColumn(
                 header = "AGGIUNGI DA PRESET",
                 footer = "Crea rapidamente nuovi contatori salvati nell'app."
@@ -2247,7 +2459,7 @@ private fun IOSTrackerSettingsPage() {
             }
         }
 
-        item {
+        item(key = "tracker_step") {
             IOSSectionColumn(
                 header = "PASSO PREDEFINITO (${trackerState.label.uppercase()})",
                 footer = "Imposta l'incremento applicato ad ogni tocco sui pulsanti della pillola."
@@ -2303,7 +2515,7 @@ private fun IOSAntiReelsSettingsPage() {
     val state by AntiReelsPreferences.state.collectAsState()
     var statsResetFeedback by remember { mutableStateOf(false) }
 
-    remember(context) { AntiReelsPreferences.init(context) }
+    LaunchedEffect(context) { AntiReelsPreferences.init(context) }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -2327,7 +2539,7 @@ private fun IOSAntiReelsSettingsPage() {
         contentPadding = PaddingValues(top = 12.dp, bottom = 36.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        item {
+        item(key = "antireels_module") {
             IOSSectionColumn(
                 header = "MODULO ANTI-REELS",
                 footer = "Quando disattivato, il modulo viene nascosto da Hub, barra inferiore e ciclo ⇄."
@@ -2363,9 +2575,9 @@ private fun IOSAntiReelsSettingsPage() {
             }
         }
 
-        item { IOSPillDurationSection(moduleId = AntiReelsIslandNotifier.MODULE_ID) }
+        item(key = "antireels_pill_duration") { IOSPillDurationSection(moduleId = AntiReelsIslandNotifier.MODULE_ID) }
 
-        item {
+        item(key = "antireels_status") {
             IOSSectionColumn(header = "STATO & PROTEZIONE") {
                 IOSSwitchRow(
                     iconBg = Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFFBE123C))),
@@ -2399,7 +2611,7 @@ private fun IOSAntiReelsSettingsPage() {
             }
         }
 
-        item {
+        item(key = "antireels_apps") {
             IOSSectionColumn(header = "APP MONITORATE") {
                 IOSSwitchRow(
                     iconBg = Brush.linearGradient(listOf(Color(0xFFEC4899), Color(0xFFF59E0B))),
@@ -2439,7 +2651,7 @@ private fun IOSAntiReelsSettingsPage() {
             }
         }
 
-        item {
+        item(key = "antireels_pause") {
             IOSSectionColumn(
                 header = "PAUSA TEMPORANEA",
                 footer = if (state.isPaused) {
@@ -2492,7 +2704,7 @@ private fun IOSAntiReelsSettingsPage() {
             }
         }
 
-        item {
+        item(key = "antireels_lite") {
             IOSSectionColumn(
                 header = "VISTA PULITA / LITE",
                 footer = "Apre una versione web essenziale con i collegamenti a Reels e Shorts nascosti."
@@ -2529,7 +2741,7 @@ private fun IOSAntiReelsSettingsPage() {
             }
         }
 
-        item {
+        item(key = "antireels_behavior") {
             IOSSectionColumn(header = "COMPORTAMENTO & ACCESSIBILITÀ") {
                 IOSSwitchRow(
                     iconBg = Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFF4F46E5))),
@@ -2976,17 +3188,15 @@ private fun IOSWaterTextField(
     placeholder: String,
     keyboardType: KeyboardType = KeyboardType.Text
 ) {
-    val groupCornerRadius = LiquidGlassTokens.concentricRadius(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 16.dp)
-    val shape = LiquidGlassTokens.concentricShape(groupCornerRadius, 10.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
+            .clip(SettingsWaterFieldShape)
             .background(LiquidGlassTokens.InnerFieldTintColor)
             .border(
                 LiquidGlassTokens.ClearGlass.borderWidth * 0.7f,
-                LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass.specularAlpha * 0.65f),
-                shape
+                SettingsWaterFieldBorderBrush,
+                SettingsWaterFieldShape
             )
             .padding(horizontal = 13.dp, vertical = 12.dp)
     ) {
@@ -3002,8 +3212,8 @@ private fun IOSWaterTextField(
             onValueChange = onValueChange,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-            cursorBrush = SolidColor(Color(0xFF38BDF8)),
-            textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+            cursorBrush = SettingsWaterCursorBrush,
+            textStyle = SettingsWaterFieldTextStyle,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -3019,17 +3229,8 @@ private fun IOSPillDurationSection(moduleId: String) {
     val durations by DynamicCoreControlStore.pillDurations.collectAsState()
     val selected = durations[moduleId] ?: com.dynamiccore.core.IslandPillDuration.AUTO
 
-    val timedOptions = listOf(
-        com.dynamiccore.core.IslandPillDuration.SEC_1,
-        com.dynamiccore.core.IslandPillDuration.SEC_2,
-        com.dynamiccore.core.IslandPillDuration.SEC_3,
-        com.dynamiccore.core.IslandPillDuration.SEC_5,
-        com.dynamiccore.core.IslandPillDuration.SEC_10
-    )
-    val modeOptions = listOf(
-        com.dynamiccore.core.IslandPillDuration.AUTO,
-        com.dynamiccore.core.IslandPillDuration.NEVER
-    )
+    val timedOptions = SettingsPillTimedOptions
+    val modeOptions = SettingsPillModeOptions
 
     IOSSectionColumn(
         header = "DURATA SULLA PILLOLA",
@@ -3286,25 +3487,16 @@ private fun LyricsOffsetStepperRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        listOf(
-            -100L to "-0.10s",
-            -10L to "-0.01s",
-            10L to "+0.01s",
-            100L to "+0.10s"
-        ).forEach { (deltaMs, label) ->
-            val chipShape = LiquidGlassTokens.concentricShape(
-                LiquidGlassTokens.concentricRadius(LiquidGlassTokens.FrostedSheetGlass.cornerRadius, 16.dp),
-                10.dp
-            )
+        SettingsOffsetStepperItems.forEach { (deltaMs, label) ->
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(chipShape)
+                    .clip(SettingsWaterFieldShape)
                     .background(LiquidGlassTokens.ClearGlass.tintColor)
                     .border(
                         LiquidGlassTokens.ClearGlass.borderWidth * 0.65f,
-                        LiquidGlassTokens.specularBorderBrush(LiquidGlassTokens.ClearGlass.specularAlpha * 0.7f),
-                        chipShape
+                        SettingsOffsetChipBorderBrush,
+                        SettingsWaterFieldShape
                     )
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -3327,44 +3519,52 @@ private fun LyricsOffsetStepperRow(
 
 @Composable
 private fun IOSGearGlyph() {
-    Canvas(modifier = Modifier.size(16.dp)) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val outerR = size.minDimension * 0.44f
-        val innerR = size.minDimension * 0.18f
-        val strokeW = 1.7.dp.toPx()
-
-        for (i in 0 until 8) {
-            val angle = i * (PI / 4.0)
-            drawLine(
-                Color.White,
-                Offset(cx + (outerR * 0.70f * cos(angle)).toFloat(), cy + (outerR * 0.70f * sin(angle)).toFloat()),
-                Offset(cx + (outerR * cos(angle)).toFloat(), cy + (outerR * sin(angle)).toFloat()),
-                strokeWidth = strokeW,
-                cap = StrokeCap.Round
-            )
-        }
-        drawCircle(Color.White, radius = outerR * 0.66f, style = Stroke(width = strokeW))
-        drawCircle(Color.White, radius = innerR, style = Stroke(width = strokeW * 0.9f))
-    }
+    Box(
+        modifier = Modifier
+            .size(16.dp)
+            .drawWithCache {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val outerR = size.minDimension * 0.44f
+                val innerR = size.minDimension * 0.18f
+                val strokeW = 1.7.dp.toPx()
+                val outerStroke = Stroke(width = strokeW)
+                val innerStroke = Stroke(width = strokeW * 0.9f)
+                val spokes = Array(8) { i ->
+                    val angle = i * (PI / 4.0)
+                    Offset(cx + (outerR * 0.70f * cos(angle)).toFloat(), cy + (outerR * 0.70f * sin(angle)).toFloat()) to
+                        Offset(cx + (outerR * cos(angle)).toFloat(), cy + (outerR * sin(angle)).toFloat())
+                }
+                onDrawBehind {
+                    spokes.forEach { (start, end) ->
+                        drawLine(Color.White, start, end, strokeWidth = strokeW, cap = StrokeCap.Round)
+                    }
+                    drawCircle(Color.White, radius = outerR * 0.66f, style = outerStroke)
+                    drawCircle(Color.White, radius = innerR, style = innerStroke)
+                }
+            }
+    )
 }
 
 @Composable
 private fun IOSCheckGlyph(color: Color = Color.White) {
-    Canvas(modifier = Modifier.size(16.dp)) {
-        val path = Path().apply {
-            moveTo(size.width * 0.18f, size.height * 0.52f)
-            lineTo(size.width * 0.42f, size.height * 0.76f)
-            lineTo(size.width * 0.84f, size.height * 0.26f)
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(
-                width = 2.dp.toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-        )
-    }
+    Box(
+        modifier = Modifier
+            .size(16.dp)
+            .drawWithCache {
+                val path = Path().apply {
+                    moveTo(size.width * 0.18f, size.height * 0.52f)
+                    lineTo(size.width * 0.42f, size.height * 0.76f)
+                    lineTo(size.width * 0.84f, size.height * 0.26f)
+                }
+                val stroke = Stroke(
+                    width = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+                onDrawBehind {
+                    drawPath(path = path, color = color, style = stroke)
+                }
+            }
+    )
 }

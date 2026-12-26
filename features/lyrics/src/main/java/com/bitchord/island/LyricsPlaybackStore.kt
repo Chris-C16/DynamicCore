@@ -26,6 +26,7 @@ object LyricsPlaybackStore {
     val lastAccessibilityPackage = MutableStateFlow("")
     val lastAccessibilityRawMatch = MutableStateFlow("")
 
+    private val clockLock = Any()
     @Volatile
     private var steeredPosMs: Double = 0.0
     @Volatile
@@ -49,18 +50,26 @@ object LyricsPlaybackStore {
     }
 
     fun resetMonotonicFloor(trackKey: String, newPosMs: Long = 0L) {
-        val safePos = newPosMs.coerceAtLeast(0L)
-        steeredTrackKey = trackKey
-        steeredPosMs = safePos.toDouble()
-        monotonicFloorMs = safePos
-        steeredLastNano = System.nanoTime()
+        synchronized(clockLock) {
+            val safePos = newPosMs.coerceAtLeast(0L)
+            val parts = trackKey.split('|', limit = 2)
+            val normalizedKey = if (parts.size == 2) {
+                buildTrackQualityKey(parts[0], parts[1]).ifEmpty { trackKey.trim().lowercase() }
+            } else {
+                trackKey.trim().lowercase()
+            }
+            steeredTrackKey = normalizedKey
+            steeredPosMs = safePos.toDouble()
+            monotonicFloorMs = safePos
+            steeredLastNano = System.nanoTime()
+        }
     }
 
-    fun currentPositionMs(): Long {
+    fun currentPositionMs(): Long = synchronized(clockLock) {
         val targetLong = (rawPositionMs() + syncOffsetMs.value).coerceAtLeast(0L)
         val target = targetLong.toDouble()
         val nowNano = System.nanoTime()
-        val key = "${title.value}|${artist.value}"
+        val key = buildTrackQualityKey(title.value, artist.value)
 
         if (key != steeredTrackKey || steeredLastNano == 0L) {
             steeredTrackKey = key

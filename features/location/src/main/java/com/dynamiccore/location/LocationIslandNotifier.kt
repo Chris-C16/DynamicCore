@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
@@ -46,20 +45,40 @@ class LocationIslandNotifier(context: Context) {
             clearAll()
             return
         }
+        val coordinator = HyperIslandCoordinator.shared
+        val currentState = coordinator.state.value
+        val shouldDefer = snapshot.members.isEmpty() && currentState.selectedModuleId != "location"
+        val canSwitch = HyperIslandNotificationRouter.shared.hasOtherAvailableModule("location")
+        val updatedLabel = formatUpdatedAt(snapshot.updatedAtMs)
+
+        val signature = buildString {
+            append(places.size).append('|')
+            places.forEach { append(it.id).append(':').append(it.name).append(',') }
+            append('|')
+            snapshot.members.forEach { member ->
+                append(member.id).append(':')
+                append(member.name).append(':')
+                append(locationLabel(member, places)).append(':')
+                append(member.batteryPercent).append(':')
+                append(member.charging).append(':')
+                append(member.moving).append(',')
+            }
+            append('|').append(updatedLabel).append('|').append(canSwitch).append('|').append(shouldDefer)
+        }
+        if (signature == lastBaseSignature) return
+        lastBaseSignature = signature
+
         val content = IslandContent.Location(
             title = if (snapshot.members.isEmpty()) "Cerchia · In attesa" else "${snapshot.members.size} persone",
             subtitle = "${places.size} luoghi monitorati",
             details = if (snapshot.members.isEmpty()) listOf("Nessun membro attivo") else snapshot.members.map { it.name }
         )
-        val coordinator = HyperIslandCoordinator.shared
-        val currentState = coordinator.state.value
-        val notification = buildSnapshotNotification(snapshot, places)
+        val notification = buildSnapshotNotification(snapshot, places, canSwitch)
         coordinator.updateBase(content, markAvailable = true)
         HyperIslandNotificationRouter.shared.submitBase(
             moduleId = "location",
             notification = notification,
-            deferUntilSelected = snapshot.members.isEmpty() &&
-                currentState.selectedModuleId != "location"
+            deferUntilSelected = shouldDefer
         )
     }
 
@@ -76,7 +95,12 @@ class LocationIslandNotifier(context: Context) {
             members = snapshot.members,
             places = places,
             ongoing = true,
-            ticker = compactArrivalTicker(transition.place.name, arrived),
+            leftCompact = compactArrivalTicker(transition.place.name, arrived),
+            rightCompact = transition.member.name.take(10),
+            highlightColorHex = if (arrived) "#22C55E" else "#F59E0B",
+            highlightAlert = true,
+            meshPrimary = if (arrived) 0xFF10B981.toInt() else 0xFFF59E0B.toInt(),
+            meshSecondary = if (arrived) 0xFF3B82F6.toInt() else 0xFF5E5CE6.toInt(),
             updatedAtMs = snapshot.updatedAtMs
         )
         HyperIslandNotificationRouter.shared.submitAlert(
@@ -94,6 +118,7 @@ class LocationIslandNotifier(context: Context) {
     }
 
     fun clearAll() {
+        lastBaseSignature = null
         HyperIslandNotificationRouter.shared.cancelActiveAlertFor("location", userAction = false)
         HyperIslandNotificationRouter.shared.removeBase("location")
         HyperIslandCoordinator.shared.clearModuleContent("location")
@@ -106,7 +131,12 @@ class LocationIslandNotifier(context: Context) {
             members = emptyList(),
             places = emptyList(),
             ongoing = true,
-            ticker = "Casa • Arrivo"
+            leftCompact = "Casa • Arrivo",
+            rightCompact = "Test",
+            highlightColorHex = "#22C55E",
+            highlightAlert = true,
+            meshPrimary = 0xFF10B981.toInt(),
+            meshSecondary = 0xFF3B82F6.toInt()
         )
         HyperIslandNotificationRouter.shared.submitAlert(
             eventKey = "location:test:${System.currentTimeMillis()}",
@@ -124,15 +154,32 @@ class LocationIslandNotifier(context: Context) {
 
     private fun buildSnapshotNotification(
         snapshot: LocationSnapshot,
-        places: List<TrackedPlace>
+        places: List<TrackedPlace>,
+        canSwitch: Boolean
     ): Notification {
-        val summary = "${snapshot.members.size} persone · aggiornato ${DateFormat.getTimeInstance().format(Date(snapshot.updatedAtMs))}"
+        val memberCount = snapshot.members.size
+        val summary = when {
+            memberCount == 0 && places.isEmpty() -> "Configura cerchia e luoghi"
+            memberCount == 0 -> "${places.size} ${if (places.size == 1) "luogo monitorato" else "luoghi monitorati"}"
+            else -> "$memberCount ${if (memberCount == 1) "persona attiva" else "persone attive"} · ${places.size} luoghi"
+        }
+        val leftCompact = when (memberCount) {
+            0 -> "Cerchia"
+            1 -> "1 persona"
+            else -> "$memberCount persone"
+        }
+        val rightCompact = snapshot.members.firstOrNull()
+            ?.let { compactPlaceChip(it, places) }
+            ?: if (places.size == 1) "1 luogo" else "${places.size} luoghi"
         return buildNotification(
             title = "Cerchia · Persone",
             summary = summary,
             members = snapshot.members,
             places = places,
             ongoing = true,
+            leftCompact = leftCompact,
+            rightCompact = rightCompact,
+            canSwitch = canSwitch,
             updatedAtMs = snapshot.updatedAtMs
         )
     }
@@ -143,20 +190,41 @@ class LocationIslandNotifier(context: Context) {
         members: List<CircleMember>,
         places: List<TrackedPlace>,
         ongoing: Boolean,
-        ticker: String = "$title · $summary",
+        leftCompact: String = "Cerchia",
+        rightCompact: String = "Luoghi",
+        highlightColorHex: String = "#38BDF8",
+        highlightAlert: Boolean = false,
+        meshPrimary: Int = 0xFF3B82F6.toInt(),
+        meshSecondary: Int = 0xFF5E5CE6.toInt(),
+        canSwitch: Boolean = HyperIslandNotificationRouter.shared.hasOtherAvailableModule("location"),
         updatedAtMs: Long = System.currentTimeMillis()
     ): Notification {
         ensureChannel()
         val expanded = runCatching {
-            buildExpandedRemoteViews(title, summary, members, places, updatedAtMs).apply {
-                setViewVisibility(R.id.btn_switch_island_mode, View.VISIBLE)
+            buildExpandedRemoteViews(
+                title = title,
+                summary = summary,
+                members = members,
+                places = places,
+                updatedAtMs = updatedAtMs,
+                meshPrimary = meshPrimary,
+                meshSecondary = meshSecondary
+            ).apply {
+                setViewVisibility(R.id.btn_switch_island_mode, if (canSwitch) View.VISIBLE else View.GONE)
                 setOnClickPendingIntent(
                     R.id.btn_switch_island_mode,
                     IslandModuleSwitchReceiver.nextPendingIntent(appContext, "location")
                 )
             }
         }.getOrNull()
-        val (focusParam, customFocusParam) = buildIslandPayload(ticker)
+        val aodTitle = "$title · $summary"
+        val (focusParam, customFocusParam) = buildIslandPayload(
+            leftText = leftCompact,
+            rightText = rightCompact,
+            aodTitle = aodTitle,
+            highlightColorHex = highlightColorHex,
+            highlightRight = highlightAlert
+        )
         val focusPictures = Bundle().apply {
             putParcelable(PIC_LOCATION, focusIcon)
         }
@@ -164,9 +232,10 @@ class LocationIslandNotifier(context: Context) {
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val builder = Notification.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_location_island)
+            .setLargeIcon(focusIconBitmap())
             .setContentTitle(title)
             .setContentText(summary)
-            .setColor(0xFF3B82F6.toInt())
+            .setColor(meshPrimary)
             .setColorized(false)
             .setShowWhen(false)
             .setOngoing(ongoing)
@@ -201,27 +270,35 @@ class LocationIslandNotifier(context: Context) {
         summary: String,
         members: List<CircleMember>,
         places: List<TrackedPlace>,
-        updatedAtMs: Long
+        updatedAtMs: Long,
+        meshPrimary: Int,
+        meshSecondary: Int
     ): RemoteViews {
         val views = RemoteViews(appContext.packageName, R.layout.island_location_expanded)
         views.setImageViewBitmap(
             R.id.iv_location_bg,
             com.dynamiccore.core.ui.glass.LiquidGlassIslandBitmapRenderer.getOrCreateMeshGlowBitmap(
-                0xFF3B82F6.toInt(),
-                0xFF5E5CE6.toInt()
+                meshPrimary,
+                meshSecondary
             )
         )
         views.setTextViewText(R.id.tv_location_title, title)
         views.setTextViewText(R.id.tv_location_summary, summary)
-        views.setTextViewText(
-            R.id.tv_location_badge,
-            "${members.size} attivi"
-        )
+        val badgeText = when {
+            members.size > MAX_VISIBLE_MEMBERS -> "${members.size} attivi"
+            members.size == 1 -> "1 attivo"
+            else -> "${members.size} attivi"
+        }
+        views.setTextViewText(R.id.tv_location_badge, badgeText)
         views.setTextViewText(
             R.id.tv_location_places_chip,
             if (places.size == 1) "1 luogo" else "${places.size} luoghi"
         )
-        views.setProgressBar(R.id.pb_location_radar, 0, 0, true)
+        val radarActive = members.isNotEmpty() || places.isNotEmpty()
+        views.setViewVisibility(R.id.pb_location_radar, if (radarActive) View.VISIBLE else View.GONE)
+        if (radarActive) {
+            views.setProgressBar(R.id.pb_location_radar, 0, 0, true)
+        }
         views.setTextViewText(R.id.tv_location_updated, formatUpdatedAt(updatedAtMs))
         views.setTextViewText(
             R.id.tv_location_empty,
@@ -248,7 +325,7 @@ class LocationIslandNotifier(context: Context) {
         views.setViewVisibility(R.id.tv_location_empty, View.GONE)
         views.setViewVisibility(R.id.ll_location_members, View.VISIBLE)
         views.removeAllViews(R.id.ll_location_members)
-        members.forEach { member ->
+        members.take(MAX_VISIBLE_MEMBERS).forEach { member ->
             val row = RemoteViews(appContext.packageName, R.layout.island_location_member)
             row.setTextViewText(R.id.tv_member_name, member.name)
             row.setTextViewText(R.id.tv_member_status, locationLabel(member, places))
@@ -258,34 +335,41 @@ class LocationIslandNotifier(context: Context) {
         return views
     }
 
-    private fun buildIslandPayload(ticker: String): Pair<String, String> {
-        val islandTicker = ticker.takeIf { it.length <= 14 } ?: "Luoghi"
+    private fun buildIslandPayload(
+        leftText: String,
+        rightText: String,
+        aodTitle: String,
+        highlightColorHex: String,
+        highlightRight: Boolean
+    ): Pair<String, String> {
+        val compactLeft = leftText.take(14)
+        val compactRight = rightText.take(12)
+        val ticker = "$compactLeft • $compactRight"
         val left = JSONObject().apply {
             put("type", 1)
             put("picInfo", JSONObject().put("type", 1).put("pic", PIC_LOCATION))
             put(
                 "textInfo",
                 JSONObject()
-                    .put("title", islandTicker)
+                    .put("title", compactLeft)
                     .put("narrowFont", true)
                     .put("showHighlightColor", false)
             )
         }
         val right = JSONObject().apply {
             put("type", 2)
-            put("picInfo", JSONObject().put("type", 1).put("pic", PIC_LOCATION))
             put(
                 "textInfo",
                 JSONObject()
-                    .put("title", "Luoghi")
+                    .put("title", compactRight)
                     .put("narrowFont", true)
-                    .put("showHighlightColor", false)
+                    .put("showHighlightColor", highlightRight)
             )
         }
         val paramIsland = JSONObject().apply {
             put("islandProperty", 1)
             put("dismissible", false)
-            put("highlightColor", "#38BDF8")
+            put("highlightColor", highlightColorHex)
             put("bigIslandArea", JSONObject().apply {
                 put("imageTextInfoLeft", left)
                 put("imageTextInfoRight", right)
@@ -306,17 +390,18 @@ class LocationIslandNotifier(context: Context) {
             put("reopen", "reopen")
             put("islandFirstFloat", false)
             put("enableFloat", false)
-            put("aodTitle", islandTicker)
+            put("aodTitle", aodTitle)
             put("aodPic", PIC_LOCATION)
-            put("ticker", islandTicker)
+            put("ticker", ticker)
             put("tickerPic", PIC_LOCATION)
             put("param_island", paramIsland)
         }
         val focusParam = JSONObject().put("param_v2", paramV2).toString()
         val customFocusParam = JSONObject().apply {
-            put("ticker", islandTicker)
+            put("business", "dynamiccore_location")
+            put("ticker", ticker)
             put("tickerPic", PIC_LOCATION)
-            put("aodTitle", islandTicker)
+            put("aodTitle", aodTitle)
             put("aodPic", PIC_LOCATION)
             put("updatable", true)
             put("reopen", true)
@@ -327,6 +412,11 @@ class LocationIslandNotifier(context: Context) {
         return focusParam to customFocusParam
     }
 
+    private fun compactPlaceChip(member: CircleMember, places: List<TrackedPlace>): String {
+        val label = locationLabel(member, places)
+        return if (label.length <= 12) label else if (places.size == 1) "1 luogo" else "${places.size} luoghi"
+    }
+
     private fun compactArrivalTicker(placeName: String, arrived: Boolean): String {
         val action = if (arrived) "Arrivo" else "Part."
         val candidate = "$placeName • $action"
@@ -335,7 +425,6 @@ class LocationIslandNotifier(context: Context) {
     }
 
     private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         if (notificationManager?.getNotificationChannel(CHANNEL_ID) != null) return
         notificationManager?.createNotificationChannel(
             NotificationChannel(
@@ -352,13 +441,21 @@ class LocationIslandNotifier(context: Context) {
         )
     }
 
-    private fun buildFocusIcon(): android.graphics.drawable.Icon {
-        val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
-        val drawable = appContext.getDrawable(R.drawable.ic_location_island)
-            ?: error("Icona Life360 non disponibile")
-        drawable.setBounds(0, 0, 96, 96)
-        drawable.draw(Canvas(bitmap))
-        return android.graphics.drawable.Icon.createWithBitmap(bitmap)
+    private fun buildFocusIcon(): android.graphics.drawable.Icon =
+        android.graphics.drawable.Icon.createWithBitmap(focusIconBitmap())
+
+    private fun focusIconBitmap(): Bitmap {
+        cachedFocusBitmap?.takeIf { !it.isRecycled }?.let { return it }
+        return synchronized(FOCUS_ICON_LOCK) {
+            cachedFocusBitmap?.takeIf { !it.isRecycled }?.let { return@synchronized it }
+            val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            val drawable = appContext.getDrawable(R.drawable.ic_location_island)
+                ?: error("Icona Life360 non disponibile")
+            drawable.setBounds(0, 0, 96, 96)
+            drawable.draw(Canvas(bitmap))
+            cachedFocusBitmap = bitmap
+            bitmap
+        }
     }
 
     private fun formatUpdatedAt(updatedAtMs: Long): String {
@@ -393,13 +490,11 @@ class LocationIslandNotifier(context: Context) {
     }
 
     private fun memberDetails(member: CircleMember): String {
-        val battery = member.batteryPercent?.let { "$it%" } ?: "n/d"
-        val charge = member.charging?.let { if (it) "in carica" else "non in carica" } ?: "ricarica n/d"
-        val movement = member.moving?.let { if (it) "in movimento" else "fermo" } ?: "movimento n/d"
-        val updated = member.lastUpdatedMs?.let {
-            DateFormat.getDateTimeInstance().format(Date(it))
-        } ?: "orario n/d"
-        return "Batteria $battery · $charge · $movement · $updated"
+        val battery = member.batteryPercent?.let {
+            if (member.charging == true) "⚡$it%" else "$it%"
+        }
+        val movement = member.moving?.let { if (it) "In movimento" else "Fermo" }
+        return listOfNotNull(battery, movement).joinToString(" · ").ifBlank { "Stato attivo" }
     }
 
     companion object {
@@ -411,11 +506,18 @@ class LocationIslandNotifier(context: Context) {
         private const val EXTRA_FOCUS_RV = "miui.focus.rv"
         private const val EXTRA_FOCUS_RV_ISLAND_EXPAND = "miui.focus.rv.island.expand"
         private const val LOCATION_ALERT_DURATION_MS = 6_000L
+        private const val MAX_VISIBLE_MEMBERS = 2
         private const val OPEN_REQUEST_CODE = 7610
         private const val REFRESH_REQUEST_CODE = 7611
         private val FOCUS_ICON_LOCK = Any()
 
         @Volatile
+        private var lastBaseSignature: String? = null
+
+        @Volatile
         private var cachedFocusIcon: android.graphics.drawable.Icon? = null
+
+        @Volatile
+        private var cachedFocusBitmap: Bitmap? = null
     }
 }

@@ -3,13 +3,7 @@ package com.livematch.island.ui
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,21 +21,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -52,11 +43,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dynamiccore.core.ui.glass.liquidPressEffect
 import com.livematch.island.crests.Big5ClubProfile
 import com.livematch.island.island.Big5GoalCelebrationRenderer
 import com.livematch.island.model.LiveMatch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private val GoalCardShape = RoundedCornerShape(22.dp)
+private val GoalBadgeShape = RoundedCornerShape(6.dp)
 
 /**
  * Scena gol in stile Broadcast Premier / Apple Sports per Compose.
@@ -117,17 +112,20 @@ fun BroadcastGoalOverlay(
         }
     }
 
-    val transition = rememberInfiniteTransition(label = "goalBroadcast")
-    val ambientPulse by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ambientPulse"
-    )
-
+    val scoringCrestImage = remember(scoringCrest) {
+        scoringCrest?.takeIf { !it.isRecycled }?.asImageBitmap()
+    }
+    val cardBackgroundBrush = remember(darkBaseA, darkBaseB) {
+        Brush.linearGradient(listOf(darkBaseA, darkBaseB))
+    }
+    val artScrimBrush = remember(darkBaseA) {
+        Brush.horizontalGradient(
+            0.0f to darkBaseA.copy(alpha = 0.90f),
+            0.34f to darkBaseA.copy(alpha = 0.88f),
+            0.54f to Color.Transparent,
+            1.0f to Color.Transparent
+        )
+    }
     val scorerLine = remember(match, clockLabel, scoringClub.officialName) {
         Big5GoalCelebrationRenderer.formatGoalScorerLine(match, clockLabel, scoringClub.officialName)
     }
@@ -135,53 +133,66 @@ fun BroadcastGoalOverlay(
         match.competitionHeaderText().takeIf { it.isNotBlank() } ?: scoringClub.league.displayName
     }
 
-    val cardShape = RoundedCornerShape(22.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(cardShape)
+            .clip(GoalCardShape)
             .clipToBounds()
-            .background(Brush.linearGradient(listOf(darkBaseA, darkBaseB)))
-            .border(0.5.dp, Color(0x1AFFFFFF), cardShape)
-            .clickable(onClick = onDismiss)
+            .background(cardBackgroundBrush)
+            .border(0.5.dp, Color(0x1AFFFFFF), GoalCardShape)
+            .liquidPressEffect(pressedScale = 0.985f, onClick = onDismiss)
     ) {
-        // Layer 1: Glow morbido dietro lo stemma + fascio di luce diagonale sottile
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(primary.copy(alpha = 0.42f), Color.Transparent),
-                    center = Offset(size.width * 0.15f, size.height * 0.54f),
-                    radius = size.maxDimension * 0.44f
-                ),
-                radius = size.maxDimension * 0.44f,
-                center = Offset(size.width * 0.15f, size.height * 0.54f)
-            )
-            val centerX = -size.width * 0.20f + introSweep.value * (size.width * 1.35f)
-            val bandW = size.width * 0.18f
-            val slant = size.height * 0.42f
-            val path = Path().apply {
-                moveTo(centerX - bandW * 0.5f + slant, 0f)
-                lineTo(centerX + bandW * 0.5f + slant, 0f)
-                lineTo(centerX + bandW * 0.5f - slant, size.height)
-                lineTo(centerX - bandW * 0.5f - slant, size.height)
-                close()
-            }
-            val sweepAlpha = (1f - (introSweep.value * 0.45f)).coerceIn(0.35f, 1f)
-            drawPath(
-                path = path,
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        accent.copy(alpha = 0.14f * sweepAlpha),
-                        Color.White.copy(alpha = 0.22f * sweepAlpha),
-                        accent.copy(alpha = 0.10f * sweepAlpha),
-                        Color.Transparent
-                    ),
-                    startX = centerX - bandW,
-                    endX = centerX + bandW
-                )
-            )
-        }
+        // Layer 1: Glow morbido dietro lo stemma + fascio di luce diagonale sottile (drawWithCache, zero allocazioni per frame)
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val glowCenter = Offset(size.width * 0.15f, size.height * 0.54f)
+                    val glowRadius = (size.maxDimension * 0.44f).coerceAtLeast(1f)
+                    val glowBrush = Brush.radialGradient(
+                        colors = listOf(primary.copy(alpha = 0.42f), Color.Transparent),
+                        center = glowCenter,
+                        radius = glowRadius
+                    )
+                    val bandW = size.width * 0.18f
+                    val slant = size.height * 0.42f
+                    val sweepPath = Path().apply {
+                        moveTo(-bandW * 0.5f + slant, 0f)
+                        lineTo(bandW * 0.5f + slant, 0f)
+                        lineTo(bandW * 0.5f - slant, size.height)
+                        lineTo(-bandW * 0.5f - slant, size.height)
+                        close()
+                    }
+                    val sweepBrush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            accent.copy(alpha = 0.14f),
+                            Color.White.copy(alpha = 0.22f),
+                            accent.copy(alpha = 0.10f),
+                            Color.Transparent
+                        ),
+                        startX = -bandW,
+                        endX = bandW
+                    )
+                    onDrawBehind {
+                        drawCircle(
+                            brush = glowBrush,
+                            radius = glowRadius,
+                            center = glowCenter
+                        )
+                        val sweep = introSweep.value
+                        val centerX = -size.width * 0.20f + sweep * (size.width * 1.35f)
+                        val sweepAlpha = (1f - (sweep * 0.45f)).coerceIn(0.35f, 1f)
+                        translate(left = centerX) {
+                            drawPath(
+                                path = sweepPath,
+                                brush = sweepBrush,
+                                alpha = sweepAlpha
+                            )
+                        }
+                    }
+                }
+        )
 
         // Layer 2: Grafica identitaria a destra (35%-100% larghezza, allineata in basso a destra con padding top 9dp)
         if (goalArtResId != 0) {
@@ -195,31 +206,24 @@ fun BroadcastGoalOverlay(
                     .fillMaxWidth(0.65f)
                     .fillMaxHeight()
                     .padding(top = 9.dp)
-                    .alpha(artReveal.value)
+                    .graphicsLayer { alpha = artReveal.value }
             )
             // Scrim orizzontale calibrato nei colori scuri del club: 90% da 0% a 34%, poi sfuma a 0% entro il 54%
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0.0f to darkBaseA.copy(alpha = 0.90f),
-                            0.34f to darkBaseA.copy(alpha = 0.88f),
-                            0.54f to Color.Transparent,
-                            1.0f to Color.Transparent
-                        )
-                    )
+                    .background(artScrimBrush)
             )
-        } else if (scoringCrest != null && !scoringCrest.isRecycled) {
+        } else if (scoringCrestImage != null) {
             Image(
-                bitmap = scoringCrest.asImageBitmap(),
+                bitmap = scoringCrestImage,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 10.dp)
                     .size(124.dp)
-                    .alpha(artReveal.value * 0.17f)
+                    .graphicsLayer { alpha = artReveal.value * 0.17f }
             )
         }
 
@@ -261,9 +265,9 @@ fun BroadcastGoalOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (scoringCrest != null && !scoringCrest.isRecycled) {
+                if (scoringCrestImage != null) {
                     Image(
-                        bitmap = scoringCrest.asImageBitmap(),
+                        bitmap = scoringCrestImage,
                         contentDescription = scoringClub.officialName,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -282,9 +286,9 @@ fun BroadcastGoalOverlay(
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(GoalBadgeShape)
                             .background(primary.copy(alpha = 0.55f))
-                            .border(0.5.dp, Color(0x1AFFFFFF), RoundedCornerShape(6.dp))
+                            .border(0.5.dp, Color(0x1AFFFFFF), GoalBadgeShape)
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(

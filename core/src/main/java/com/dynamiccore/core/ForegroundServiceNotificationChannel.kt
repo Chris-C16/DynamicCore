@@ -4,13 +4,11 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import android.os.Build
 
 object ForegroundServiceNotificationChannel {
     const val ID = "dynamiccore_persistent_services"
 
     fun ensureCreated(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.applicationContext.getSystemService(NotificationManager::class.java)
             ?: error("NotificationManager non disponibile")
         if (manager.getNotificationChannel(ID) != null) return
