@@ -309,9 +309,19 @@ object LyricSweepLayoutRegistry {
         }
 
         // Slice concatenata: monotonicità stretta senza mai arretrare sotto minAllowedDelay né sforare lineCeilingMs
+        val minAllowedDelay = (minDelayMs - NON_LAST_SLICE_OVERLAP_TOLERANCE_MS).coerceAtLeast(0L)
+        if (minAllowedDelay == 0L && !isHeld && delayMs <= maxDelayMs && lineCeilingMs in 150L until minGridDur) {
+            return ScheduledSlice(
+                isInstantLit = false,
+                layoutId = R.layout.island_sweep_slice_d0_t150,
+                chosenDelayMs = 0L,
+                chosenDurMs = 150L,
+                isHeldLayout = false,
+                isSchedulable = true
+            )
+        }
         val maxDelayForLine = lineCeilingMs - minGridDur
         val effectiveMaxDelay = minOf(maxDelayMs, DELAYS_MS.last().toLong(), maxDelayForLine)
-        val minAllowedDelay = (minDelayMs - NON_LAST_SLICE_OVERLAP_TOLERANCE_MS).coerceAtLeast(0L)
         if (effectiveMaxDelay < 0L || delayMs > maxDelayMs || minAllowedDelay > effectiveMaxDelay) {
             return ScheduledSlice(
                 isInstantLit = false,
@@ -323,7 +333,7 @@ object LyricSweepLayoutRegistry {
             )
         }
 
-        val desiredStartDelay = maxOf(delayMs, minDelayMs).coerceIn(minAllowedDelay, effectiveMaxDelay)
+        val desiredStartDelay = delayMs.coerceIn(minAllowedDelay, effectiveMaxDelay)
         var delayIdx = -1
         var bestDelayDiff = Long.MAX_VALUE
         for (i in DELAYS_MS.indices) {
@@ -348,8 +358,8 @@ object LyricSweepLayoutRegistry {
         }
 
         val chosenDelay = DELAYS_MS[delayIdx].toLong()
-        val remainingBudgetMs = (targetEndOffsetMs - chosenDelay).coerceAtLeast(minGridDur)
-        if (chosenDelay == 0L && (remainingBudgetMs < minGridDur || (!isHeld && durMs <= 205L))) {
+        val rawRemainingBudgetMs = targetEndOffsetMs - chosenDelay
+        if (chosenDelay == 0L && !isHeld && (rawRemainingBudgetMs < minGridDur || durMs <= 205L)) {
             return ScheduledSlice(
                 isInstantLit = false,
                 layoutId = R.layout.island_sweep_slice_d0_t150,
@@ -359,13 +369,17 @@ object LyricSweepLayoutRegistry {
                 isSchedulable = true
             )
         }
+        val remainingBudgetMs = rawRemainingBudgetMs.coerceAtLeast(minGridDur)
 
         val desiredEnd = minOf(delayMs.coerceAtLeast(0L) + durMs.coerceAtLeast(150L), targetEndOffsetMs)
         val desiredDur = (desiredEnd - chosenDelay).coerceIn(minGridDur, maxOf(minGridDur, remainingBudgetMs))
         val useHeld = isHeld && remainingBudgetMs >= minHeldDur && desiredDur >= 800L
         val durs = if (useHeld) HELD_DURS_MS else DURS_MS
+        val strictMaxCandMs = rawRemainingBudgetMs.coerceAtMost(lineCeilingMs - chosenDelay)
         val maxCandMs = if (isLastSlice) {
             remainingBudgetMs
+        } else if (durs.first().toLong() <= strictMaxCandMs) {
+            strictMaxCandMs
         } else {
             minOf(
                 remainingBudgetMs + NON_LAST_SLICE_OVERLAP_TOLERANCE_MS,

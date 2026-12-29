@@ -140,8 +140,11 @@ class HyperIslandNotifier(private val context: Context) {
             } else {
                 firstDimSliceStartMs
             }
-            return (refillAnchorMs - SLICE_REFILL_LEAD_MS)
-                .coerceAtLeast(effectiveLyricPosMs + SLICE_REFILL_COOLDOWN_MS)
+            val leadTargetMs = minOf(
+                refillAnchorMs - SLICE_REFILL_LEAD_MS,
+                firstDimSliceStartMs - 150L
+            )
+            return leadTargetMs.coerceAtLeast(effectiveLyricPosMs + SLICE_REFILL_COOLDOWN_MS)
         }
         internal const val DISC_SETTLE_DURATION_MS = 650L
         // 32 child x 250 ms = 8_000 ms in vf_timer_live: refill entro 7_500 ms evita il wrap-around a child 0.
@@ -225,7 +228,8 @@ class HyperIslandNotifier(private val context: Context) {
         val adaptiveVocalKey: String = "",
         val themeColorKey: Int = 0,
         val hyperOs3CompatActive: Boolean = false,
-        val compatStepBucket: Long = 0L
+        val compatStepBucket: Long = 0L,
+        val currentLineStartMs: Long = Long.MIN_VALUE
     )
 
     @Volatile
@@ -1370,18 +1374,18 @@ class HyperIslandNotifier(private val context: Context) {
                 return if (hasRemainingVocal) effectiveLyricPosMs + compatStepMs else Long.MAX_VALUE
             }
             val tail = if (fromIndex > 0) slices.drop(fromIndex) else slices
+            val maxReachable = minOf(PRE_SCHEDULE_WINDOW_MS, LyricSweepLayoutRegistry.MAX_REACHABLE_PRE_SCHEDULE_DELAY_MS)
             val firstUnscheduledStart = tail
-                .filter { (it.startMs - effectiveLyricPosMs) > PRE_SCHEDULE_WINDOW_MS }
+                .filter { (it.startMs - effectiveLyricPosMs) > maxReachable }
                 .minOfOrNull { it.startMs } ?: return Long.MAX_VALUE
             val lastScheduledEnd = tail
-                .filter { (it.startMs - effectiveLyricPosMs) <= PRE_SCHEDULE_WINDOW_MS }
-                .maxOfOrNull { it.endMs }
-            val refillAnchorMs = if (lastScheduledEnd != null && lastScheduledEnd > effectiveLyricPosMs) {
-                minOf(firstUnscheduledStart, lastScheduledEnd)
-            } else {
-                firstUnscheduledStart
-            }
-            return (refillAnchorMs - SLICE_REFILL_LEAD_MS).coerceAtLeast(effectiveLyricPosMs + MIN_NOTIFY_INTERVAL_MS)
+                .filter { (it.startMs - effectiveLyricPosMs) <= maxReachable }
+                .maxOfOrNull { it.endMs } ?: Long.MIN_VALUE
+            return computeEarlyRefillWakeupFromStage(
+                effectiveLyricPosMs = effectiveLyricPosMs,
+                firstDimSliceStartMs = firstUnscheduledStart,
+                lastScheduledSliceEndMs = lastScheduledEnd
+            )
         }
 
         if (multiResult != null && currentLine != null) {
@@ -1819,7 +1823,7 @@ class HyperIslandNotifier(private val context: Context) {
                             gIdx == stageActiveGlobalIdx -> {
                                 val rawSliceEnd = if (
                                     gIdx + 1 < stageAllRaw.size &&
-                                    (stageAllRaw[gIdx + 1].startMs - slice.endMs) in 1L..220L
+                                    (stageAllRaw[gIdx + 1].startMs - slice.endMs) in 1L..WORD_GAP_CLOSE_THRESHOLD_MS
                                 ) {
                                     stageAllRaw[gIdx + 1].startMs
                                 } else {
@@ -1934,7 +1938,7 @@ class HyperIslandNotifier(private val context: Context) {
                                 if (canSchedule) {
                                     val rawFutureEnd = if (
                                         gIdx + 1 < stageAllRaw.size &&
-                                        (stageAllRaw[gIdx + 1].startMs - slice.endMs) in 1L..220L
+                                        (stageAllRaw[gIdx + 1].startMs - slice.endMs) in 1L..WORD_GAP_CLOSE_THRESHOLD_MS
                                     ) {
                                         stageAllRaw[gIdx + 1].startMs
                                     } else {
@@ -2825,6 +2829,7 @@ class HyperIslandNotifier(private val context: Context) {
         val isInitialCleanInflate: Boolean
         val trackChangedForNotify: Boolean
         val playingChangedForNotify: Boolean
+        val lyricLineChangedForNotify: Boolean
         val discSpinChangedForNotify: Boolean
         val hasActiveLyric = AppPreferences.showLyricsOnPill.value && !currentLine?.fullText.isNullOrBlank()
         try {
@@ -2910,6 +2915,7 @@ class HyperIslandNotifier(private val context: Context) {
                 } else {
                     0L
                 }
+                val anchorLineForFingerprint = activeVocalFrame?.primary ?: activeVocalFrame?.secondaryOrDuet ?: currentLine
                 fingerprint = RenderFingerprint(
                     trackKey = trackKey,
                     prevLyric = prevText,
@@ -2927,13 +2933,16 @@ class HyperIslandNotifier(private val context: Context) {
                     adaptiveVocalKey = adaptiveKey,
                     themeColorKey = theme.activeLyricColor xor theme.accentColor,
                     hyperOs3CompatActive = hyperOs3CompatActive,
-                    compatStepBucket = compatStepBucket
+                    compatStepBucket = compatStepBucket,
+                    currentLineStartMs = anchorLineForFingerprint?.startMs ?: Long.MIN_VALUE
                 )
                 if (cleanReinflateReason == null && fingerprint == lastPublishedFingerprint) return false
 
                 trackChangedForNotify = lastPublishedFingerprint?.trackKey != fingerprint.trackKey
                 playingChangedForNotify = lastPublishedFingerprint?.isPlaying != fingerprint.isPlaying
-                val lyricLineChangedForNotify = lastPublishedFingerprint?.currentLyric != fingerprint.currentLyric
+                lyricLineChangedForNotify = lastPublishedFingerprint?.currentLyric != fingerprint.currentLyric ||
+                    lastPublishedFingerprint?.currentLineStartMs != fingerprint.currentLineStartMs ||
+                    lastPublishedFingerprint?.adaptiveVocalKey != fingerprint.adaptiveVocalKey
                 discSpinChangedForNotify = lastPublishedFingerprint?.canSpinDisc != fingerprint.canSpinDisc
                 val bypassCooldown = cleanReinflateReason != null ||
                     trackChangedForNotify ||
@@ -2996,7 +3005,7 @@ class HyperIslandNotifier(private val context: Context) {
                     activeVocalFrame = activeVocalFrame
                 ),
                 deferUntilSelected = !isPlaying && hasLiveMatch && selectedNow == "football",
-                immediate = forceCleanReinflate || trackChangedForNotify || playingChangedForNotify || discSpinChangedForNotify,
+                immediate = forceCleanReinflate || trackChangedForNotify || playingChangedForNotify || lyricLineChangedForNotify || discSpinChangedForNotify,
                 forceCleanReinflate = forceCleanReinflate
             )
             synchronized(renderLock) {

@@ -1,6 +1,8 @@
 package com.bitchord.island
 
 import android.graphics.Bitmap
+import androidx.compose.ui.graphics.toArgb
+import java.util.concurrent.CopyOnWriteArraySet
 
 data class AutoLyricsState(
     val trackKey: String,
@@ -16,8 +18,15 @@ data class AutoLyricsState(
     val next1: String,
     val next2: String,
     val cover: Bitmap?,
-    val palette: CoverPalette
-)
+    val palette: CoverPalette,
+    val accentColor: Int = palette.accent.toArgb(),
+    val coverUri: String? = null
+) {
+    val prevLine: String get() = prev1
+    val currentLine: String get() = curr
+    val nextLine1: String get() = next1
+    val nextLine2: String get() = next2
+}
 
 object AutoLyricsBridge {
 
@@ -26,26 +35,77 @@ object AutoLyricsBridge {
         private set
 
     @Volatile
-    private var listener: ((AutoLyricsState?) -> Unit)? = null
+    var isAutoConnected: Boolean = false
+        private set
+
+    @Volatile
+    var activeWidgetCount: Int = 0
+        private set
+
+    private val listeners = CopyOnWriteArraySet<(AutoLyricsState?) -> Unit>()
+
+    @Volatile
+    private var consumerStateListener: (() -> Unit)? = null
 
     fun registerListener(cb: (AutoLyricsState?) -> Unit) {
-        listener = cb
+        listeners.add(cb)
         currentState?.let(cb)
     }
 
     fun unregisterListener(cb: (AutoLyricsState?) -> Unit) {
-        if (listener === cb) {
-            listener = null
-        }
+        listeners.remove(cb)
+    }
+
+    fun setConsumerStateListener(cb: (() -> Unit)?) {
+        consumerStateListener = cb
+    }
+
+    fun setAutoConnected(connected: Boolean) {
+        if (isAutoConnected == connected) return
+        isAutoConnected = connected
+        consumerStateListener?.invoke()
+    }
+
+    fun setActiveWidgetCount(count: Int) {
+        val safeCount = count.coerceAtLeast(0)
+        if (activeWidgetCount == safeCount) return
+        activeWidgetCount = safeCount
+        consumerStateListener?.invoke()
+    }
+
+    fun hasExternalConsumer(): Boolean = isAutoConnected || activeWidgetCount > 0
+
+    fun shouldKeepBackgroundTickerAlive(
+        isPlaying: Boolean,
+        isScreenOn: Boolean,
+        isCarMode: Boolean,
+        autoConnected: Boolean = isAutoConnected,
+        hasActiveWidgets: Boolean = activeWidgetCount > 0
+    ): Boolean {
+        if (!isPlaying) return false
+        if (isScreenOn || isCarMode) return true
+        return autoConnected || hasActiveWidgets
     }
 
     fun publish(state: AutoLyricsState) {
         currentState = state
-        listener?.invoke(state)
+        for (cb in listeners) {
+            cb.invoke(state)
+        }
     }
 
     fun clear() {
         currentState = null
-        listener?.invoke(null)
+        for (cb in listeners) {
+            cb.invoke(null)
+        }
+    }
+
+    internal fun resetForTests() {
+        currentState = null
+        isAutoConnected = false
+        activeWidgetCount = 0
+        listeners.clear()
+        consumerStateListener = null
     }
 }

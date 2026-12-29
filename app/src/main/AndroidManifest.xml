@@ -67,12 +67,35 @@
         <!-- MediaBrowserService must stay exported without a custom permission for Android Auto -->
         <service
             android:name="com.bitchord.island.AutoLyricsMediaService"
+            android:label="BitChord Lyrics"
             android:exported="true"
+            android:foregroundServiceType="mediaPlayback"
             tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <!-- Read-only artwork ContentProvider for Android Auto 18.3+ floating media card -->
+        <provider
+            android:name="com.bitchord.island.AutoLyricsArtProvider"
+            android:authorities="${applicationId}.autolyrics.art"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+        <!-- Live Lyrics Widget for Android Auto 18.3+ Dashboard Widgets and Home Screen -->
+        <receiver
+            android:name="com.bitchord.island.AutoLyricsWidgetProvider"
+            android:exported="true"
+            android:label="BitChord Live Lyrics">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.bitchord.island.ACTION_WIDGET_PLAY_PAUSE" />
+                <action android:name="com.bitchord.island.ACTION_WIDGET_NEXT" />
+                <action android:name="com.bitchord.island.ACTION_WIDGET_PREVIOUS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/auto_lyrics_widget_info" />
+        </receiver>
         <service
             android:name=".AntiReelsAccessibilityService"
             android:exported="true"
@@ -126,6 +149,8 @@
     </application>
 
     <queries>
+        <package android:name="com.google.android.projection.gearhead" />
+        <package android:name="com.google.android.autosimulator" />
         <package android:name="eu.livesport.Diretta_com" />
         <package android:name="eu.livesport.FlashScore_com" />
         <package android:name="eu.livesport.FlashScore_it" />

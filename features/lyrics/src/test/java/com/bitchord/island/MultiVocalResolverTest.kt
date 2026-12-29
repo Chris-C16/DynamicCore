@@ -128,6 +128,69 @@ class MultiVocalResolverTest {
     }
 
     @Test
+    fun resolveActiveVocalFrame_overlappingConsecutivePrimaryLinesSwitchImmediatelyAtNextStart() {
+        val lines = listOf(
+            LyricLine(
+                startMs = 1_000L,
+                endMs = 4_800L,
+                endTimeMs = 4_800L,
+                fullText = "Previous lead verse with long tail",
+                words = listOf(
+                    LyricWord("Previous ", 1_000L, 1_800L),
+                    LyricWord("lead ", 1_800L, 2_600L),
+                    LyricWord("verse ", 2_600L, 3_600L),
+                    LyricWord("tail", 3_600L, 4_800L)
+                ),
+                hasWordTimestamps = true,
+                vocalRole = VocalRole.PRIMARY
+            ),
+            LyricLine(
+                startMs = 3_200L,
+                endMs = 6_400L,
+                endTimeMs = 6_400L,
+                fullText = "Incoming lead verse starts early",
+                words = listOf(
+                    LyricWord("Incoming ", 3_200L, 3_800L),
+                    LyricWord("lead ", 3_800L, 4_500L),
+                    LyricWord("verse ", 4_500L, 5_300L),
+                    LyricWord("early", 5_300L, 6_400L)
+                ),
+                hasWordTimestamps = true,
+                vocalRole = VocalRole.PRIMARY
+            )
+        )
+
+        // 1 ms prima dell'inizio della nuova strofa: resta la precedente
+        val beforeNext = resolveActiveVocalFrame(lines, 3_199L)
+        assertEquals("Previous lead verse with long tail", beforeNext.primary?.fullText)
+        assertEquals(0, beforeNext.primaryIndex)
+
+        // Esattamente a nextLine.startMs (anche se prevLine.endMs = 4800 > 3200):
+        // la nuova strofa prende IMMEDIATAMENTE il focus (0 ms ritardo)
+        val atNextStart = resolveActiveVocalFrame(lines, 3_200L)
+        assertEquals("Incoming lead verse starts early", atNextStart.primary?.fullText)
+        assertEquals(1, atNextStart.primaryIndex)
+        assertEquals("Previous lead verse with long tail", atNextStart.prevLine?.fullText)
+        assertFalse(atNextStart.hasOverlap)
+
+        // Anche per strofe consecutive con testo identico (es. ritornello ripetuto),
+        // RenderFingerprint distingue il cambio tramite currentLineStartMs per bypassare il cooldown.
+        val fp1 = HyperIslandNotifier.RenderFingerprint(
+            trackKey = "1|Chorus|Artist",
+            prevLyric = "",
+            currentLyric = "Repeated chorus line",
+            nextLyric = "Repeated chorus line",
+            isPlaying = true,
+            outputPillText = "SPEAKER",
+            chronometerAnchorBucket = 0L,
+            ringProgressStep = 0,
+            currentLineStartMs = 1_000L
+        )
+        val fp2 = fp1.copy(currentLineStartMs = 3_200L)
+        assertNotEquals("Consecutive identical lines must differ by currentLineStartMs", fp1, fp2)
+    }
+
+    @Test
     fun resolveActiveVocalFrame_noTextLostInFirst200MsOfNewPrimaryAfterSecondary() {
         val lines = listOf(
             LyricLine(1000L, 3500L, "First verse", emptyList(), vocalRole = VocalRole.PRIMARY, endTimeMs = 3500L),

@@ -61,7 +61,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -392,13 +391,7 @@ private fun DynamicCoreHome(openAntiReelsRequest: Int = 0) {
         }
     }
     var selectedTab by rememberSaveable {
-        mutableStateOf(
-            when {
-                openAntiReelsRequest > 0 -> HomeTab.ANTI_REELS
-                HomeTab.MUSIC in visibleTabs -> HomeTab.MUSIC
-                else -> HomeTab.HUB
-            }
-        )
+        mutableStateOf(if (openAntiReelsRequest > 0) HomeTab.ANTI_REELS else HomeTab.HUB)
     }
     var showModulesSheet by rememberSaveable { mutableStateOf(false) }
     val visitedTabs = remember { mutableStateListOf(selectedTab) }
@@ -508,8 +501,9 @@ private fun DynamicCoreHome(openAntiReelsRequest: Int = 0) {
                             when (tab) {
                                 HomeTab.HUB -> HubScreen(
                                     onNavigate = { id ->
+                                        val normalizedId = if (id == "music") HomeTab.MUSIC.id else id
                                         selectTab(
-                                            HomeTab.entries.firstOrNull { it.id == id } ?: HomeTab.HUB
+                                            HomeTab.entries.firstOrNull { it.id == normalizedId } ?: HomeTab.HUB
                                         )
                                     },
                                     onOpenSettings = {
@@ -686,26 +680,49 @@ private fun DynamicCoreHome(openAntiReelsRequest: Int = 0) {
     }
 }
 
-private val WaveColorsHub = listOf(Color(0xFF2563EB), Color(0xFF06B6D4), Color(0xFF4F46E5))
-private val WaveColorsMusic = listOf(Color(0xFFE11D48), Color(0xFFC026D3), Color(0xFF6366F1))
-private val WaveColorsFootball = listOf(Color(0xFF10B981), Color(0xFF14B8A6), Color(0xFFD97706))
-private val WaveColorsLocation = listOf(Color(0xFF2563EB), Color(0xFF4338CA), Color(0xFF38BDF8))
-private val WaveColorsWater = listOf(Color(0xFF06B6D4), Color(0xFF38BDF8), Color(0xFF1D4ED8))
-private val WaveColorsWeather = listOf(Color(0xFFF59E0B), Color(0xFFD97706), Color(0xFF0284C7))
-private val WaveColorsTracker = listOf(Color(0xFFA78BFA), Color(0xFF7C3AED), Color(0xFF38BDF8))
-private val WaveColorsAntiReels = listOf(Color(0xFFFB7185), Color(0xFF9333EA), Color(0xFF4F46E5))
-
 @Composable
 private fun LiquidGlassAmbientBackground(tab: HomeTab) {
     val waveColors = when (tab) {
-        HomeTab.HUB, HomeTab.MODULES -> WaveColorsHub
-        HomeTab.MUSIC -> WaveColorsMusic
-        HomeTab.FOOTBALL -> WaveColorsFootball
-        HomeTab.LOCATION -> WaveColorsLocation
-        HomeTab.WATER -> WaveColorsWater
-        HomeTab.WEATHER -> WaveColorsWeather
-        HomeTab.TRACKER -> WaveColorsTracker
-        HomeTab.ANTI_REELS -> WaveColorsAntiReels
+        HomeTab.HUB, HomeTab.MODULES -> listOf(
+            Color(0xFF2563EB),
+            Color(0xFF06B6D4),
+            Color(0xFF4F46E5)
+        )
+        HomeTab.MUSIC -> listOf(
+            Color(0xFFE11D48),
+            Color(0xFFC026D3),
+            Color(0xFF6366F1)
+        )
+        HomeTab.FOOTBALL -> listOf(
+            Color(0xFF10B981),
+            Color(0xFF14B8A6),
+            Color(0xFFD97706)
+        )
+        HomeTab.LOCATION -> listOf(
+            Color(0xFF2563EB),
+            Color(0xFF4338CA),
+            Color(0xFF38BDF8)
+        )
+        HomeTab.WATER -> listOf(
+            Color(0xFF06B6D4),
+            Color(0xFF38BDF8),
+            Color(0xFF1D4ED8)
+        )
+        HomeTab.WEATHER -> listOf(
+            Color(0xFFF59E0B),
+            Color(0xFFD97706),
+            Color(0xFF0284C7)
+        )
+        HomeTab.TRACKER -> listOf(
+            Color(0xFFA78BFA),
+            Color(0xFF7C3AED),
+            Color(0xFF38BDF8)
+        )
+        HomeTab.ANTI_REELS -> listOf(
+            Color(0xFFFB7185),
+            Color(0xFF9333EA),
+            Color(0xFF4F46E5)
+        )
     }
 
     Canvas(
@@ -804,11 +821,32 @@ private fun DynamicCoreTopBar(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val coordinatorState by HyperIslandCoordinator.shared.state.collectAsState()
+    val isNotificationPosted by HyperIslandNotificationRouter.shared.isNotificationPosted.collectAsState()
+    val matches by MatchStateRepository.matches.collectAsState()
+    val activeMatchId by MatchStateRepository.activeMatchId.collectAsState()
+    val activeMatch = remember(matches, activeMatchId) {
+        matches.firstOrNull { it.id == activeMatchId } ?: matches.firstOrNull()
+    }
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    var footballNowMs by remember(activeMatch?.id) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(isResumed, tab, activeMatch?.id, activeMatch?.updatedAtMs, activeMatch?.period) {
+        if (!isResumed || tab != HomeTab.FOOTBALL || activeMatch == null || activeMatch.period == MatchPeriod.FULL_TIME) {
+            footballNowMs = System.currentTimeMillis()
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            footballNowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    val waterSnapshot by WaterPreferences.snapshots.collectAsState()
+    val currentWater = waterSnapshot ?: remember(context) { WaterPreferences(context).snapshot() }
+    val currentWeather by WeatherRepository.state.collectAsState()
 
     val (statusText, statusColor) = when (tab) {
         HomeTab.HUB, HomeTab.MODULES -> {
-            val coordinatorState by HyperIslandCoordinator.shared.state.collectAsState()
-            val isNotificationPosted by HyperIslandNotificationRouter.shared.isNotificationPosted.collectAsState()
             val label = when (coordinatorState.selectedModuleId) {
                 "lyrics" -> "Musica"
                 "football" -> "Partita"
@@ -832,24 +870,6 @@ private fun DynamicCoreTopBar(
             text to color
         }
         HomeTab.FOOTBALL -> {
-            val matches by MatchStateRepository.matches.collectAsState()
-            val activeMatchId by MatchStateRepository.activeMatchId.collectAsState()
-            val activeMatch = remember(matches, activeMatchId) {
-                matches.firstOrNull { it.id == activeMatchId } ?: matches.firstOrNull()
-            }
-            val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-            val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-            var footballNowMs by remember(activeMatch?.id) { mutableLongStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(isResumed, activeMatch?.id, activeMatch?.updatedAtMs, activeMatch?.period) {
-                if (!isResumed || activeMatch == null || activeMatch.period == MatchPeriod.FULL_TIME) {
-                    footballNowMs = System.currentTimeMillis()
-                    return@LaunchedEffect
-                }
-                while (isActive) {
-                    footballNowMs = System.currentTimeMillis()
-                    delay(1000L)
-                }
-            }
             val text = if (activeMatch == null) {
                 "In attesa di una partita live"
             } else {
@@ -865,18 +885,16 @@ private fun DynamicCoreTopBar(
             text to color
         }
         HomeTab.WEATHER -> {
-            val w by WeatherRepository.state.collectAsState()
+            val w = currentWeather
             val text = when {
                 w == null -> "Meteo · In attesa"
-                w!!.isRainImminent -> "${w!!.locationLabel} · Pioggia tra ${w!!.imminentRainInMinutes ?: 30}m"
-                else -> "${w!!.locationLabel} · ${w!!.temp.roundToInt()}° ${WeatherCodeMapper.label(w!!.weatherCode)}"
+                w.isRainImminent -> "${w.locationLabel} · Pioggia tra ${w.imminentRainInMinutes ?: 30}m"
+                else -> "${w.locationLabel} · ${w.temp.roundToInt()}° ${WeatherCodeMapper.label(w.weatherCode)}"
             }
             val color = if (w?.isRainImminent == true) Color(0xFF22D3EE) else Color(0xFFF59E0B)
             text to color
         }
         HomeTab.WATER -> {
-            val waterSnapshot by WaterPreferences.snapshots.collectAsState()
-            val currentWater = waterSnapshot ?: remember(context) { WaterPreferences(context).snapshot() }
             val text = if (currentWater.remindersEnabled) {
                 "Obiettivo ${currentWater.goalMl} ml"
             } else {
@@ -944,7 +962,10 @@ private fun DynamicCoreTopBar(
             shape = CircleShape,
             tintColor = overlayPillTint,
             pressedScale = 0.90f,
-            onClick = onOpenSettings
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onOpenSettings()
+            }
         ) {
             TopBarGearGlyph()
         }
@@ -978,13 +999,6 @@ private fun TopBarGearGlyph() {
             }
     )
 }
-
-private val DockBubbleSpring = spring<Float>(dampingRatio = 0.78f, stiffness = 360f)
-private val DockItemScaleSpring = spring<Float>(dampingRatio = 0.66f, stiffness = 400f)
-private val DockOrbScaleSpring = spring<Float>(dampingRatio = 0.62f, stiffness = 380f)
-private val DockClearHighlight = Highlight.Default.copy(alpha = LiquidGlassTokens.ClearGlass.highlightAlpha)
-private val DockOrbHighlightActive = Highlight.Default.copy(alpha = 0.72f)
-private val DockClearShadow = Shadow(alpha = LiquidGlassTokens.ClearGlass.shadowAlpha)
 
 /**
  * Dock inferiore stile iOS 26 ridisegnata da zero con struttura sdoppiata:
@@ -1062,8 +1076,8 @@ private fun AppleLiquidBottomDock(
                             chromaticAberration = LiquidGlassTokens.ClearGlass.useChromaticAberration
                         )
                     },
-                    highlight = { DockClearHighlight },
-                    shadow = { DockClearShadow },
+                    highlight = { Highlight.Default.copy(alpha = LiquidGlassTokens.ClearGlass.highlightAlpha) },
+                    shadow = { Shadow(alpha = LiquidGlassTokens.ClearGlass.shadowAlpha) },
                     onDrawSurface = {
                         @Suppress("UNUSED_VARIABLE")
                         val scrollTick = contentTickState?.value ?: 0
@@ -1109,7 +1123,7 @@ private fun AppleLiquidBottomDock(
                             morphJob = launch {
                                 activeMorphAnim.animateTo(
                                     targetValue = if (active) 1f else 0f,
-                                    animationSpec = DockBubbleSpring
+                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f)
                                 )
                             }
                         }
@@ -1128,7 +1142,10 @@ private fun AppleLiquidBottomDock(
                                 } else {
                                     bubbleX.animateTo(
                                         targetValue = slotWidthPx * selectedIndex,
-                                        animationSpec = DockBubbleSpring
+                                        animationSpec = spring(
+                                            dampingRatio = 0.78f,
+                                            stiffness = 360f
+                                        )
                                     )
                                 }
                             }
@@ -1215,7 +1232,7 @@ private fun AppleLiquidBottomDock(
                                     isCenterHome -> 1.01f
                                     else -> 0.97f
                                 },
-                                animationSpec = DockItemScaleSpring,
+                                animationSpec = spring(dampingRatio = 0.66f, stiffness = 400f),
                                 label = "capsuleItemScale"
                             )
                             val tintAlpha by animateFloatAsState(
@@ -1342,7 +1359,7 @@ private fun AppleLiquidBottomDock(
         val orbFullGlass = isGridOpen || isExternalModuleActive
         val orbScale by animateFloatAsState(
             targetValue = if (isGridOpen) 1.06f else 1f,
-            animationSpec = DockOrbScaleSpring,
+            animationSpec = spring(dampingRatio = 0.62f, stiffness = 380f),
             label = "modulesOrbScale"
         )
         val orbAccent = when {
@@ -1377,9 +1394,11 @@ private fun AppleLiquidBottomDock(
                         }
                     },
                     highlight = {
-                        if (orbFullGlass) DockOrbHighlightActive else DockClearHighlight
+                        Highlight.Default.copy(
+                            alpha = if (orbFullGlass) 0.72f else LiquidGlassTokens.ClearGlass.highlightAlpha
+                        )
                     },
-                    shadow = { DockClearShadow },
+                    shadow = { Shadow(alpha = LiquidGlassTokens.ClearGlass.shadowAlpha) },
                     onDrawSurface = {
                         @Suppress("UNUSED_VARIABLE")
                         val scrollTick = contentTickState?.value ?: 0
@@ -1414,22 +1433,24 @@ private fun AppleLiquidBottomDock(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (isGridOpen) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .drawWithCache {
-                                val strokeW = 2.dp.toPx()
-                                val pad = size.minDimension * 0.22f
-                                val tl = Offset(pad, pad)
-                                val br = Offset(size.width - pad, size.height - pad)
-                                val tr = Offset(size.width - pad, pad)
-                                val bl = Offset(pad, size.height - pad)
-                                onDrawBehind {
-                                    drawLine(Color.White, tl, br, strokeWidth = strokeW, cap = StrokeCap.Round)
-                                    drawLine(Color.White, tr, bl, strokeWidth = strokeW, cap = StrokeCap.Round)
-                                }
-                            }
-                    )
+                    Canvas(modifier = Modifier.size(18.dp)) {
+                        val s = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                        val pad = size.minDimension * 0.22f
+                        drawLine(
+                            Color.White,
+                            Offset(pad, pad),
+                            Offset(size.width - pad, size.height - pad),
+                            strokeWidth = s.width,
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            Color.White,
+                            Offset(size.width - pad, pad),
+                            Offset(pad, size.height - pad),
+                            strokeWidth = s.width,
+                            cap = StrokeCap.Round
+                        )
+                    }
                 } else {
                     TabVectorIcon(
                         tab = if (isExternalModuleActive) selectedTab else HomeTab.MODULES,
@@ -1590,7 +1611,6 @@ private fun AllModulesGlassGrid(
 
     val sheetCorner = 28.dp
     val sheetPadding = 14.dp
-    val sheetShape = remember { RoundedCornerShape(sheetCorner) }
     val cardCorner = LiquidGlassTokens.concentricRadius(sheetCorner, sheetPadding)
     val badgeCorner = LiquidGlassTokens.concentricRadius(cardCorner, 10.dp)
 
@@ -1621,7 +1641,7 @@ private fun AllModulesGlassGrid(
             .fillMaxWidth()
             .widthIn(max = 408.dp),
         token = LiquidGlassTokens.FrostedSheetGlass,
-        shape = sheetShape,
+        shape = RoundedCornerShape(sheetCorner),
         contentAlignment = Alignment.TopStart
     ) {
         Column(
@@ -1663,7 +1683,10 @@ private fun AllModulesGlassGrid(
                     cardCorner = cardCorner,
                     badgeCorner = badgeCorner,
                     statusProvider = ::statusFor,
-                    onSelect = onSelect
+                    onSelect = { target ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(target)
+                    }
                 )
             }
 
@@ -1676,7 +1699,10 @@ private fun AllModulesGlassGrid(
                     cardCorner = cardCorner,
                     badgeCorner = badgeCorner,
                     statusProvider = ::statusFor,
-                    onSelect = onSelect
+                    onSelect = { target ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect(target)
+                    }
                 )
             }
         }
@@ -1694,9 +1720,6 @@ private fun ModuleSectionGrid(
     statusProvider: (HomeTab) -> String,
     onSelect: (HomeTab) -> Unit
 ) {
-    val cardShape = remember(cardCorner) { RoundedCornerShape(cardCorner) }
-    val badgeShape = remember(badgeCorner) { RoundedCornerShape(badgeCorner) }
-    val rows = remember(items) { items.chunked(2) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = header,
@@ -1706,76 +1729,74 @@ private fun ModuleSectionGrid(
             letterSpacing = 0.6.sp,
             modifier = Modifier.padding(horizontal = 4.dp)
         )
-        rows.forEach { rowItems ->
+        items.chunked(2).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 rowItems.forEach { tab ->
-                    key(tab) {
-                        val isSelected = tab == selectedTab
-                        val isOnIsland = activeIslandModuleId == tab.id
-                        LiquidGlassSurface(
-                            modifier = Modifier.weight(1f),
-                            token = LiquidGlassTokens.ClearGlass,
-                            shape = cardShape,
-                            tintColor = when {
-                                isSelected -> tab.accentColor.copy(alpha = 0.22f)
-                                else -> Color.White.copy(alpha = 0.06f)
-                            },
-                            backdropEffectsEnabled = false,
-                            onClick = { onSelect(tab) }
+                    val isSelected = tab == selectedTab
+                    val isOnIsland = activeIslandModuleId == tab.id
+                    LiquidGlassSurface(
+                        modifier = Modifier.weight(1f),
+                        token = LiquidGlassTokens.ClearGlass,
+                        shape = RoundedCornerShape(cardCorner),
+                        tintColor = when {
+                            isSelected -> tab.accentColor.copy(alpha = 0.22f)
+                            else -> Color.White.copy(alpha = 0.06f)
+                        },
+                        backdropEffectsEnabled = false,
+                        onClick = { onSelect(tab) }
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 11.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 11.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(badgeCorner))
+                                        .background(tab.accentColor.copy(alpha = 0.24f)),
+                                    contentAlignment = Alignment.Center
                                 ) {
+                                    TabVectorIcon(
+                                        tab = tab,
+                                        color = tab.accentColor,
+                                        sizeDp = 16f
+                                    )
+                                }
+                                if (isOnIsland || isSelected) {
                                     Box(
                                         modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(badgeShape)
-                                            .background(tab.accentColor.copy(alpha = 0.24f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        TabVectorIcon(
-                                            tab = tab,
-                                            color = tab.accentColor,
-                                            sizeDp = 16f
-                                        )
-                                    }
-                                    if (isOnIsland || isSelected) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(if (isOnIsland) Color(0xFF34C759) else Color.White)
-                                        )
-                                    }
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                    Text(
-                                        text = tab.label,
-                                        color = Color.White,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = statusProvider(tab),
-                                        color = Color.White.copy(alpha = 0.56f),
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isOnIsland) Color(0xFF34C759) else Color.White)
                                     )
                                 }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = tab.label,
+                                    color = Color.White,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = statusProvider(tab),
+                                    color = Color.White.copy(alpha = 0.56f),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

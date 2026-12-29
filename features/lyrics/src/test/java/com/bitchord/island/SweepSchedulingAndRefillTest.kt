@@ -280,4 +280,123 @@ class SweepSchedulingAndRefillTest {
         assertEquals("lastTriggeredSliceWakeupMs deve ora essere consumato", sliceWakeup, lastTriggeredSliceWakeupMs)
         assertEquals("sliceStageEpoch deve avanzare a 2", 2, sliceStageEpoch)
     }
+
+    @Test
+    fun earlyDimBarrierBefore1800Ms_refillsBeforeFirstDimSliceWithoutSkipping() {
+        val effectivePosMs = 30_000L
+
+        // Barriera dim a +1350ms (< MIN_NOTIFY_INTERVAL_MS = 1800ms):
+        // il refill DEVE scattare prima di firstDimSliceStartMs - 150ms, mai clampato a +1800ms.
+        val firstDimEarly = effectivePosMs + 1_350L
+        val lastSchedEndEarly = effectivePosMs + 1_450L
+        val wakeupEarly = HyperIslandNotifier.computeEarlyRefillWakeupFromStage(
+            effectiveLyricPosMs = effectivePosMs,
+            firstDimSliceStartMs = firstDimEarly,
+            lastScheduledSliceEndMs = lastSchedEndEarly
+        )
+        assertTrue(
+            "Wakeup deve precedere firstDimSliceStartMs - 150ms: wakeup=$wakeupEarly, limit=${firstDimEarly - 150L}",
+            wakeupEarly <= firstDimEarly - 150L
+        )
+        assertTrue(
+            "Wakeup non deve essere clampato a MIN_NOTIFY_INTERVAL_MS (1800ms): wakeup=$wakeupEarly",
+            wakeupEarly < effectivePosMs + HyperIslandNotifier.MIN_NOTIFY_INTERVAL_MS
+        )
+        assertEquals(
+            effectivePosMs + 1_350L - HyperIslandNotifier.SLICE_REFILL_LEAD_MS,
+            wakeupEarly
+        )
+
+        // Barriera dim molto vicina (+900ms): rispetta comunque il floor di sicurezza SLICE_REFILL_COOLDOWN_MS (600ms)
+        // restando prima di firstDimSliceStartMs - 150ms (+750ms).
+        val firstDimVeryClose = effectivePosMs + 900L
+        val wakeupClose = HyperIslandNotifier.computeEarlyRefillWakeupFromStage(
+            effectiveLyricPosMs = effectivePosMs,
+            firstDimSliceStartMs = firstDimVeryClose,
+            lastScheduledSliceEndMs = effectivePosMs + 950L
+        )
+        assertEquals(effectivePosMs + HyperIslandNotifier.SLICE_REFILL_COOLDOWN_MS, wakeupClose)
+        assertTrue("Wakeup deve restare < firstDim - 150ms", wakeupClose <= firstDimVeryClose - 150L)
+    }
+
+    @Test
+    fun denseTwoRowLine_minimizesDriftAcrossRow0ToRow1WhilePreservingStrictMonotonicity() {
+        // Strofa densa su 2 righe (3 slice su row0, 3 slice su row1) con durate reali ~340..400ms
+        val lineStartMs = 40_000L
+        val slices = listOf(
+            LyricIslandBitmapRenderer.PixelSegment(0, 100, 40_000L, 40_380L, isHeld = false),
+            LyricIslandBitmapRenderer.PixelSegment(100, 200, 40_400L, 40_750L, isHeld = false),
+            LyricIslandBitmapRenderer.PixelSegment(200, 300, 40_770L, 41_120L, isHeld = false),
+            // row1
+            LyricIslandBitmapRenderer.PixelSegment(0, 100, 41_150L, 41_520L, isHeld = false),
+            LyricIslandBitmapRenderer.PixelSegment(100, 200, 41_540L, 41_920L, isHeld = false),
+            LyricIslandBitmapRenderer.PixelSegment(200, 300, 41_950L, 42_500L, isHeld = false)
+        )
+        val lineEndMs = 42_500L
+        val maxReachable = LyricSweepLayoutRegistry.MAX_REACHABLE_PRE_SCHEDULE_DELAY_MS
+
+        var lastEndOffsetMs = 0L
+        val scheduled = mutableListOf<LyricSweepLayoutRegistry.ScheduledSlice>()
+
+        for (i in slices.indices) {
+            val s = slices[i]
+            val nextStart = if (i + 1 < slices.size) slices[i + 1].startMs else lineEndMs
+            val delayMs = (s.startMs - lineStartMs).coerceAtLeast(0L)
+            val durMs = (s.endMs - s.startMs).coerceAtLeast(150L)
+            val sel = LyricSweepLayoutRegistry.selectBoundedSliceLayout(
+                delayMs = delayMs,
+                durMs = durMs,
+                minDelayMs = if (i == 0) 0L else lastEndOffsetMs,
+                rawTargetEndOffsetMs = nextStart - lineStartMs,
+                rawLineEndOffsetMs = lineEndMs - lineStartMs,
+                isHeld = s.isHeld,
+                maxDelayMs = maxReachable,
+                isLastSlice = i == slices.lastIndex
+            )
+            assertTrue("Slice $i deve restare schedulabile senza barriera dim prematura", sel.isSchedulable)
+            scheduled.add(sel)
+            lastEndOffsetMs = maxOf(lastEndOffsetMs, sel.chosenDelayMs + sel.chosenDurMs)
+        }
+
+        // Monotonicità stretta e zero sovrapposizioni oltre tolleranza
+        for (i in 1 until scheduled.size) {
+            val prev = scheduled[i - 1]
+            val curr = scheduled[i]
+            assertTrue(
+                "chosenDelayMs deve crescere strettamente: prev=${prev.chosenDelayMs}, curr=${curr.chosenDelayMs}",
+                curr.chosenDelayMs > prev.chosenDelayMs
+            )
+            val prevEnd = prev.chosenDelayMs + prev.chosenDurMs
+            assertTrue(
+                "Overlap oltre tolleranza 35ms: prevEnd=$prevEnd, currDelay=${curr.chosenDelayMs}",
+                curr.chosenDelayMs >= prevEnd - LyricSweepLayoutRegistry.NON_LAST_SLICE_OVERLAP_TOLERANCE_MS
+            )
+        }
+
+        // Deriva contenuta al passaggio row0 -> row1 (slice index 3, idealStart = 1150ms)
+        val row0LastEnd = scheduled[2].chosenDelayMs + scheduled[2].chosenDurMs
+        val row1FirstDelay = scheduled[3].chosenDelayMs
+        assertTrue(
+            "row1 non deve partire prima della fine di row0",
+            row1FirstDelay >= row0LastEnd - LyricSweepLayoutRegistry.NON_LAST_SLICE_OVERLAP_TOLERANCE_MS
+        )
+        val row1DriftMs = row1FirstDelay - (slices[3].startMs - lineStartMs)
+        assertTrue(
+            "Deriva al passaggio row0->row1 deve restare contenuta (<= 250ms), era ${row1DriftMs}ms",
+            row1DriftMs <= 250L
+        )
+
+        // Preset rapido d0_t150 usato correttamente per slice iniziale breve
+        val shortFirst = LyricSweepLayoutRegistry.selectBoundedSliceLayout(
+            delayMs = 0L,
+            durMs = 180L,
+            minDelayMs = 0L,
+            rawTargetEndOffsetMs = 220L,
+            rawLineEndOffsetMs = 2_000L,
+            isHeld = false,
+            isLastSlice = false
+        )
+        assertEquals(0L, shortFirst.chosenDelayMs)
+        assertEquals(150L, shortFirst.chosenDurMs)
+    }
 }

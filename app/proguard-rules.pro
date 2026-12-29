@@ -44,6 +44,7 @@
 -keep public class * extends android.service.notification.NotificationListenerService
 -keep public class * extends android.accessibilityservice.AccessibilityService
 -keep public class * extends android.service.media.MediaBrowserService
+-keep public class * extends android.content.ContentProvider
 -keep public class com.dynamiccore.** extends android.app.Service
 -keep public class com.dynamiccore.** extends android.content.BroadcastReceiver
 -keep public class com.bitchord.** extends android.content.BroadcastReceiver

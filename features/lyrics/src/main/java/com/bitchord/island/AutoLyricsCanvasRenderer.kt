@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -30,21 +31,29 @@ class AutoLyricsCanvasRenderer(
     private val context: Context = context.applicationContext
 
     companion object {
-        private const val SIZE = 360
-        private const val HORIZONTAL_MARGIN = 32f
-        private const val SAFE_TOP = 36f
-        private const val SAFE_BOTTOM = 324f
+        private const val BASE_SIZE = 360f
+        private const val BADGE_TEXT = "LIVE LYRICS"
         private const val COMFORTAA_VAR_URL =
             "https://raw.githubusercontent.com/google/fonts/main/ofl/comfortaa/Comfortaa%5Bwght%5D.ttf"
         private const val COMFORTAA_FALLBACK_URL =
             "https://fonts.gstatic.com/s/comfortaa/v47/1Pt_g8LJRfWJmhDAuUsSQamb1W0lwk4S4Y_LPrQVIT9c2c8.ttf"
 
+        private data class LayoutTier(
+            val currSize: Float,
+            val adjSize: Float,
+            val next2Size: Float,
+            val includePrev: Boolean,
+            val includeNext1: Boolean,
+            val includeNext2: Boolean
+        )
+
         private val LAYOUT_TIERS = listOf(
-            Triple(29f, 17f, true),
-            Triple(25f, 15f, true),
-            Triple(22f, 14f, true),
-            Triple(24f, 15f, false),
-            Triple(20f, 13f, false)
+            LayoutTier(21.5f, 15.5f, 14.0f, includePrev = true, includeNext1 = true, includeNext2 = true),
+            LayoutTier(19.0f, 14.0f, 12.8f, includePrev = true, includeNext1 = true, includeNext2 = true),
+            LayoutTier(17.0f, 12.8f, 11.8f, includePrev = true, includeNext1 = true, includeNext2 = true),
+            LayoutTier(18.5f, 13.8f, 12.5f, includePrev = true, includeNext1 = true, includeNext2 = false),
+            LayoutTier(17.5f, 13.5f, 12.0f, includePrev = false, includeNext1 = true, includeNext2 = false),
+            LayoutTier(16.0f, 12.5f, 11.5f, includePrev = false, includeNext1 = false, includeNext2 = false)
         )
     }
 
@@ -57,7 +66,6 @@ class AutoLyricsCanvasRenderer(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val fullDstRect = RectF(0f, 0f, SIZE.toFloat(), SIZE.toFloat())
 
     @Volatile
     private var comfortaaRegular: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -67,6 +75,8 @@ class AutoLyricsCanvasRenderer(
 
     private var cachedCoverRef: Bitmap? = null
     private var cachedAccent: Int = 0
+    private var cachedSizePx: Int = 0
+    private var cachedDarkMode: Boolean = true
     private var cachedBackground: Bitmap? = null
 
     init {
@@ -157,37 +167,54 @@ class AutoLyricsCanvasRenderer(
         mainHandler.removeCallbacksAndMessages(null)
         cachedCoverRef = null
         cachedAccent = 0
+        cachedSizePx = 0
         cachedBackground = null
     }
 
     @Synchronized
-    fun render(state: AutoLyricsState): Bitmap {
+    fun render(
+        state: AutoLyricsState,
+        targetSizePx: Int = AutoLyricsAutoPolicy.DEFAULT_ART_SIZE_PX,
+        isDarkMode: Boolean = true
+    ): Bitmap {
+        val insets = AutoLyricsAutoPolicy.computeSquareSafeInsets(targetSizePx)
+        val sizePx = insets.sizePx
+        val scale = sizePx / BASE_SIZE
         val accentColor = boostAccentForCar(state.palette.accent.toArgb())
-        val bg = getOrCreateBackground(state.cover, accentColor)
-        // RGB_565 dimezza RAM e peso sul Binder (~819 KB invece di ~1,64 MB)
-        val output = bg.copy(Bitmap.Config.RGB_565, true)
+        val theme = AutoLyricsAutoPolicy.resolveThemeSpec(isDarkMode, accentColor)
+        val bg = getOrCreateBackground(state.cover, accentColor, sizePx, theme)
+        val output = bg.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(output)
 
-        val usableWidth = (SIZE - HORIZONTAL_MARGIN * 2f).toInt()
-        val currText = state.curr.ifBlank {
-            if (!state.isPlaying) "In pausa" else "• • •"
+        // Compact LIVE LYRICS pill badge at top of safe area
+        val badgeBottomY = drawLiveLyricsBadge(canvas, insets, scale, theme)
+        val lyricsTopY = badgeBottomY + 12f * scale
+        val lyricsBottomY = sizePx - insets.bottomMargin
+        val lyricsSafeHeight = (lyricsBottomY - lyricsTopY).coerceAtLeast(1f)
+
+        val usableWidth = insets.usableWidth
+        val rawCurr = state.curr.trim()
+        val currText = when {
+            rawCurr.isNotEmpty() -> AutoLyricsAutoPolicy.formatActiveLineWithIndicator(rawCurr)
+            !state.isPlaying -> "In pausa"
+            else -> "• • •"
         }
 
         val regularFont = comfortaaRegular
         val boldFont = comfortaaBold
-        val accentShadow = Color.argb(
-            210,
-            Color.red(accentColor),
-            Color.green(accentColor),
-            Color.blue(accentColor)
-        )
-        val darkShadow = Color.argb(210, 0, 0, 0)
+        val lineGap = 10f * scale
 
-        fun buildSpecs(currSize: Float, adjSize: Float, includeNeighbors: Boolean): List<LineSpec> {
-            val list = ArrayList<LineSpec>(2)
-            list.add(LineSpec(currText, currSize, Color.WHITE, true))
-            if (includeNeighbors && state.next1.isNotBlank()) {
-                list.add(LineSpec(state.next1, adjSize, Color.argb(180, 255, 255, 255), false))
+        fun buildSpecs(tier: LayoutTier): List<LineSpec> {
+            val list = ArrayList<LineSpec>(4)
+            if (tier.includePrev && state.prev1.isNotBlank()) {
+                list.add(LineSpec(state.prev1.trim(), tier.adjSize * scale, theme.secondaryTextColor, false))
+            }
+            list.add(LineSpec(currText, tier.currSize * scale, theme.primaryTextColor, true))
+            if (tier.includeNext1 && state.next1.isNotBlank()) {
+                list.add(LineSpec(state.next1.trim(), tier.adjSize * scale, theme.secondaryTextColor, false))
+            }
+            if (tier.includeNext2 && state.next2.isNotBlank()) {
+                list.add(LineSpec(state.next2.trim(), tier.next2Size * scale, theme.tertiaryTextColor, false))
             }
             return list
         }
@@ -199,16 +226,17 @@ class AutoLyricsCanvasRenderer(
                     color = spec.color
                     typeface = if (spec.isCurrent) boldFont else regularFont
                     if (spec.isCurrent) {
-                        setShadowLayer(8f, 0f, 2f, Color.argb(220, 0, 0, 0))
+                        setShadowLayer(7f * scale, 0f, 2f * scale, theme.primaryShadowColor)
                     } else {
-                        setShadowLayer(4f, 0f, 1f, darkShadow)
+                        setShadowLayer(3.5f * scale, 0f, 1f * scale, theme.secondaryShadowColor)
                     }
                 }
                 StaticLayout.Builder
                     .obtain(spec.text, 0, spec.text.length, paint, usableWidth)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                     .setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED)
                     .setIncludePad(false)
+                    .setMaxLines(if (spec.isCurrent) 3 else 2)
                     .setLineSpacing(0f, 1.08f)
                     .build()
             }
@@ -218,7 +246,7 @@ class AutoLyricsCanvasRenderer(
             var total = 0f
             for (i in layouts.indices) {
                 total += layouts[i].height
-                if (i < layouts.lastIndex) total += 12f
+                if (i < layouts.lastIndex) total += lineGap
             }
             return total
         }
@@ -233,61 +261,160 @@ class AutoLyricsCanvasRenderer(
             return true
         }
 
-        val safeHeight = SAFE_BOTTOM - SAFE_TOP
         var chosenLayouts: List<StaticLayout>? = null
-        for ((currSize, adjSize, includeNeighbors) in LAYOUT_TIERS) {
-            val candidate = makeLayouts(buildSpecs(currSize, adjSize, includeNeighbors))
+        for (tier in LAYOUT_TIERS) {
+            val candidate = makeLayouts(buildSpecs(tier))
             chosenLayouts = candidate
-            if (fitsCleanly(candidate, safeHeight)) {
+            if (fitsCleanly(candidate, lyricsSafeHeight)) {
                 break
             }
         }
 
         val layouts = chosenLayouts ?: return output
         val blockHeight = totalHeight(layouts)
-        var y = SAFE_TOP + ((safeHeight - blockHeight) / 2f).coerceAtLeast(0f)
+        var y = lyricsTopY + ((lyricsSafeHeight - blockHeight) / 2f).coerceAtLeast(0f)
 
         for (i in layouts.indices) {
             val layout = layouts[i]
             canvas.save()
-            canvas.translate(HORIZONTAL_MARGIN, y)
+            canvas.translate(insets.horizontalMargin, y)
             layout.draw(canvas)
             canvas.restore()
             y += layout.height
             if (i < layouts.lastIndex) {
-                y += 12f
+                y += lineGap
             }
         }
 
         return output
     }
 
-    private fun getOrCreateBackground(cover: Bitmap?, accentColor: Int): Bitmap {
+    private fun drawLiveLyricsBadge(
+        canvas: Canvas,
+        insets: AutoLyricsAutoPolicy.SquareSafeInsets,
+        scale: Float,
+        theme: AutoLyricsAutoPolicy.ThemeSpec
+    ): Float {
+        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 9.5f * scale
+            color = theme.badgeTextColor
+            typeface = comfortaaBold
+            letterSpacing = 0.08f
+        }
+        val textWidth = textPaint.measureText(BADGE_TEXT)
+        val fm = textPaint.fontMetrics
+        val textHeight = fm.descent - fm.ascent
+        val padH = 9f * scale
+        val padV = 4.5f * scale
+        val pillWidth = textWidth + padH * 2f
+        val pillHeight = textHeight + padV * 2f
+        val left = insets.horizontalMargin
+        val top = insets.topMargin
+        val rect = RectF(left, top, left + pillWidth, top + pillHeight)
+        val radius = pillHeight / 2f
+
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.badgeBgColor
+            style = Paint.Style.FILL
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.badgeBorderColor
+            style = Paint.Style.STROKE
+            strokeWidth = 1f * scale
+        }
+        canvas.drawRoundRect(rect, radius, radius, fillPaint)
+        canvas.drawRoundRect(rect, radius, radius, strokePaint)
+
+        val baseline = top + padV - fm.ascent
+        canvas.drawText(BADGE_TEXT, left + padH, baseline, textPaint)
+        return rect.bottom
+    }
+
+    fun createCompactFallbackBitmap(
+        fullArt: Bitmap,
+        fallbackSizePx: Int = AutoLyricsAutoPolicy.FALLBACK_INLINE_ART_SIZE_PX
+    ): Bitmap {
+        if (fullArt.width <= fallbackSizePx && fullArt.height <= fallbackSizePx) {
+            return fullArt
+        }
+        return Bitmap.createScaledBitmap(fullArt, fallbackSizePx, fallbackSizePx, true)
+    }
+
+    private fun getOrCreateBackground(
+        cover: Bitmap?,
+        accentColor: Int,
+        sizePx: Int,
+        theme: AutoLyricsAutoPolicy.ThemeSpec
+    ): Bitmap {
         val existing = cachedBackground
-        if (existing != null && cachedCoverRef === cover && cachedAccent == accentColor) {
+        if (
+            existing != null &&
+            cachedCoverRef === cover &&
+            cachedAccent == accentColor &&
+            cachedSizePx == sizePx &&
+            cachedDarkMode == theme.isDarkMode
+        ) {
             return existing
         }
 
-        val bmp = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.RGB_565)
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(Color.TRANSPARENT)
         val canvas = Canvas(bmp)
+        val sizeF = sizePx.toFloat()
+        val fullDstRect = RectF(0f, 0f, sizeF, sizeF)
 
-        val darkTop = Color.rgb(
-            (Color.red(accentColor) * 0.22f).toInt().coerceIn(16, 56),
-            (Color.green(accentColor) * 0.22f).toInt().coerceIn(16, 56),
-            (Color.blue(accentColor) * 0.26f).toInt().coerceIn(22, 68)
-        )
-        val bgGradient = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f,
-                0f,
-                0f,
-                SIZE.toFloat(),
-                intArrayOf(darkTop, Color.rgb(14, 15, 22), Color.rgb(8, 9, 14)),
-                floatArrayOf(0f, 0.56f, 1f),
-                Shader.TileMode.CLAMP
-            )
+        val extracted = AlbumPaletteExtractor.extract(cover)
+
+        if (theme.isDarkMode) {
+            val primaryColor = extracted?.bgColor1 ?: theme.bgTopColor
+            val secondaryColor = extracted?.bgColor2 ?: theme.bgMidColor
+
+            val baseGradient = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f,
+                    0f,
+                    sizeF,
+                    sizeF,
+                    intArrayOf(
+                        blendTowardsDark(primaryColor, 0.35f),
+                        blendTowardsDark(secondaryColor, 0.56f),
+                        theme.bgBottomColor
+                    ),
+                    floatArrayOf(0f, 0.56f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(fullDstRect, baseGradient)
+
+            val radialBloom = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    sizeF * 0.24f,
+                    sizeF * 0.20f,
+                    sizeF * 0.85f,
+                    intArrayOf(
+                        Color.argb(138, Color.red(primaryColor), Color.green(primaryColor), Color.blue(primaryColor)),
+                        Color.argb(48, Color.red(secondaryColor), Color.green(secondaryColor), Color.blue(secondaryColor)),
+                        Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.52f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(fullDstRect, radialBloom)
+        } else {
+            val bgGradient = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    0f,
+                    0f,
+                    sizeF,
+                    sizeF,
+                    intArrayOf(theme.bgTopColor, theme.bgMidColor, theme.bgBottomColor),
+                    floatArrayOf(0f, 0.56f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(fullDstRect, bgGradient)
         }
-        canvas.drawRect(0f, 0f, SIZE.toFloat(), SIZE.toFloat(), bgGradient)
 
         if (cover != null && !cover.isRecycled && cover.width > 0 && cover.height > 0) {
             val minDim = min(cover.width, cover.height)
@@ -297,32 +424,43 @@ class AutoLyricsCanvasRenderer(
             val tiny = Bitmap.createBitmap(44, 44, Bitmap.Config.ARGB_8888)
             Canvas(tiny).drawBitmap(cover, srcRect, RectF(0f, 0f, 44f, 44f), imgPaint)
             val blurred = Bitmap.createScaledBitmap(tiny, 22, 22, true)
-            if (!tiny.isRecycled) tiny.recycle()
-            canvas.drawBitmap(blurred, null, fullDstRect, imgPaint)
-            if (blurred !== tiny && !blurred.isRecycled) blurred.recycle()
+            val coverOverlayPaint = Paint(imgPaint).apply {
+                alpha = if (theme.isDarkMode) 115 else 72
+            }
+            canvas.drawBitmap(blurred, null, fullDstRect, coverOverlayPaint)
 
             val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     0f,
                     0f,
                     0f,
-                    SIZE.toFloat(),
+                    sizeF,
                     intArrayOf(
-                        Color.argb(182, 8, 9, 14),
-                        Color.argb(182, 8, 9, 14),
-                        Color.argb(215, 6, 7, 11)
+                        theme.coverScrimTop,
+                        theme.coverScrimMid,
+                        theme.coverScrimBottom
                     ),
-                    floatArrayOf(0f, 0.70f, 1f),
+                    floatArrayOf(0f, 0.65f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
-            canvas.drawRect(0f, 0f, SIZE.toFloat(), SIZE.toFloat(), scrimPaint)
+            canvas.drawRect(fullDstRect, scrimPaint)
         }
 
         cachedCoverRef = cover
         cachedAccent = accentColor
+        cachedSizePx = sizePx
+        cachedDarkMode = theme.isDarkMode
         cachedBackground = bmp
         return bmp
+    }
+
+    private fun blendTowardsDark(color: Int, darkWeight: Float): Int {
+        val keep = (1f - darkWeight).coerceIn(0f, 1f)
+        val r = (Color.red(color) * keep + 10f * darkWeight).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) * keep + 11f * darkWeight).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) * keep + 16f * darkWeight).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
     }
 
     private fun boostAccentForCar(color: Int): Int {

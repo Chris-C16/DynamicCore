@@ -30,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -142,13 +141,6 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
         }
     }
 
-    val primaryModuleIds = remember(enabledModules) {
-        listOf("lyrics", "football", "weather", "anti-reels").filter { it in enabledModules }
-    }
-    val routineModuleIds = remember(enabledModules) {
-        listOf("location", "water", "tracker").filter { it in enabledModules }
-    }
-
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
 
@@ -245,7 +237,10 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
                             accentTintColor = heroAccent.copy(alpha = 0.18f),
                             contentAlignment = Alignment.TopStart,
                             onClick = if (state.selectedModuleId.isNotBlank()) {
-                                { onNavigate(moduleRouteId(state.selectedModuleId)) }
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onNavigate(moduleRouteId(state.selectedModuleId))
+                                }
                             } else {
                                 null
                             }
@@ -316,6 +311,7 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
                                             shape = CircleShape,
                                             pressedScale = 0.90f,
                                             onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 val next = state.modules[(selectedIndex + 1) % state.modules.size]
                                                 HyperIslandNotificationRouter.shared.switchToModule(next)
                                             }
@@ -360,6 +356,11 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
 
                 // GUIDA FUTURI MODULI (Hub): inserisci l'ID in `primaryModuleIds` (moduli live/core)
                 // oppure in `routineModuleIds` (moduli di utilità/routine) e aggiungi la relativa card in HubModuleEntry().
+                val primaryModuleIds = listOf("lyrics", "football", "weather", "anti-reels")
+                    .filter { it in enabledModules }
+                val routineModuleIds = listOf("location", "water", "tracker")
+                    .filter { it in enabledModules }
+
                 if (primaryModuleIds.isEmpty() && routineModuleIds.isEmpty()) {
                     item(key = "hub_modules_empty") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -405,23 +406,21 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     primaryModuleIds.forEach { id ->
-                                        key(id) {
-                                            HubModuleEntry(
-                                                id = id,
-                                                state = state,
-                                                isNotificationPosted = isNotificationPosted,
-                                                title = title,
-                                                artist = artist,
-                                                playing = playing,
-                                                activeMatch = activeMatch,
-                                                location = location,
-                                                weatherState = weatherState,
-                                                currentWaterSnapshot = currentWaterSnapshot,
-                                                trackerState = trackerState,
-                                                antiReelsState = antiReelsState,
-                                                onNavigate = onNavigate
-                                            )
-                                        }
+                                        HubModuleEntry(
+                                            id = id,
+                                            state = state,
+                                            isNotificationPosted = isNotificationPosted,
+                                            title = title,
+                                            artist = artist,
+                                            playing = playing,
+                                            activeMatch = activeMatch,
+                                            location = location,
+                                            weatherState = weatherState,
+                                            currentWaterSnapshot = currentWaterSnapshot,
+                                            trackerState = trackerState,
+                                            antiReelsState = antiReelsState,
+                                            onNavigate = onNavigate
+                                        )
                                     }
                                 }
                             }
@@ -441,23 +440,21 @@ fun HubScreen(onNavigate: (String) -> Unit, onOpenSettings: () -> Unit) {
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     routineModuleIds.forEach { id ->
-                                        key(id) {
-                                            HubModuleEntry(
-                                                id = id,
-                                                state = state,
-                                                isNotificationPosted = isNotificationPosted,
-                                                title = title,
-                                                artist = artist,
-                                                playing = playing,
-                                                activeMatch = activeMatch,
-                                                location = location,
-                                                weatherState = weatherState,
-                                                currentWaterSnapshot = currentWaterSnapshot,
-                                                trackerState = trackerState,
-                                                antiReelsState = antiReelsState,
-                                                onNavigate = onNavigate
-                                            )
-                                        }
+                                        HubModuleEntry(
+                                            id = id,
+                                            state = state,
+                                            isNotificationPosted = isNotificationPosted,
+                                            title = title,
+                                            artist = artist,
+                                            playing = playing,
+                                            activeMatch = activeMatch,
+                                            location = location,
+                                            weatherState = weatherState,
+                                            currentWaterSnapshot = currentWaterSnapshot,
+                                            trackerState = trackerState,
+                                            antiReelsState = antiReelsState,
+                                            onNavigate = onNavigate
+                                        )
                                     }
                                 }
                             }
@@ -486,6 +483,7 @@ private fun HubModuleEntry(
     antiReelsState: AntiReelsState,
     onNavigate: (String) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     when (id) {
         "lyrics" -> HubModuleCard(
             iconBg = HubMusicBrush,
@@ -496,7 +494,10 @@ private fun HubModuleEntry(
             trailingBadge = if (playing) "LIVE" else null,
             trailingColor = Color(0xFFFF375F),
             detail = artist.takeIf(String::isNotBlank) ?: "Testi sincronizzati",
-            onClick = { onNavigate("music") }
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onNavigate("music")
+            }
         )
         "football" -> HubModuleCard(
             iconBg = HubFootballBrush,
@@ -508,7 +509,10 @@ private fun HubModuleEntry(
             trailingColor = Color(0xFF34C759),
             detail = activeMatch?.let { "${it.competitionName} · ${it.latestEventSummary()}" }
                 ?: "Diretta, Flashscore e simulatore",
-            onClick = { onNavigate("football") }
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onNavigate("football")
+            }
         )
         "location" -> {
             val locationRunning = LocationPollingService.isRunning
@@ -522,7 +526,10 @@ private fun HubModuleEntry(
                 trailingBadge = if (locationRunning) "ATTIVO" else null,
                 trailingColor = Color(0xFF60A5FA),
                 detail = if (locationRunning) "Geofencing locale attivo" else "Monitoraggio in pausa",
-                onClick = { onNavigate("location") }
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onNavigate("location")
+                }
             )
         }
         "weather" -> {
@@ -552,7 +559,10 @@ private fun HubModuleEntry(
                     w.isRainImminent -> "${w.locationLabel} · Pioggia tra ${w.imminentRainInMinutes ?: 30} min"
                     else -> "${w.locationLabel} · Asciutto nei prossimi 60 min"
                 },
-                onClick = { onNavigate("weather") }
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onNavigate("weather")
+                }
             )
         }
         "water" -> HubModuleCard(
@@ -568,7 +578,10 @@ private fun HubModuleEntry(
             } else {
                 "Promemoria in pausa"
             },
-            onClick = { onNavigate("water") }
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onNavigate("water")
+            }
         )
         "tracker" -> {
             val isTrackerLive = state.selectedModuleId == "tracker" && isNotificationPosted
@@ -591,7 +604,10 @@ private fun HubModuleEntry(
                 },
                 trailingColor = if (isTrackerLive) Color(0xFF34C759) else Color(0xFFA78BFA),
                 detail = "Passo +${trackerState.step}",
-                onClick = { onNavigate("tracker") }
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onNavigate("tracker")
+                }
             )
         }
         "anti-reels" -> HubModuleCard(
@@ -614,7 +630,10 @@ private fun HubModuleEntry(
             detail = antiReelsState.lastBlockedApp.takeIf(String::isNotBlank)?.let {
                 "Ultimo blocco · ${AntiReelsPreferences.appLabel(it)}"
             } ?: "Instagram · YouTube · Facebook · TikTok",
-            onClick = { onNavigate("anti-reels") }
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onNavigate("anti-reels")
+            }
         )
     }
 }

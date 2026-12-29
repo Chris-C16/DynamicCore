@@ -33,6 +33,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import android.view.KeyEvent
+import androidx.compose.ui.graphics.toArgb
 import com.dynamiccore.core.DynamicCoreControlStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -856,7 +857,10 @@ open class BitChordListenerService : NotificationListenerService() {
         LyricsPlaybackStore.audioCodecBadge.value = ""
         LyricsPlaybackStore.audioSpecBadge.value = ""
         LyricsPlaybackStore.isPlaying.value = false
+        stopAutoScreenOffTicker()
+        lastAutoStateKey = ""
         AutoLyricsBridge.clear()
+        AutoLyricsWidgetProvider.onLyricsStateUpdated(applicationContext, null)
         wearBridge.clearTrack()
         hidePhoneNotificationOnly()
     }
@@ -884,6 +888,7 @@ open class BitChordListenerService : NotificationListenerService() {
                     val wokeFromScreenOff = !isScreenInteractive || hadScreenOffSinceLastOn
                     isScreenInteractive = true
                     hadScreenOffSinceLastOn = false
+                    stopAutoScreenOffTicker()
                     refreshActiveSessions()
                     val playing = activeController?.playbackState?.state == PlaybackState.STATE_PLAYING
                     if (wokeFromScreenOff && hasPostedPill && currentTitle.isNotBlank()) {
@@ -900,6 +905,9 @@ open class BitChordListenerService : NotificationListenerService() {
                     hadScreenOffSinceLastOn = true
                     if (!isCarModeActive()) {
                         handler.removeCallbacks(tickRunnable)
+                        if (LyricsPlaybackStore.isPlaying.value && isAutoOrWidgetConsumerActive()) {
+                            startAutoScreenOffTicker()
+                        }
                     }
                 }
             }
@@ -1183,6 +1191,24 @@ open class BitChordListenerService : NotificationListenerService() {
             addAction(Intent.ACTION_SCREEN_OFF)
         }
         registerReceiver(screenReceiver, screenFilter, RECEIVER_NOT_EXPORTED)
+
+        AutoLyricsBridge.setConsumerStateListener {
+            handler.post {
+                val screenOn = try {
+                    powerManager.isInteractive
+                } catch (_: Throwable) {
+                    isScreenInteractive
+                }
+                if (LyricsPlaybackStore.isPlaying.value && isAutoOrWidgetConsumerActive()) {
+                    pushAutoLyricsAndWidgetFromScreenOff(force = true)
+                    if (!screenOn && !isCarModeActive()) {
+                        startAutoScreenOffTicker()
+                    }
+                } else if (!isAutoOrWidgetConsumerActive()) {
+                    stopAutoScreenOffTicker()
+                }
+            }
+        }
 
         if (!isAudioDeviceCallbackRegistered) {
             runCatching {
@@ -2873,6 +2899,143 @@ open class BitChordListenerService : NotificationListenerService() {
     private fun stopTicker() {
         isTicking = false
         handler.removeCallbacks(tickRunnable)
+        stopAutoScreenOffTicker()
+    }
+
+    private var isAutoScreenOffTicking = false
+
+    private val autoScreenOffTickerRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!isAutoScreenOffTicking) return
+            val screenOn = try {
+                powerManager.isInteractive
+            } catch (_: Throwable) {
+                isScreenInteractive
+            }
+            if (screenOn || isCarModeActive()) {
+                isAutoScreenOffTicking = false
+                return
+            }
+            val state = activeController?.playbackState
+            val stateIsPlaying = state?.state == PlaybackState.STATE_PLAYING
+            val effectivelyPlaying = stateIsPlaying ||
+                LyricsPlaybackStore.isPlaying.value ||
+                (activeController != null && runCatching { audioManager?.isMusicActive == true }.getOrDefault(false))
+            if (!effectivelyPlaying || !isAutoOrWidgetConsumerActive()) {
+                isAutoScreenOffTicking = false
+                return
+            }
+            if (state != null && state.position >= 0L) {
+                syncPlaybackClock(state, forceSync = false)
+            }
+            pushAutoLyricsAndWidgetFromScreenOff(force = false)
+            handler.postDelayed(this, 220L)
+        }
+    }
+
+    private fun isAutoOrWidgetConsumerActive(): Boolean {
+        return AutoLyricsBridge.isAutoConnected ||
+            AutoLyricsWidgetProvider.hasActiveWidgets(applicationContext)
+    }
+
+    private fun startAutoScreenOffTicker() {
+        if (isAutoScreenOffTicking) return
+        if (!LyricsPlaybackStore.isPlaying.value || !isAutoOrWidgetConsumerActive()) return
+        isAutoScreenOffTicking = true
+        handler.removeCallbacks(autoScreenOffTickerRunnable)
+        handler.post(autoScreenOffTickerRunnable)
+    }
+
+    private fun stopAutoScreenOffTicker() {
+        isAutoScreenOffTicking = false
+        handler.removeCallbacks(autoScreenOffTickerRunnable)
+    }
+
+    private fun pushAutoLyricsAndWidgetFromScreenOff(force: Boolean) {
+        if (currentTitle.isBlank()) return
+        val now = SystemClock.elapsedRealtime()
+        val isPlaying = LyricsPlaybackStore.isPlaying.value
+        val rawComputedLyricPosMs = LyricsPlaybackStore.currentPositionMs() + PILL_REACTIVITY_LEAD_MS
+        val lyricPosMs = SharedMonotonicTrackLatch.latchTrackMs(
+            trackKey = currentTrackKey,
+            computedTrackMs = rawComputedLyricPosMs,
+            explicitSeek = now <= userSeekGraceUntilMs
+        )
+        val rawPosMs = LyricsPlaybackStore.rawPositionMs().coerceAtLeast(0L)
+        val vocalFrame = if (currentLines.isEmpty()) {
+            ActiveVocalFrame()
+        } else {
+            resolveActiveVocalFrame(currentLines, lyricPosMs)
+        }
+        val rawIdx = vocalFrame.anchorIndex
+        val idx = if (now > userSeekGraceUntilMs && currentLines.isNotEmpty()) {
+            SharedMonotonicTrackLatch.latchLineIndex(currentTrackKey, rawIdx, currentLines.size)
+        } else {
+            rawIdx
+        }
+        val currLine = vocalFrame.primaryOrSecondary ?: currentLines.getOrNull(idx)
+        val inInstrumentalBreak = if (
+            isPlaying &&
+            !vocalFrame.hasOverlap &&
+            !vocalFrame.isOnlySecondaryOrDuet &&
+            idx in currentLines.indices &&
+            idx + 1 < currentLines.size
+        ) {
+            val cLine = currentLines[idx]
+            val nLine = currentLines[idx + 1]
+            val tailEndMs = maxOf(cLine.endMs, cLine.words.maxOfOrNull { it.endMs } ?: cLine.endMs)
+            val breakStartMs = minOf(tailEndMs + INTERLUDE_TAIL_HOLD_MS, nLine.startMs - 80L)
+            (nLine.startMs - cLine.endMs) >= 3500L &&
+                lyricPosMs >= breakStartMs &&
+                lyricPosMs < nLine.startMs - 80L
+        } else {
+            false
+        }
+        val prev2 = if (idx > 1) currentLines[idx - 2].fullText else ""
+        val prev1 = if (inInstrumentalBreak && idx in currentLines.indices) {
+            currentLines[idx].fullText
+        } else {
+            vocalFrame.prevLine?.fullText ?: if (idx > 0) currentLines[idx - 1].fullText else ""
+        }
+        val currText = if (inInstrumentalBreak) "•  •  •" else currLine?.fullText.orEmpty()
+        val next1 = vocalFrame.nextLine?.fullText ?: when {
+            idx >= 0 && idx + 1 < currentLines.size -> currentLines[idx + 1].fullText
+            idx == -1 && currentLines.isNotEmpty() -> currentLines[0].fullText
+            else -> ""
+        }
+        val next2 = when {
+            idx >= 0 && idx + 2 < currentLines.size -> currentLines[idx + 2].fullText
+            idx == -1 && currentLines.size > 1 -> currentLines[1].fullText
+            else -> ""
+        }
+        val coverHash = System.identityHashCode(currentCover)
+        val autoKey = "$currentTrackKey|$idx|$inInstrumentalBreak|$isPlaying|$currText|$next1|$next2|$coverHash|$currentTitle|$currentArtist"
+        if (!force && autoKey == lastAutoStateKey) return
+        lastAutoStateKey = autoKey
+        val autoState = AutoLyricsState(
+            trackKey = currentTrackKey,
+            lineIndex = idx,
+            title = currentTitle,
+            artist = currentArtist,
+            durationMs = currentDurationMs,
+            positionMs = rawPosMs,
+            isPlaying = isPlaying,
+            prev2 = prev2,
+            prev1 = prev1,
+            curr = currText,
+            next1 = next1,
+            next2 = next2,
+            cover = currentCover,
+            palette = currentPalette,
+            accentColor = currentPalette.accent.toArgb()
+        )
+        AutoLyricsBridge.publish(autoState)
+        AutoLyricsWidgetProvider.onLyricsStateUpdated(applicationContext, autoState)
+        Log.d(
+            "AutoLyrics",
+            "screenOffPush lineIndex=$idx autoConnected=${AutoLyricsBridge.isAutoConnected} " +
+                "widgetCount=${AutoLyricsBridge.activeWidgetCount} playing=$isPlaying"
+        )
     }
 
     private fun deltaToNextRingStepMs(rawPosMs: Long, durMs: Long): Long {
@@ -2899,7 +3062,12 @@ open class BitChordListenerService : NotificationListenerService() {
         } catch (_: Throwable) {
             isScreenInteractive
         }
-        if (!screenOn && !isCarModeActive()) return
+        if (!screenOn && !isCarModeActive()) {
+            if (isAutoOrWidgetConsumerActive()) {
+                startAutoScreenOffTicker()
+            }
+            return
+        }
 
         val speed = LyricsPlaybackStore.speed.value.coerceAtLeast(0.25f)
         val rawTickPosMs = LyricsPlaybackStore.currentPositionMs() + PILL_REACTIVITY_LEAD_MS
@@ -3278,6 +3446,10 @@ open class BitChordListenerService : NotificationListenerService() {
             return
         }
 
+        val prevLineIndex = lastLineIndex
+        val prevPrimaryIndex = lastPrimaryIndex
+        val prevPrimaryEndMs = lastPrimaryEndMs
+        val prevAdaptiveVocalKey = lastAdaptiveVocalKey
         if (idx != lastLineIndex || primaryChanged || primaryExpiredNow) {
             lastTriggeredSliceWakeupMs = Long.MIN_VALUE
             lastLineChangedElapsedMs = now
@@ -3338,26 +3510,33 @@ open class BitChordListenerService : NotificationListenerService() {
             else -> ""
         }
 
-        val autoKey = "$currentTrackKey|$idx|$isPlaying"
+        val coverHash = System.identityHashCode(currentCover)
+        val autoKey = "$currentTrackKey|$idx|$inInstrumentalBreak|$isPlaying|$currText|$next1|$next2|$coverHash|$currentTitle|$currentArtist"
         if (autoKey != lastAutoStateKey) {
             lastAutoStateKey = autoKey
-            AutoLyricsBridge.publish(
-                AutoLyricsState(
-                    trackKey = currentTrackKey,
-                    lineIndex = idx,
-                    title = currentTitle,
-                    artist = currentArtist,
-                    durationMs = currentDurationMs,
-                    positionMs = lyricPosMs,
-                    isPlaying = isPlaying,
-                    prev2 = prev2,
-                    prev1 = prev1,
-                    curr = currText,
-                    next1 = next1,
-                    next2 = next2,
-                    cover = currentCover,
-                    palette = currentPalette
-                )
+            val autoState = AutoLyricsState(
+                trackKey = currentTrackKey,
+                lineIndex = idx,
+                title = currentTitle,
+                artist = currentArtist,
+                durationMs = currentDurationMs,
+                positionMs = rawPosMs,
+                isPlaying = isPlaying,
+                prev2 = prev2,
+                prev1 = prev1,
+                curr = currText,
+                next1 = next1,
+                next2 = next2,
+                cover = currentCover,
+                palette = currentPalette,
+                accentColor = currentPalette.accent.toArgb()
+            )
+            AutoLyricsBridge.publish(autoState)
+            AutoLyricsWidgetProvider.onLyricsStateUpdated(applicationContext, autoState)
+            Log.d(
+                "AutoLyrics",
+                "bridgePush lineIndex=$idx autoConnected=${AutoLyricsBridge.isAutoConnected} " +
+                    "widgetCount=${AutoLyricsBridge.activeWidgetCount} playing=$isPlaying"
             )
         }
 
@@ -3399,10 +3578,16 @@ open class BitChordListenerService : NotificationListenerService() {
                 sliceStageEpoch = candidateSliceStageEpoch
             }
             hasPostedPill = true
-        } else if (sliceTriggerDue) {
-            // Refill rimandato dal cooldown: non marcare lastTriggeredSliceWakeupMs né renderKey,
+        } else if (sliceTriggerDue || vocalStateChanged) {
+            // Refill o cambio strofa rimandato: non consumare renderKey né stato vocale,
             // così verrà ritentato automaticamente al tick successivo senza perdersi mai.
             lastRenderKey = ""
+            if (vocalStateChanged) {
+                lastLineIndex = prevLineIndex
+                lastPrimaryIndex = prevPrimaryIndex
+                lastPrimaryEndMs = prevPrimaryEndMs
+                lastAdaptiveVocalKey = prevAdaptiveVocalKey
+            }
         }
     }
 
@@ -3497,7 +3682,9 @@ open class BitChordListenerService : NotificationListenerService() {
         }
         clearCachedNotificationActions()
         wearBridge.release()
+        AutoLyricsBridge.setConsumerStateListener(null)
         AutoLyricsBridge.clear()
+        AutoLyricsWidgetProvider.onLyricsStateUpdated(applicationContext, null)
         hidePhoneNotificationOnly(force = true)
         scope.cancel()
         super.onDestroy()
