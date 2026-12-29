@@ -147,6 +147,7 @@ open class BitChordListenerService : NotificationListenerService() {
         private const val LINE_JITTER_BACKWARD_GUARD_MS = 300L
         private const val TRANSIENT_RECHECK_DELAY_MS = 450L
         private const val QUALITY_FLASH_DURATION_MS = 4_500L
+        private const val AUTO_SCREEN_OFF_TICK_MS = 250L
         private const val CENTRAL_LISTENER_SERVICE = "com.dynamiccore.app.DynamicCoreNotificationListenerService"
 
         private val REGEX_CODEC_TAG = Regex("""\b(flac|alac|wav|mqa|dsd\d*|opus|aac|mp3)\b""", RegexOption.IGNORE_CASE)
@@ -905,8 +906,10 @@ open class BitChordListenerService : NotificationListenerService() {
                     hadScreenOffSinceLastOn = true
                     if (!isCarModeActive()) {
                         handler.removeCallbacks(tickRunnable)
-                        if (LyricsPlaybackStore.isPlaying.value && isAutoOrWidgetConsumerActive()) {
+                        if (LyricsPlaybackStore.isPlaying.value && !explicitlyPaused && isAutoOrWidgetConsumerActive()) {
                             startAutoScreenOffTicker()
+                        } else {
+                            stopAutoScreenOffTicker()
                         }
                     }
                 }
@@ -1199,12 +1202,12 @@ open class BitChordListenerService : NotificationListenerService() {
                 } catch (_: Throwable) {
                     isScreenInteractive
                 }
-                if (LyricsPlaybackStore.isPlaying.value && isAutoOrWidgetConsumerActive()) {
+                if (LyricsPlaybackStore.isPlaying.value && !explicitlyPaused && isAutoOrWidgetConsumerActive()) {
                     pushAutoLyricsAndWidgetFromScreenOff(force = true)
                     if (!screenOn && !isCarModeActive()) {
                         startAutoScreenOffTicker()
                     }
-                } else if (!isAutoOrWidgetConsumerActive()) {
+                } else {
                     stopAutoScreenOffTicker()
                 }
             }
@@ -2913,34 +2916,34 @@ open class BitChordListenerService : NotificationListenerService() {
                 isScreenInteractive
             }
             if (screenOn || isCarModeActive()) {
-                isAutoScreenOffTicking = false
+                stopAutoScreenOffTicker()
                 return
             }
             val state = activeController?.playbackState
-            val stateIsPlaying = state?.state == PlaybackState.STATE_PLAYING
-            val effectivelyPlaying = stateIsPlaying ||
-                LyricsPlaybackStore.isPlaying.value ||
-                (activeController != null && runCatching { audioManager?.isMusicActive == true }.getOrDefault(false))
-            if (!effectivelyPlaying || !isAutoOrWidgetConsumerActive()) {
-                isAutoScreenOffTicking = false
+            val isPlayingNow = !explicitlyPaused &&
+                LyricsPlaybackStore.isPlaying.value &&
+                (state == null || state.state == PlaybackState.STATE_PLAYING || isTransientBufferingOrTransitionState(state.state))
+            if (!isPlayingNow || !isAutoOrWidgetConsumerActive()) {
+                stopAutoScreenOffTicker()
                 return
             }
             if (state != null && state.position >= 0L) {
                 syncPlaybackClock(state, forceSync = false)
             }
             pushAutoLyricsAndWidgetFromScreenOff(force = false)
-            handler.postDelayed(this, 220L)
+            handler.postDelayed(this, AUTO_SCREEN_OFF_TICK_MS)
         }
     }
 
     private fun isAutoOrWidgetConsumerActive(): Boolean {
         return AutoLyricsBridge.isAutoConnected ||
+            AutoLyricsBridge.hasActiveWidgets ||
             AutoLyricsWidgetProvider.hasActiveWidgets(applicationContext)
     }
 
     private fun startAutoScreenOffTicker() {
         if (isAutoScreenOffTicking) return
-        if (!LyricsPlaybackStore.isPlaying.value || !isAutoOrWidgetConsumerActive()) return
+        if (explicitlyPaused || !LyricsPlaybackStore.isPlaying.value || !isAutoOrWidgetConsumerActive()) return
         isAutoScreenOffTicking = true
         handler.removeCallbacks(autoScreenOffTickerRunnable)
         handler.post(autoScreenOffTickerRunnable)

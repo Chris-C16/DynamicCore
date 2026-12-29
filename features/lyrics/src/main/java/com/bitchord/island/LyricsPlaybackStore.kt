@@ -1,11 +1,17 @@
 package com.bitchord.island
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.os.PowerManager
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 object LyricsPlaybackStore {
     const val DEFAULT_SYNC_OFFSET_MS = 0L
+    const val MIN_SYNC_OFFSET_MS = -5_000L
+    const val MAX_SYNC_OFFSET_MS = 5_000L
     private val trackKeyWhitespace = Regex("\\s+")
 
     val title = MutableStateFlow("")
@@ -25,6 +31,12 @@ object LyricsPlaybackStore {
     val lyricsSource = MutableStateFlow("")
     val lastAccessibilityPackage = MutableStateFlow("")
     val lastAccessibilityRawMatch = MutableStateFlow("")
+
+    private val _reducedVisualEffects = MutableStateFlow(false)
+    val reducedVisualEffects: StateFlow<Boolean> = _reducedVisualEffects.asStateFlow()
+
+    @Volatile
+    private var reducedVisualEffectsOverride: Boolean? = null
 
     private val clockLock = Any()
     @Volatile
@@ -48,6 +60,68 @@ object LyricsPlaybackStore {
         val elapsed = (SystemClock.elapsedRealtime() - baseRealtimeMs.value).coerceAtLeast(0L)
         return (base + (elapsed * speed.value).toLong()).coerceAtLeast(0L)
     }
+
+    fun currentTrackOffsetMs(): Long = syncOffsetMs.value
+
+    /**
+     * Aggiorna l'offset di sincronizzazione per il brano corrente (clamped in [-5000, +5000] ms)
+     * e notifica una discontinuità al clock monotono così da applicare immediatamente anche
+     * regolazioni negative senza ritardo di clamp.
+     */
+    fun applyTrackOffsetMs(offsetMs: Long): Long {
+        val clamped = offsetMs.coerceIn(MIN_SYNC_OFFSET_MS, MAX_SYNC_OFFSET_MS)
+        syncOffsetMs.value = clamped
+        announceDiscontinuity()
+        return clamped
+    }
+
+    /**
+     * Annuncia una discontinuità esplicita al clock interno (seek / cambio offset / resync)
+     * riallineando istantaneamente lo stato steered e il latch monotono condiviso.
+     */
+    fun announceDiscontinuity(newPosMs: Long? = null) {
+        val resolvedPos = (newPosMs ?: (rawPositionMs() + syncOffsetMs.value)).coerceAtLeast(0L)
+        val trackKey = buildTrackQualityKey(title.value, artist.value)
+        synchronized(clockLock) {
+            steeredTrackKey = trackKey
+            steeredPosMs = resolvedPos.toDouble()
+            monotonicFloorMs = resolvedPos
+            steeredLastNano = System.nanoTime()
+        }
+        val latchKey = SharedMonotonicTrackLatch.currentTrackKey.ifEmpty { trackKey }
+        if (latchKey.isNotEmpty()) {
+            SharedMonotonicTrackLatch.reset(latchKey, resolvedPos)
+        }
+    }
+
+    /**
+     * Profilo Adaptive Quality / Battery Saver: rispetta eventuale override manuale,
+     * altrimenti interroga [PowerManager.isPowerSaveMode] e aggiorna [reducedVisualEffects].
+     */
+    fun isBatterySaverVisualMode(context: Context): Boolean {
+        val override = reducedVisualEffectsOverride
+        val active = override ?: runCatching {
+            val pm = context.applicationContext.getSystemService(PowerManager::class.java)
+            pm?.isPowerSaveMode == true
+        }.getOrDefault(false)
+        if (_reducedVisualEffects.value != active) {
+            _reducedVisualEffects.value = active
+        }
+        return active
+    }
+
+    fun setReducedVisualEffectsOverride(enabled: Boolean?, context: Context? = null) {
+        reducedVisualEffectsOverride = enabled
+        if (enabled != null) {
+            _reducedVisualEffects.value = enabled
+        } else if (context != null) {
+            isBatterySaverVisualMode(context)
+        } else {
+            _reducedVisualEffects.value = false
+        }
+    }
+
+    fun refreshAdaptiveQuality(context: Context): Boolean = isBatterySaverVisualMode(context)
 
     fun resetMonotonicFloor(trackKey: String, newPosMs: Long = 0L) {
         synchronized(clockLock) {

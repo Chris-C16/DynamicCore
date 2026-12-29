@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
@@ -920,11 +921,19 @@ object LyricsRepository {
 
     private const val L1_CACHE_CAPACITY = 128
     private const val L2_MAX_DISK_FILES = 240
+    private const val L2_MAX_DISK_BYTES = 16L * 1024L * 1024L
+    private const val CACHE_KEY_VERSION = 1
     private const val PHASE1_BUDGET_MS = 3_600L
     private const val RESCUE_BUDGET_MS = 2_600L
     private const val PRELIMINARY_FALLBACK_MS = 800L
 
     private data class CachedLyricsEntry(
+        val lines: List<LyricLine>,
+        val source: String,
+        val isWordSynced: Boolean
+    )
+
+    private data class FetchOutcome(
         val lines: List<LyricLine>,
         val source: String,
         val isWordSynced: Boolean
@@ -936,6 +945,7 @@ object LyricsRepository {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedLyricsEntry>?): Boolean =
             size > L1_CACHE_CAPACITY
     }
+    private val inFlightFetches = ConcurrentHashMap<String, CompletableDeferred<FetchOutcome>>()
 
     private inline fun <T> runCatchingNonFatal(block: () -> T): Result<T> {
         return try {
@@ -959,14 +969,24 @@ object LyricsRepository {
 
     internal fun clearAllCachesForTest() {
         synchronized(l1Lock) { l1Cache.clear() }
+        inFlightFetches.clear()
+        inFlightPrefetchKeys.clear()
         diskCacheDir?.listFiles()?.forEach { runCatching { it.delete() } }
     }
 
-    fun buildNormalizedCacheKey(title: String, artist: String, durationSec: Long): String {
+    fun buildNormalizedCacheKey(
+        title: String,
+        artist: String,
+        durationSec: Long,
+        provider: String = "",
+        version: Int = CACHE_KEY_VERSION
+    ): String {
         val normTitle = normalizeForMatch(title)
         val normArtist = normalizeForMatch(cleanArtistName(artist).ifBlank { artist })
         val durBucket = if (durationSec > 0L) (durationSec + 2L) / 4L else 0L
-        return "$normTitle|$normArtist|$durBucket"
+        val normProvider = normalizeForMatch(provider)
+        val base = "$normTitle|$normArtist|$durBucket|v$version"
+        return if (normProvider.isNotEmpty()) "$base|$normProvider" else base
     }
 
     private fun hashKeyToFileName(key: String): String {
@@ -1095,12 +1115,27 @@ object LyricsRepository {
                     tmp.copyTo(target, overwrite = true)
                     tmp.delete()
                 }
-                val files = dir.listFiles()
-                if (files != null && files.size > L2_MAX_DISK_FILES) {
-                    files.sortedBy { it.lastModified() }
-                        .take(files.size - L2_MAX_DISK_FILES + 20)
-                        .forEach { it.delete() }
-                }
+                evictDiskCacheLruLocked(dir)
+            }
+        }
+    }
+
+    private fun evictDiskCacheLruLocked(dir: File) {
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return
+        var totalFiles = files.size
+        var totalBytes = 0L
+        for (f in files) {
+            totalBytes += f.length()
+        }
+        if (totalFiles <= L2_MAX_DISK_FILES && totalBytes <= L2_MAX_DISK_BYTES) return
+
+        val orderedOldestFirst = files.sortedBy { it.lastModified() }
+        for (candidate in orderedOldestFirst) {
+            if (totalFiles <= L2_MAX_DISK_FILES && totalBytes <= L2_MAX_DISK_BYTES) break
+            val len = candidate.length()
+            if (candidate.delete()) {
+                totalFiles--
+                totalBytes = (totalBytes - len).coerceAtLeast(0L)
             }
         }
     }
@@ -1243,112 +1278,152 @@ object LyricsRepository {
                 return@withContext l2Hit.lines
             }
 
-            val cleanTitle = cleanTrackTitle(rawTitle)
-            val leetTitle = normalizeLeet(cleanTitle)
-            val asciiTitle = stripAccents(leetTitle)
-            val cleanedArtist = cleanArtistName(rawArtist)
-            val primaryArtist = cleanedArtist
-
-            val bestTitle = cleanTitle.ifBlank { rawTitle }
-            val bestArtist = primaryArtist.ifBlank { rawArtist }
-            val cleanAlbum = album.trim()
-
-            val titleVariants = deduplicateCaseInsensitive(listOf(rawTitle, cleanTitle, leetTitle, asciiTitle))
-            val artistVariants = deduplicateCaseInsensitive(
-                buildList {
-                    if (rawArtist.isNotBlank()) add(rawArtist)
-                    if (primaryArtist.isNotBlank()) add(primaryArtist)
-                    addAll(artistAliases(bestArtist))
+            // 3. Deduplicazione fetch concorrenti in-flight per evitare doppie gare parallele sullo stesso brano
+            val ownDeferred = CompletableDeferred<FetchOutcome>()
+            val existingInFlight = inFlightFetches.putIfAbsent(cacheKey, ownDeferred)
+            if (existingInFlight != null) {
+                val joined = try {
+                    existingInFlight.await()
+                } catch (ce: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    null
+                } catch (_: Throwable) {
+                    null
                 }
-            )
-
-            var preliminarySent = false
-            val deliverPreliminary: (List<LyricLine>, String) -> Unit = { rawLines, src ->
-                if (!preliminarySent && onPreliminaryResult != null && rawLines.isNotEmpty()) {
-                    preliminarySent = true
-                    val processed = rawLines.withBackgroundVocals()
-                    runCatching {
-                        android.util.Log.d("LyricsRepo", "[LYRICS_PERF] PRELIM '${bestTitle}' src=$src at ${elapsedMs()}ms lines=${processed.size}")
+                if (joined != null) {
+                    if (updateStoreSource) {
+                        LyricsPlaybackStore.lyricsSource.value = if (joined.lines.isNotEmpty()) {
+                            "${joined.source} (${if (joined.isWordSynced) "Word" else "Line"})"
+                        } else {
+                            ""
+                        }
                     }
-                    onPreliminaryResult(processed, src)
+                    runCatching {
+                        android.util.Log.d(
+                            "LyricsRepo",
+                            "[LYRICS_PERF] IN-FLIGHT DEDUP '${rawTitle}' in ${elapsedMs()}ms lines=${joined.lines.size}"
+                        )
+                    }
+                    return@withContext joined.lines
                 }
+                // Il fetch precedente è fallito/cancellato: riprova una volta in proprio
+                inFlightFetches.putIfAbsent(cacheKey, ownDeferred)
             }
 
-            val (phase1Result, resolvedIsrc, phase1Source) = runPhase1LyricsSearch(
-                bestTitle = bestTitle,
-                bestArtist = bestArtist,
-                album = cleanAlbum,
-                titleVariants = titleVariants,
-                artistVariants = artistVariants,
-                durationSec = durationSec,
-                cleanTitle = cleanTitle,
-                leetTitle = leetTitle,
-                asciiTitle = asciiTitle,
-                onPreliminary = deliverPreliminary
-            )
+            try {
+                val cleanTitle = cleanTrackTitle(rawTitle)
+                val leetTitle = normalizeLeet(cleanTitle)
+                val asciiTitle = stripAccents(leetTitle)
+                val cleanedArtist = cleanArtistName(rawArtist)
+                val primaryArtist = cleanedArtist
 
-            var result = phase1Result
-            var chosenSource = phase1Source
+                val bestTitle = cleanTitle.ifBlank { rawTitle }
+                val bestArtist = primaryArtist.ifBlank { rawArtist }
+                val cleanAlbum = album.trim()
 
-            // Se Fase 1 ha dato un risultato non-word-synced valido, mostralo SUBITO prima del rescue!
-            if (result.isNotEmpty() && !result.isStrongWordSynced(durationSec)) {
-                deliverPreliminary(result, chosenSource)
-            }
+                val titleVariants = deduplicateCaseInsensitive(listOf(rawTitle, cleanTitle, leetTitle, asciiTitle))
+                val artistVariants = deduplicateCaseInsensitive(
+                    buildList {
+                        if (rawArtist.isNotBlank()) add(rawArtist)
+                        if (primaryArtist.isNotBlank()) add(primaryArtist)
+                        addAll(artistAliases(bestArtist))
+                    }
+                )
 
-            // FASE 2 — WORD-SYNCED RESCUE (gara parallela con budget stretto)
-            if (!result.isStrongWordSynced(durationSec)) {
-                val rescueTitle = asciiTitle.ifBlank { bestTitle }
-                val (rescued, rescueSource) = runWordSyncedRescue(
-                    rescueTitle = rescueTitle,
+                var preliminarySent = false
+                val deliverPreliminary: (List<LyricLine>, String) -> Unit = { rawLines, src ->
+                    if (!preliminarySent && onPreliminaryResult != null && rawLines.isNotEmpty()) {
+                        preliminarySent = true
+                        val processed = rawLines.withBackgroundVocals()
+                        runCatching {
+                            android.util.Log.d("LyricsRepo", "[LYRICS_PERF] PRELIM '${bestTitle}' src=$src at ${elapsedMs()}ms lines=${processed.size}")
+                        }
+                        onPreliminaryResult(processed, src)
+                    }
+                }
+
+                val (phase1Result, resolvedIsrc, phase1Source) = runPhase1LyricsSearch(
+                    bestTitle = bestTitle,
                     bestArtist = bestArtist,
+                    album = cleanAlbum,
+                    titleVariants = titleVariants,
+                    artistVariants = artistVariants,
                     durationSec = durationSec,
-                    isrc = resolvedIsrc
+                    cleanTitle = cleanTitle,
+                    leetTitle = leetTitle,
+                    asciiTitle = asciiTitle,
+                    onPreliminary = deliverPreliminary
                 )
-                if (rescued.isStrongWordSynced(durationSec) ||
-                    (result.isEmpty() && isTimelineConsistent(rescued, durationSec))
-                ) {
-                    result = rescued
-                    chosenSource = rescueSource
-                }
-            }
 
-            // Fallback finale su LRCLIB senza durata se ancora vuoto
-            if (result.isEmpty() && durationSec > 0L) {
-                val lrclibFallback = withTimeoutOrNull(2_400L) {
-                    fetchFromLrclib(
-                        titleVariants = titleVariants,
-                        artistVariants = artistVariants,
-                        durationSec = 0L,
-                        expectedTitle = bestTitle,
-                        expectedArtist = bestArtist,
-                        cleanTitle = cleanTitle,
-                        leetTitle = leetTitle,
-                        asciiTitle = asciiTitle
+                var result = phase1Result
+                var chosenSource = phase1Source
+
+                // Se Fase 1 ha dato un risultato non-word-synced valido, mostralo SUBITO prima del rescue!
+                if (result.isNotEmpty() && !result.isStrongWordSynced(durationSec)) {
+                    deliverPreliminary(result, chosenSource)
+                }
+
+                // FASE 2 — WORD-SYNCED RESCUE (gara parallela con budget stretto)
+                if (!result.isStrongWordSynced(durationSec)) {
+                    val rescueTitle = asciiTitle.ifBlank { bestTitle }
+                    val (rescued, rescueSource) = runWordSyncedRescue(
+                        rescueTitle = rescueTitle,
+                        bestArtist = bestArtist,
+                        durationSec = durationSec,
+                        isrc = resolvedIsrc
                     )
-                }.orEmpty()
-                if (isTimelineConsistent(lrclibFallback, durationSec)) {
-                    result = lrclibFallback
-                    chosenSource = "LRCLIB (no-dur)"
+                    if (rescued.isStrongWordSynced(durationSec) ||
+                        (result.isEmpty() && isTimelineConsistent(rescued, durationSec))
+                    ) {
+                        result = rescued
+                        chosenSource = rescueSource
+                    }
                 }
-            }
 
-            if (result.isNotEmpty()) {
-                val isStrong = result.isStrongWordSynced(durationSec)
-                result = withContext(Dispatchers.Default) { result.withBackgroundVocals() }
-                putInCache(rawTitle, rawArtist, durationSec, result, chosenSource, isStrong)
-                if (updateStoreSource) {
-                    LyricsPlaybackStore.lyricsSource.value = "$chosenSource (${if (isStrong) "Word" else "Line"})"
+                // Fallback finale su LRCLIB senza durata se ancora vuoto
+                if (result.isEmpty() && durationSec > 0L) {
+                    val lrclibFallback = withTimeoutOrNull(2_400L) {
+                        fetchFromLrclib(
+                            titleVariants = titleVariants,
+                            artistVariants = artistVariants,
+                            durationSec = 0L,
+                            expectedTitle = bestTitle,
+                            expectedArtist = bestArtist,
+                            cleanTitle = cleanTitle,
+                            leetTitle = leetTitle,
+                            asciiTitle = asciiTitle
+                        )
+                    }.orEmpty()
+                    if (isTimelineConsistent(lrclibFallback, durationSec)) {
+                        result = lrclibFallback
+                        chosenSource = "LRCLIB (no-dur)"
+                    }
                 }
-            } else if (updateStoreSource) {
-                LyricsPlaybackStore.lyricsSource.value = ""
+
+                val isStrong = result.isNotEmpty() && result.isStrongWordSynced(durationSec)
+                if (result.isNotEmpty()) {
+                    result = withContext(Dispatchers.Default) { result.withBackgroundVocals() }
+                    putInCache(rawTitle, rawArtist, durationSec, result, chosenSource, isStrong)
+                    if (updateStoreSource) {
+                        LyricsPlaybackStore.lyricsSource.value = "$chosenSource (${if (isStrong) "Word" else "Line"})"
+                    }
+                } else if (updateStoreSource) {
+                    LyricsPlaybackStore.lyricsSource.value = ""
+                }
+                ownDeferred.complete(FetchOutcome(result, chosenSource, isStrong))
+                runCatching {
+                    android.util.Log.d(
+                        "LyricsRepo",
+                        "[LYRICS_PERF] DONE Track='$bestTitle' source=$chosenSource lines=${result.size} wordRatio=${"%.2f".format(result.wordCoverageRatio())} total=${elapsedMs()}ms"
+                    )
+                }
+                result
+            } catch (t: Throwable) {
+                ownDeferred.completeExceptionally(t)
+                throw t
+            } finally {
+                inFlightFetches.remove(cacheKey, ownDeferred)
             }
-            runCatching {
-                android.util.Log.d(
-                    "LyricsRepo",
-                    "[LYRICS_PERF] DONE Track='$bestTitle' source=$chosenSource lines=${result.size} wordRatio=${"%.2f".format(result.wordCoverageRatio())} total=${elapsedMs()}ms"
-                )
-            }
-            result
         }
 
     /**
