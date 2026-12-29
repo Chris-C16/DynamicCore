@@ -1147,11 +1147,10 @@ private fun IOSDiagnosticsPage() {
                 IOSInsetDivider(startPadding = 16.dp)
                 val antiReelsDiagState by AntiReelsPreferences.state.collectAsState()
                 IOSStatRow(
-                    label = "Anti-Reels (Accessibilità / FGS)",
+                    label = "Anti-Reels (Accessibilità)",
                     value = when {
                         "anti-reels" !in enabledModules -> "Disattivato"
-                        antiReelsDiagState.isServiceRunning && AntiReelsForegroundService.isRunning -> "Attivo"
-                        antiReelsDiagState.isServiceRunning -> "Accessibilità attiva"
+                        antiReelsDiagState.isServiceRunning -> "Attivo"
                         else -> "Accessibilità off"
                     },
                     valueColor = when {
@@ -1568,6 +1567,7 @@ private fun IOSPill7901DiagnosticsSection(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var expanded by rememberSaveable { mutableStateOf(defaultExpanded) }
+    var showLyricsDiagnosticsSheet by rememberSaveable { mutableStateOf(false) }
     val diag by Pill7901Diagnostics.state.collectAsState()
     val hyperOs3CompatMode by LyricsPreferences.pillHyperOs3CompatMode.collectAsState()
     var nowElapsedMs by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
@@ -1702,6 +1702,18 @@ private fun IOSPill7901DiagnosticsSection(
                 }
                 IOSInsetDivider()
                 IOSNavRow(
+                    iconBg = Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF6366F1))),
+                    icon = { Text("◎", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White) },
+                    title = "Diagnostica Live Testi & AA",
+                    value = "Apri",
+                    valueColor = Color(0xFF7DD3FC),
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        showLyricsDiagnosticsSheet = true
+                    }
+                )
+                IOSInsetDivider()
+                IOSNavRow(
                     iconBg = Brush.linearGradient(listOf(Color(0xFFF43F5E), Color(0xFFEC4899))),
                     icon = { Text("↻", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White) },
                     title = "Forza Re-inflate 7901",
@@ -1719,6 +1731,10 @@ private fun IOSPill7901DiagnosticsSection(
                 )
             }
         }
+    }
+
+    if (showLyricsDiagnosticsSheet) {
+        LyricsDiagnosticsSheet(onDismiss = { showLyricsDiagnosticsSheet = false })
     }
 }
 
@@ -2569,7 +2585,6 @@ private fun IOSAntiReelsSettingsPage() {
                             state = AntiReelsPreferences.state.value,
                             forceSelect = true
                         )
-                        AntiReelsForegroundService.syncNow(context, forceSelect = true)
                     }
                 )
             }

@@ -79,10 +79,7 @@ object AppPreferences {
     private const val KEY_SHADER_SAFE_MODE = "shader_safe_mode"
     private const val KEY_SHADER_PENDING_FRAME = "shader_pending_frame"
     private const val KEY_BITCHORD_QUALITY_LRU = "bitchord_quality_lru_v1"
-    private const val KEY_PER_TRACK_OFFSET_MAP = "per_track_sync_offsets_v1"
     private const val MAX_QUALITY_CACHE_ENTRIES = 100
-    private const val MAX_TRACK_OFFSETS = 200
-    private val REGEX_WHITESPACE = Regex("""\s+""")
     private val REGEX_REAL_SPEC = Regex("""\d+\s*(?:k|khz|bit|b)\b""", RegexOption.IGNORE_CASE)
 
     const val FACTORY_DEFAULT_OFFSET_MS = 0L
@@ -91,12 +88,6 @@ object AppPreferences {
     private val qualityCache = object : LinkedHashMap<String, Pair<String, String>>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<String, String>>?): Boolean {
             return size > MAX_QUALITY_CACHE_ENTRIES
-        }
-    }
-    private val trackOffsetLock = Any()
-    private val trackOffsetCache = object : LinkedHashMap<String, Long>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
-            return size > MAX_TRACK_OFFSETS
         }
     }
 
@@ -182,7 +173,7 @@ object AppPreferences {
         )
         lastUncaughtCrash.value = safeString(sp, KEY_LAST_CRASH, "")
         loadQualityCacheLocked(sp)
-        loadTrackOffsetsLocked(sp)
+        LyricsOffsetStore.init(sp)
 
         val wasPending = safeBoolean(sp, KEY_SHADER_PENDING_FRAME, false)
         val savedSafeMode = safeBoolean(sp, KEY_SHADER_SAFE_MODE, false)
@@ -200,10 +191,12 @@ object AppPreferences {
             shaderSafeMode.value = savedSafeMode
         }
 
-        LyricsPlaybackStore.syncOffsetMs.value = getEffectiveSyncOffsetMs(
-            context,
-            LyricsPlaybackStore.artist.value,
-            LyricsPlaybackStore.title.value
+        LyricsPlaybackStore.applyTrackOffsetMs(
+            getEffectiveSyncOffsetMs(
+                context,
+                LyricsPlaybackStore.artist.value,
+                LyricsPlaybackStore.title.value
+            )
         )
     }
 
@@ -380,121 +373,152 @@ object AppPreferences {
 
     fun setDefaultSyncOffsetMs(context: Context, offsetMs: Long) {
         init(context)
-        val clamped = offsetMs.coerceIn(-5000L, 5000L)
+        val clamped = LyricsOffsetTable.clampOffset(offsetMs)
         defaultSyncOffsetMs.value = clamped
         prefs?.edit()?.putLong(KEY_DEFAULT_OFFSET_MS, clamped)?.apply()
         val key = normalizeTrackKey(LyricsPlaybackStore.artist.value, LyricsPlaybackStore.title.value)
-        val hasPerTrack = key.isNotEmpty() && synchronized(trackOffsetLock) { trackOffsetCache.containsKey(key) }
-        if (!hasPerTrack) {
-            LyricsPlaybackStore.syncOffsetMs.value = clamped
+        val provider = LyricsSource.fromRawSource(LyricsPlaybackStore.lyricsSource.value)
+        val hasPerTrack = key.isNotEmpty() && LyricsOffsetStore.hasTrackOffset(key)
+        val hasPerProvider = provider != null && LyricsOffsetStore.getProviderOffset(provider) != null
+        if (!hasPerTrack && !hasPerProvider) {
+            LyricsPlaybackStore.applyTrackOffsetMs(clamped)
         }
     }
 
-    fun normalizeTrackKey(artist: String, title: String): String {
-        val cleanTitle = title.trim().lowercase().replace(REGEX_WHITESPACE, " ")
-        if (cleanTitle.isBlank()) return ""
-        val cleanArtist = artist.trim().lowercase().replace(REGEX_WHITESPACE, " ")
-        return "$cleanArtist|$cleanTitle"
-    }
+    fun normalizeTrackKey(artist: String, title: String): String =
+        LyricsOffsetStore.normalizeTrackKey(artist, title)
 
     fun getTrackSyncOffsetMs(context: Context, artist: String, title: String): Long? {
         init(context)
         val key = normalizeTrackKey(artist, title)
         if (key.isEmpty()) return null
-        return synchronized(trackOffsetLock) { trackOffsetCache[key] }
+        return LyricsOffsetStore.getTrackOffset(key)
+    }
+
+    fun getProviderSyncOffsetMs(context: Context, provider: LyricsSource): Long? {
+        init(context)
+        return LyricsOffsetStore.getProviderOffset(provider)
     }
 
     fun getEffectiveSyncOffsetMs(context: Context, artist: String, title: String): Long {
-        return getTrackSyncOffsetMs(context, artist, title) ?: defaultSyncOffsetMs.value
+        return getEffectiveSyncOffsetMs(
+            context = context,
+            artist = artist,
+            title = title,
+            provider = LyricsSource.fromRawSource(LyricsPlaybackStore.lyricsSource.value)
+        )
+    }
+
+    fun getEffectiveSyncOffsetMs(
+        context: Context,
+        artist: String,
+        title: String,
+        provider: LyricsSource?
+    ): Long {
+        init(context)
+        val key = normalizeTrackKey(artist, title)
+        return LyricsOffsetStore.resolveOffset(
+            trackKey = key,
+            provider = provider,
+            fallbackMs = defaultSyncOffsetMs.value
+        )
+    }
+
+    fun getEffectiveSyncOffsetDetail(
+        context: Context,
+        artist: String,
+        title: String,
+        provider: LyricsSource? = LyricsSource.fromRawSource(LyricsPlaybackStore.lyricsSource.value)
+    ): ResolvedLyricsOffset {
+        init(context)
+        val key = normalizeTrackKey(artist, title)
+        return LyricsOffsetStore.resolveOffsetDetail(
+            trackKey = key,
+            provider = provider,
+            fallbackMs = defaultSyncOffsetMs.value
+        )
     }
 
     fun setTrackSyncOffsetMs(context: Context, artist: String, title: String, offsetMs: Long): Long {
         init(context)
-        val clamped = offsetMs.coerceIn(-5000L, 5000L)
+        val clamped = LyricsOffsetTable.clampOffset(offsetMs)
         val key = normalizeTrackKey(artist, title)
         if (key.isEmpty()) {
             setDefaultSyncOffsetMs(context, clamped)
             return clamped
         }
-        val serialized = synchronized(trackOffsetLock) {
-            trackOffsetCache[key] = clamped
-            serializeTrackOffsetsLocked()
-        }
-        try {
-            prefs?.edit()?.putString(KEY_PER_TRACK_OFFSET_MAP, serialized)?.apply()
-        } catch (_: Throwable) {
-        }
-        LyricsPlaybackStore.syncOffsetMs.value = clamped
-        return clamped
+        val saved = LyricsOffsetStore.setTrackOffset(key, clamped)
+        LyricsPlaybackStore.applyTrackOffsetMs(saved)
+        return saved
+    }
+
+    fun setProviderSyncOffsetMs(context: Context, provider: LyricsSource, offsetMs: Long): Long {
+        init(context)
+        val saved = LyricsOffsetStore.setProviderOffset(provider, offsetMs)
+        val effective = getEffectiveSyncOffsetMs(
+            context,
+            LyricsPlaybackStore.artist.value,
+            LyricsPlaybackStore.title.value
+        )
+        LyricsPlaybackStore.applyTrackOffsetMs(effective)
+        return saved
     }
 
     fun clearTrackSyncOffset(context: Context, artist: String, title: String): Long {
         init(context)
         val key = normalizeTrackKey(artist, title)
         if (key.isNotEmpty()) {
-            val serialized = synchronized(trackOffsetLock) {
-                if (trackOffsetCache.remove(key) != null) serializeTrackOffsetsLocked() else null
-            }
-            if (serialized != null) {
-                try {
-                    prefs?.edit()?.putString(KEY_PER_TRACK_OFFSET_MAP, serialized)?.apply()
-                } catch (_: Throwable) {
-                }
-            }
+            LyricsOffsetStore.resetTrackOffset(key)
         }
-        return defaultSyncOffsetMs.value.also { LyricsPlaybackStore.syncOffsetMs.value = it }
+        val effective = getEffectiveSyncOffsetMs(context, artist, title)
+        return LyricsPlaybackStore.applyTrackOffsetMs(effective)
     }
 
-    fun exportTrackOffsets(context: Context): Map<String, Long> {
+    fun clearProviderSyncOffset(context: Context, provider: LyricsSource): Long {
         init(context)
-        return synchronized(trackOffsetLock) { LinkedHashMap(trackOffsetCache) }
-    }
-
-    fun importTrackOffsets(context: Context, entries: Map<String, Long>) {
-        init(context)
-        val serialized = synchronized(trackOffsetLock) {
-            trackOffsetCache.clear()
-            entries.entries.toList().takeLast(MAX_TRACK_OFFSETS).forEach { (k, v) ->
-                if (k.isNotBlank()) trackOffsetCache[k] = v.coerceIn(-5000L, 5000L)
-            }
-            serializeTrackOffsetsLocked()
-        }
-        try {
-            prefs?.edit()?.putString(KEY_PER_TRACK_OFFSET_MAP, serialized)?.apply()
-        } catch (_: Throwable) {
-        }
-        LyricsPlaybackStore.syncOffsetMs.value = getEffectiveSyncOffsetMs(
+        LyricsOffsetStore.resetProviderOffset(provider)
+        val effective = getEffectiveSyncOffsetMs(
             context,
             LyricsPlaybackStore.artist.value,
             LyricsPlaybackStore.title.value
         )
+        return LyricsPlaybackStore.applyTrackOffsetMs(effective)
     }
 
-    private fun loadTrackOffsetsLocked(sp: SharedPreferences) {
-        val raw = safeString(sp, KEY_PER_TRACK_OFFSET_MAP, "")
-        if (raw.isBlank()) return
-        synchronized(trackOffsetLock) {
-            trackOffsetCache.clear()
-            try {
-                val obj = JSONObject(raw)
-                val keys = obj.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    if (key.isNotBlank()) {
-                        trackOffsetCache[key] = obj.optLong(key, defaultSyncOffsetMs.value).coerceIn(-5000L, 5000L)
-                    }
-                }
-            } catch (_: Throwable) {
-            }
+    fun resetCurrentSyncOffsetToZero(context: Context): Long {
+        init(context)
+        val artist = LyricsPlaybackStore.artist.value
+        val title = LyricsPlaybackStore.title.value
+        val key = normalizeTrackKey(artist, title)
+        val provider = LyricsSource.fromRawSource(LyricsPlaybackStore.lyricsSource.value)
+        if (key.isNotEmpty()) {
+            LyricsOffsetStore.resetTrackOffset(key)
         }
+        if (provider != null) {
+            LyricsOffsetStore.resetProviderOffset(provider)
+        }
+        if (defaultSyncOffsetMs.value != FACTORY_DEFAULT_OFFSET_MS) {
+            defaultSyncOffsetMs.value = FACTORY_DEFAULT_OFFSET_MS
+            prefs?.edit()?.putLong(KEY_DEFAULT_OFFSET_MS, FACTORY_DEFAULT_OFFSET_MS)?.apply()
+        }
+        return LyricsPlaybackStore.applyTrackOffsetMs(FACTORY_DEFAULT_OFFSET_MS)
     }
 
-    private fun serializeTrackOffsetsLocked(): String {
-        val obj = JSONObject()
-        for ((k, v) in trackOffsetCache) {
-            obj.put(k, v)
-        }
-        return obj.toString()
+    fun exportTrackOffsets(context: Context): Map<String, Long> {
+        init(context)
+        return LyricsOffsetStore.exportTracks()
+    }
+
+    fun importTrackOffsets(context: Context, entries: Map<String, Long>) {
+        init(context)
+        LyricsOffsetStore.importTracks(entries)
+        LyricsPlaybackStore.applyTrackOffsetMs(
+            getEffectiveSyncOffsetMs(
+                context,
+                LyricsPlaybackStore.artist.value,
+                LyricsPlaybackStore.title.value
+            )
+        )
     }
 
     fun markAppInfoDone(context: Context, done: Boolean = true) {
