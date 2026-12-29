@@ -30,8 +30,24 @@ object AutoLyricsAutoPolicy {
     const val EXTRA_RESERVE_SKIP_TO_NEXT =
         "android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_NEXT"
 
-    const val ACTIVE_LINE_PREFIX = "▶ "
     const val WIDGET_IDLE_SUBTITLE = "In ascolto su BitChord..."
+    const val COMPACT_HEIGHT_THRESHOLD_DP = 165
+    const val COMPACT_WIDTH_THRESHOLD_DP = 220
+
+    enum class WidgetLayoutMode {
+        FULL,
+        COMPACT
+    }
+
+    data class MediaCardMetadata(
+        val mediaId: String,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val displayTitle: String,
+        val displaySubtitle: String,
+        val artUri: String
+    )
 
     private val ALLOWED_RELEASE_PACKAGES = setOf(
         GEARHEAD_PACKAGE,
@@ -77,7 +93,8 @@ object AutoLyricsAutoPolicy {
         val activeLine: String,
         val nextLine1: String,
         val nextLine2: String,
-        val isIdle: Boolean
+        val isIdle: Boolean,
+        val showActiveIndicator: Boolean = false
     )
 
     fun isAllowedMediaClient(
@@ -139,17 +156,17 @@ object AutoLyricsAutoPolicy {
                 bgTopColor = darkTop,
                 bgMidColor = darkMid,
                 bgBottomColor = argb(255, 10, 11, 16),
-                coverScrimTop = argb(168, 12, 11, 16),
-                coverScrimMid = argb(182, 10, 10, 15),
-                coverScrimBottom = argb(220, 7, 8, 12),
+                coverScrimTop = argb(176, 10, 10, 15),
+                coverScrimMid = argb(196, 8, 9, 14),
+                coverScrimBottom = argb(228, 6, 7, 11),
                 primaryTextColor = argb(255, 255, 255, 255),
-                secondaryTextColor = argb(153, 255, 255, 255), // 60% white
-                tertiaryTextColor = argb(115, 255, 255, 255),  // 45% white
-                primaryShadowColor = argb(200, 0, 0, 0),
-                secondaryShadowColor = argb(160, 0, 0, 0),
-                badgeBgColor = argb(48, 255, 255, 255),
-                badgeBorderColor = argb(66, 255, 255, 255),
-                badgeTextColor = argb(242, 255, 255, 255)
+                secondaryTextColor = argb(178, 255, 255, 255), // 70% white
+                tertiaryTextColor = argb(130, 255, 255, 255),  // 51% white
+                primaryShadowColor = argb(210, 0, 0, 0),
+                secondaryShadowColor = argb(170, 0, 0, 0),
+                badgeBgColor = argb(52, 255, 255, 255),
+                badgeBorderColor = argb(76, 255, 255, 255),
+                badgeTextColor = argb(245, 255, 255, 255)
             )
         } else {
             val lightTop = argb(
@@ -163,17 +180,17 @@ object AutoLyricsAutoPolicy {
                 bgTopColor = lightTop,
                 bgMidColor = argb(255, 238, 242, 248),
                 bgBottomColor = argb(255, 229, 235, 244),
-                coverScrimTop = argb(206, 246, 248, 252),
-                coverScrimMid = argb(214, 241, 244, 250),
-                coverScrimBottom = argb(228, 234, 239, 247),
-                primaryTextColor = argb(255, 18, 21, 30),
-                secondaryTextColor = argb(153, 18, 21, 30), // 60% dark ink
-                tertiaryTextColor = argb(115, 18, 21, 30),  // 45% dark ink
-                primaryShadowColor = argb(64, 255, 255, 255),
-                secondaryShadowColor = argb(48, 255, 255, 255),
-                badgeBgColor = argb(26, 18, 21, 30),
-                badgeBorderColor = argb(42, 18, 21, 30),
-                badgeTextColor = argb(230, 18, 21, 30)
+                coverScrimTop = argb(218, 246, 248, 252),
+                coverScrimMid = argb(226, 241, 244, 250),
+                coverScrimBottom = argb(238, 234, 239, 247),
+                primaryTextColor = argb(255, 16, 19, 28),
+                secondaryTextColor = argb(178, 16, 19, 28), // 70% dark ink
+                tertiaryTextColor = argb(138, 16, 19, 28),  // 54% dark ink
+                primaryShadowColor = argb(72, 255, 255, 255),
+                secondaryShadowColor = argb(52, 255, 255, 255),
+                badgeBgColor = argb(30, 16, 19, 28),
+                badgeBorderColor = argb(52, 16, 19, 28),
+                badgeTextColor = argb(236, 16, 19, 28)
             )
         }
     }
@@ -211,22 +228,69 @@ object AutoLyricsAutoPolicy {
         }
     }
 
-    fun resolveMediaCardTitle(currLyric: String?, trackTitle: String?): String {
-        val cleanCurr = currLyric?.trim().orEmpty()
-        if (cleanCurr.isNotEmpty()) return cleanCurr
-        return resolveDisplayTitle(trackTitle)
+    fun buildMediaCardId(trackKey: String, lineIndex: Int, artVersion: Long): String {
+        val safeKey = trackKey.trim().ifEmpty { "idle" }
+        val safeVersion = artVersion.coerceAtLeast(1L)
+        return "$safeKey|$lineIndex|$safeVersion"
     }
 
-    fun resolveMediaCardSubtitle(nextLyric: String?, trackTitle: String?, artist: String?): String {
-        val cleanNext = nextLyric?.trim().orEmpty()
-        if (cleanNext.isNotEmpty()) return cleanNext
+    /**
+     * AA 18.3+ Media Card title policy: ALWAYS use the real track title
+     * (never place lyric text inside METADATA_KEY_TITLE).
+     */
+    fun resolveMediaCardTitle(trackTitle: String?): String = resolveDisplayTitle(trackTitle)
+
+    /**
+     * AA 18.3+ Media Card artist policy: ALWAYS use the real track artist.
+     */
+    fun resolveMediaCardArtist(artist: String?): String = resolveDisplaySubtitle(artist)
+
+    /**
+     * AA 18.3+ Media Card lyric slot (DISPLAY_SUBTITLE / ALBUM):
+     * shows the active lyric line cleanly, falling back to track/artist when no lyric is active.
+     */
+    fun resolveMediaCardLyricSubtitle(
+        activeLyric: String?,
+        trackTitle: String?,
+        artist: String?
+    ): String {
+        val cleanActive = cleanActiveLineText(activeLyric.orEmpty())
+        if (cleanActive.isNotEmpty()) return cleanActive
         return formatTrackAlbum(trackTitle, artist)
     }
 
-    fun formatActiveLineWithIndicator(currLyric: String): String {
-        val trimmed = currLyric.trim()
-        if (trimmed.isEmpty()) return ""
-        return if (trimmed.startsWith(ACTIVE_LINE_PREFIX.trim())) trimmed else "$ACTIVE_LINE_PREFIX$trimmed"
+    fun buildMediaCardMetadata(
+        trackKey: String,
+        lineIndex: Int,
+        trackTitle: String?,
+        artist: String?,
+        activeLyric: String?,
+        artAuthority: String,
+        artVersion: Long
+    ): MediaCardMetadata {
+        val cleanTitle = resolveMediaCardTitle(trackTitle)
+        val cleanArtist = resolveMediaCardArtist(artist)
+        val lyricSlot = resolveMediaCardLyricSubtitle(activeLyric, trackTitle, artist)
+        return MediaCardMetadata(
+            mediaId = buildMediaCardId(trackKey, lineIndex, artVersion),
+            title = cleanTitle,
+            artist = cleanArtist,
+            album = lyricSlot,
+            displayTitle = cleanTitle,
+            displaySubtitle = lyricSlot,
+            artUri = buildArtUriString(artAuthority, artVersion)
+        )
+    }
+
+    fun cleanActiveLineText(currLyric: String): String {
+        return currLyric.trim().removePrefix("▶").trim()
+    }
+
+    fun selectWidgetLayoutMode(minWidthDp: Int, minHeightDp: Int): WidgetLayoutMode {
+        if (minWidthDp <= 0 && minHeightDp <= 0) return WidgetLayoutMode.FULL
+        val isShort = minHeightDp in 1..COMPACT_HEIGHT_THRESHOLD_DP
+        val isNarrow = minWidthDp in 1..COMPACT_WIDTH_THRESHOLD_DP
+        return if (isShort || isNarrow) WidgetLayoutMode.COMPACT else WidgetLayoutMode.FULL
     }
 
     fun formatTimeMs(ms: Long): String {
@@ -260,12 +324,13 @@ object AutoLyricsAutoPolicy {
                 activeLine = WIDGET_IDLE_SUBTITLE,
                 nextLine1 = "Avvia un brano per i testi sincronizzati",
                 nextLine2 = "",
-                isIdle = true
+                isIdle = true,
+                showActiveIndicator = false
             )
         }
 
         val prev = state.prev1.trim()
-        val curr = state.curr.trim()
+        val curr = cleanActiveLineText(state.curr)
         val next1 = state.next1.trim()
         val next2 = state.next2.trim()
 
@@ -280,12 +345,14 @@ object AutoLyricsAutoPolicy {
                 activeLine = statusText,
                 nextLine1 = formatTrackAlbum(state.title, state.artist),
                 nextLine2 = "",
-                isIdle = true
+                isIdle = true,
+                showActiveIndicator = false
             )
         }
 
-        val activeDisplay = if (curr.isNotEmpty()) {
-            formatActiveLineWithIndicator(curr)
+        val hasActiveLyric = curr.isNotEmpty()
+        val activeDisplay = if (hasActiveLyric) {
+            curr
         } else if (!state.isPlaying) {
             "In pausa"
         } else {
@@ -297,7 +364,8 @@ object AutoLyricsAutoPolicy {
             activeLine = activeDisplay,
             nextLine1 = next1,
             nextLine2 = next2,
-            isIdle = false
+            isIdle = false,
+            showActiveIndicator = hasActiveLyric
         )
     }
 

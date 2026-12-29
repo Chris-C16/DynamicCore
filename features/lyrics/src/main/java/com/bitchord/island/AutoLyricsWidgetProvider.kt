@@ -16,6 +16,7 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -148,9 +149,20 @@ class AutoLyricsWidgetProvider : AppWidgetProvider() {
             if (!force && renderKey == lastRenderedRenderKey) return
             lastRenderedRenderKey = renderKey
 
-            val views = buildRemoteViews(context, state)
             val manager = AppWidgetManager.getInstance(context)
+            var fullViews: RemoteViews? = null
+            var compactViews: RemoteViews? = null
             for (widgetId in ids) {
+                val options = runCatching { manager.getAppWidgetOptions(widgetId) }.getOrNull()
+                val mode = resolveWidgetLayoutMode(options)
+                val views = when (mode) {
+                    AutoLyricsAutoPolicy.WidgetLayoutMode.FULL -> {
+                        fullViews ?: buildRemoteViews(context, state, mode).also { fullViews = it }
+                    }
+                    AutoLyricsAutoPolicy.WidgetLayoutMode.COMPACT -> {
+                        compactViews ?: buildRemoteViews(context, state, mode).also { compactViews = it }
+                    }
+                }
                 runCatching {
                     manager.updateAppWidget(widgetId, views)
                 }
@@ -164,14 +176,29 @@ class AutoLyricsWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun buildRemoteViews(context: Context, state: AutoLyricsState?): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.widget_auto_lyrics)
+        private fun resolveWidgetLayoutMode(options: Bundle?): AutoLyricsAutoPolicy.WidgetLayoutMode {
+            if (options == null) return AutoLyricsAutoPolicy.WidgetLayoutMode.FULL
+            val minWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+            val minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0)
+            return AutoLyricsAutoPolicy.selectWidgetLayoutMode(minWidthDp, minHeightDp)
+        }
+
+        private fun buildRemoteViews(
+            context: Context,
+            state: AutoLyricsState?,
+            layoutMode: AutoLyricsAutoPolicy.WidgetLayoutMode = AutoLyricsAutoPolicy.WidgetLayoutMode.FULL
+        ): RemoteViews {
+            val layoutRes = when (layoutMode) {
+                AutoLyricsAutoPolicy.WidgetLayoutMode.FULL -> R.layout.widget_auto_lyrics
+                AutoLyricsAutoPolicy.WidgetLayoutMode.COMPACT -> R.layout.widget_auto_lyrics_compact
+            }
+            val views = RemoteViews(context.packageName, layoutRes)
 
             // Dynamic cover-derived soft radial/linear rounded background
             val bgBitmap = getOrCreateBackgroundBitmap(state?.cover, state?.accentColor ?: 0xFF8C52FF.toInt())
             views.setImageViewBitmap(R.id.widget_bg_gradient, bgBitmap)
 
-            // Album cover (rounded 52dp square)
+            // Album cover (rounded square)
             val roundedCover = getOrCreateRoundedCoverBitmap(state?.cover)
             if (roundedCover != null) {
                 views.setImageViewBitmap(R.id.widget_cover, roundedCover)
@@ -186,14 +213,12 @@ class AutoLyricsWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_title, titleText)
             views.setTextViewText(R.id.widget_artist, artistText)
 
-            // 4-line lyrics block
+            // Lyrics block (flat vector play icon instead of emoji ▶)
             val lines = AutoLyricsAutoPolicy.formatWidgetLines(state)
-            views.setTextViewText(R.id.widget_lyric_prev, lines.prevLine)
             views.setViewVisibility(
-                R.id.widget_lyric_prev,
-                if (lines.prevLine.isNotEmpty()) View.VISIBLE else View.GONE
+                R.id.widget_lyric_active_icon,
+                if (lines.showActiveIndicator) View.VISIBLE else View.GONE
             )
-
             views.setTextViewText(R.id.widget_lyric_active, lines.activeLine)
 
             views.setTextViewText(R.id.widget_lyric_next1, lines.nextLine1)
@@ -202,11 +227,19 @@ class AutoLyricsWidgetProvider : AppWidgetProvider() {
                 if (lines.nextLine1.isNotEmpty()) View.VISIBLE else View.GONE
             )
 
-            views.setTextViewText(R.id.widget_lyric_next2, lines.nextLine2)
-            views.setViewVisibility(
-                R.id.widget_lyric_next2,
-                if (lines.nextLine2.isNotEmpty()) View.VISIBLE else View.GONE
-            )
+            if (layoutMode == AutoLyricsAutoPolicy.WidgetLayoutMode.FULL) {
+                views.setTextViewText(R.id.widget_lyric_prev, lines.prevLine)
+                views.setViewVisibility(
+                    R.id.widget_lyric_prev,
+                    if (lines.prevLine.isNotEmpty()) View.VISIBLE else View.GONE
+                )
+
+                views.setTextViewText(R.id.widget_lyric_next2, lines.nextLine2)
+                views.setViewVisibility(
+                    R.id.widget_lyric_next2,
+                    if (lines.nextLine2.isNotEmpty()) View.VISIBLE else View.GONE
+                )
+            }
 
             // Playback controls
             val isPlaying = state?.isPlaying == true
@@ -269,8 +302,11 @@ class AutoLyricsWidgetProvider : AppWidgetProvider() {
                 val primaryColor = extracted?.bgColor1 ?: darkenWarm(accentColor, 0.34f)
                 val secondaryColor = extracted?.bgColor2 ?: darkenWarm(accentColor, 0.16f)
 
-                val bmp = Bitmap.createBitmap(BG_WIDTH_PX, BG_HEIGHT_PX, Bitmap.Config.ARGB_8888)
-                bmp.eraseColor(Color.TRANSPARENT)
+                val bmp = LyricsBitmapPool.shared.acquireFreshOrPooled(
+                    BG_WIDTH_PX,
+                    BG_HEIGHT_PX,
+                    allowPoolReuse = false
+                )
                 val canvas = Canvas(bmp)
                 val w = BG_WIDTH_PX.toFloat()
                 val h = BG_HEIGHT_PX.toFloat()
@@ -354,8 +390,11 @@ class AutoLyricsWidgetProvider : AppWidgetProvider() {
                     return existing
                 }
 
-                val out = Bitmap.createBitmap(COVER_SIZE_PX, COVER_SIZE_PX, Bitmap.Config.ARGB_8888)
-                out.eraseColor(Color.TRANSPARENT)
+                val out = LyricsBitmapPool.shared.acquireFreshOrPooled(
+                    COVER_SIZE_PX,
+                    COVER_SIZE_PX,
+                    allowPoolReuse = false
+                )
                 val canvas = Canvas(out)
                 val dst = RectF(0f, 0f, COVER_SIZE_PX.toFloat(), COVER_SIZE_PX.toFloat())
                 val path = Path().apply {
@@ -401,6 +440,26 @@ class AutoLyricsWidgetProvider : AppWidgetProvider() {
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
         onLyricsStateUpdated(context, AutoLyricsBridge.currentState)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val layoutMode = resolveWidgetLayoutMode(newOptions)
+        val views = buildRemoteViews(context, AutoLyricsBridge.currentState, layoutMode)
+        runCatching {
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+        Log.d(
+            TAG,
+            "widgetOptionsChanged id=$appWidgetId mode=$layoutMode " +
+                "minW=${newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)} " +
+                "minH=${newOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)}"
+        )
     }
 
     override fun onEnabled(context: Context) {

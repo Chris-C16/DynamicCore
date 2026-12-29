@@ -130,25 +130,44 @@
                 android:textColor="#99FFFFFF"
                 android:textSize="14sp" />
 
-            <TextView
-                android:id="@+id/widget_lyric_active"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="5dp"
                 android:layout_marginBottom="5dp"
-                android:autoSizeMaxTextSize="15.5sp"
-                android:autoSizeMinTextSize="12sp"
-                android:autoSizeStepGranularity="0.5sp"
-                android:autoSizeTextType="uniform"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:includeFontPadding="false"
-                android:lineSpacingMultiplier="1.08"
-                android:maxLines="2"
-                android:text="In ascolto su BitChord..."
-                android:textColor="#FFFFFFFF"
-                android:textSize="15.5sp"
-                android:textStyle="bold" />
+                android:gravity="top"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/widget_lyric_active_icon"
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginEnd="6dp"
+                    android:contentDescription="@null"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_lyric_active_play"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/widget_lyric_active"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:autoSizeMaxTextSize="15.5sp"
+                    android:autoSizeMinTextSize="12sp"
+                    android:autoSizeStepGranularity="0.5sp"
+                    android:autoSizeTextType="uniform"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:includeFontPadding="false"
+                    android:lineSpacingMultiplier="1.08"
+                    android:maxLines="2"
+                    android:text="In ascolto su BitChord..."
+                    android:textColor="#FFFFFFFF"
+                    android:textSize="15.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/widget_lyric_next1"

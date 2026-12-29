@@ -241,29 +241,11 @@ class AutoLyricsMediaService : MediaBrowserService() {
     }
 
     private fun grantArtworkReadPermissions(uri: Uri) {
-        runCatching {
-            grantUriPermission(
-                AutoLyricsAutoPolicy.GEARHEAD_PACKAGE,
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        }
-        runCatching {
-            grantUriPermission(
-                AutoLyricsAutoPolicy.DHU_PACKAGE,
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        }
-        val lastPkg = lastConnectedClientPackage
-        if (!lastPkg.isNullOrBlank() &&
-            lastPkg != AutoLyricsAutoPolicy.GEARHEAD_PACKAGE &&
-            lastPkg != AutoLyricsAutoPolicy.DHU_PACKAGE
-        ) {
-            runCatching {
-                grantUriPermission(lastPkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        }
+        AutoLyricsArtProvider.grantReadPermissions(
+            context = this,
+            uri = uri,
+            extraPackages = listOfNotNull(lastConnectedClientPackage)
+        )
     }
 
     private fun scheduleUpdate(rawState: AutoLyricsState?, forceMetadata: Boolean = false) {
@@ -276,29 +258,22 @@ class AutoLyricsMediaService : MediaBrowserService() {
         val metadataKey = buildMetadataKey(visualKey, state)
         val browseKey = "${state.trackKey}|${state.title}|${state.artist}"
 
-        // Aggiorna subito play/pausa e barra di avanzamento senza aspettare il render
-        val pbState = buildPlaybackState(state)
-        mainHandler.post {
-            if (!isDestroyed) {
-                mediaSession.isActive = true
-                mediaSession.setPlaybackState(pbState)
-            }
-        }
-
-        // Se testo, tema, dimensione, copertina e metadati sono identici, non ridisegna nulla
+        // Se testo, tema, dimensione, copertina e metadati sono identici, non spamma MediaSession
         val cachedUri = lastArtUri
         if (!forceMetadata && metadataKey == lastMetadataKey && cachedUri != null) {
             return
         }
 
-        // Se solo titolo/durata/play cambiano ma l'immagine dei versi è già pronta, riusa URI
+        // Se solo titolo/durata/play cambiano ma l'immagine dei versi è già pronta, riusa URI (1 push coerente)
         if (!forceMetadata && visualKey == lastVisualKey && cachedUri != null) {
-            val version = AutoLyricsArtProvider.currentVersion()
+            val version = AutoLyricsArtProvider.currentArtVersion()
             grantArtworkReadPermissions(cachedUri)
+            val pbState = buildPlaybackState(state)
             val metadata = buildMetadata(state, cachedUri, version)
             lastMetadataKey = metadataKey
             mainHandler.post {
                 if (!isDestroyed) {
+                    mediaSession.isActive = true
                     mediaSession.setPlaybackState(pbState)
                     mediaSession.setMetadata(metadata)
                     Log.d(
@@ -325,7 +300,7 @@ class AutoLyricsMediaService : MediaBrowserService() {
             if (isDestroyed || gen != renderGeneration.get()) return@execute
 
             val artUri = AutoLyricsArtProvider.updateArtwork(artAuthority, fullArt)
-            val version = AutoLyricsArtProvider.currentVersion()
+            val version = AutoLyricsArtProvider.currentArtVersion()
             grantArtworkReadPermissions(artUri)
             val metadata = buildMetadata(state, artUri, version)
             val refreshedPbState = buildPlaybackState(state)
@@ -352,25 +327,27 @@ class AutoLyricsMediaService : MediaBrowserService() {
     }
 
     private fun buildMetadata(state: AutoLyricsState, artUri: Uri, artVersion: Long): MediaMetadata {
-        val activeLyricTitle = AutoLyricsAutoPolicy.resolveMediaCardTitle(state.curr, state.title)
-        val nextLyricSubtitle = AutoLyricsAutoPolicy.resolveMediaCardSubtitle(
-            nextLyric = state.next1,
+        val card = AutoLyricsAutoPolicy.buildMediaCardMetadata(
+            trackKey = state.trackKey,
+            lineIndex = state.lineIndex,
             trackTitle = state.title,
-            artist = state.artist
+            artist = state.artist,
+            activeLyric = state.curr,
+            artAuthority = artAuthority,
+            artVersion = artVersion
         )
-        val albumLabel = AutoLyricsAutoPolicy.formatTrackAlbum(state.title, state.artist)
         val uriString = artUri.toString()
 
         // IMPORTANT (AA 18.3+): Use ONLY versioned content:// URI fields — never attach
         // inline METADATA_KEY_ALBUM_ART bitmap, which AA caches/throttles over Binder
         // and blocks subsequent URI refreshes after verse 1-2.
         return MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "${state.trackKey}|${state.lineIndex}|$artVersion")
-            .putString(MediaMetadata.METADATA_KEY_TITLE, activeLyricTitle)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, nextLyricSubtitle)
-            .putString(MediaMetadata.METADATA_KEY_ALBUM, albumLabel)
-            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, activeLyricTitle)
-            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, nextLyricSubtitle)
+            .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, card.mediaId)
+            .putString(MediaMetadata.METADATA_KEY_TITLE, card.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, card.artist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, card.album)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, card.displayTitle)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, card.displaySubtitle)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, state.durationMs.coerceAtLeast(0L))
             .putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, uriString)
             .putString(MediaMetadata.METADATA_KEY_ART_URI, uriString)

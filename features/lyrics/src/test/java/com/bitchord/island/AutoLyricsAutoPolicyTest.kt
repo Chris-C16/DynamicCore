@@ -157,10 +157,102 @@ class AutoLyricsAutoPolicyTest {
         assertEquals("Starboy", AutoLyricsAutoPolicy.resolveDisplayTitle("  Starboy "))
         assertEquals("The Weeknd", AutoLyricsAutoPolicy.resolveDisplaySubtitle("The Weeknd"))
         assertEquals("Starboy • The Weeknd", AutoLyricsAutoPolicy.formatTrackAlbum("Starboy", "The Weeknd"))
-        assertEquals("I'm a motherfuckin' starboy", AutoLyricsAutoPolicy.resolveMediaCardTitle("I'm a motherfuckin' starboy", "Starboy"))
-        assertEquals("Starboy", AutoLyricsAutoPolicy.resolveMediaCardTitle("", "Starboy"))
-        assertEquals("Next verse here", AutoLyricsAutoPolicy.resolveMediaCardSubtitle("Next verse here", "Starboy", "The Weeknd"))
-        assertEquals("Starboy • The Weeknd", AutoLyricsAutoPolicy.resolveMediaCardSubtitle("", "Starboy", "The Weeknd"))
+
+        // AA 18.3+ Media Card metadata: title/artist MUST stay real track info, NEVER lyric text
+        val cardV1 = AutoLyricsAutoPolicy.buildMediaCardMetadata(
+            trackKey = "starboy|the weeknd",
+            lineIndex = 0,
+            trackTitle = "Starboy",
+            artist = "The Weeknd",
+            activeLyric = "I'm a motherfuckin' starboy",
+            artAuthority = authority,
+            artVersion = 1L
+        )
+        assertEquals("Starboy", cardV1.title)
+        assertEquals("Starboy", cardV1.displayTitle)
+        assertEquals("The Weeknd", cardV1.artist)
+        assertEquals("I'm a motherfuckin' starboy", cardV1.displaySubtitle)
+        assertEquals("I'm a motherfuckin' starboy", cardV1.album)
+        assertNotEquals(cardV1.title, cardV1.displaySubtitle)
+        assertEquals("starboy|the weeknd|0|1", cardV1.mediaId)
+        assertEquals("content://com.dynamiccore.app.autolyrics.art/art/1", cardV1.artUri)
+
+        // Verse transition rotates MEDIA_ID and versioned URI while keeping real title/artist
+        val cardV2 = AutoLyricsAutoPolicy.buildMediaCardMetadata(
+            trackKey = "starboy|the weeknd",
+            lineIndex = 1,
+            trackTitle = "Starboy",
+            artist = "The Weeknd",
+            activeLyric = "▶ Look what you've done",
+            artAuthority = authority,
+            artVersion = 2L
+        )
+        assertEquals("Starboy", cardV2.title)
+        assertEquals("The Weeknd", cardV2.artist)
+        assertEquals("Look what you've done", cardV2.displaySubtitle)
+        assertEquals("Look what you've done", cardV2.album)
+        assertFalse(cardV2.displaySubtitle.contains("▶"))
+        assertNotEquals(cardV1.mediaId, cardV2.mediaId)
+        assertNotEquals(cardV1.artUri, cardV2.artUri)
+        assertEquals("starboy|the weeknd|1|2", cardV2.mediaId)
+        assertEquals("content://com.dynamiccore.app.autolyrics.art/art/2", cardV2.artUri)
+
+        // Blank active lyric falls back cleanly to track • artist in subtitle/album
+        val cardBlank = AutoLyricsAutoPolicy.buildMediaCardMetadata(
+            trackKey = "starboy|the weeknd",
+            lineIndex = 2,
+            trackTitle = "Starboy",
+            artist = "The Weeknd",
+            activeLyric = "   ",
+            artAuthority = authority,
+            artVersion = 3L
+        )
+        assertEquals("Starboy", cardBlank.title)
+        assertEquals("The Weeknd", cardBlank.artist)
+        assertEquals("Starboy • The Weeknd", cardBlank.displaySubtitle)
+        assertEquals("Starboy • The Weeknd", cardBlank.album)
+    }
+
+    @Test
+    fun widgetLayoutMode_selectsFullForHome4x3AndCompactForShortOrDashboardSlots() {
+        // Home 4x3 typical sizes -> FULL
+        assertEquals(
+            AutoLyricsAutoPolicy.WidgetLayoutMode.FULL,
+            AutoLyricsAutoPolicy.selectWidgetLayoutMode(minWidthDp = 280, minHeightDp = 220)
+        )
+        assertEquals(
+            AutoLyricsAutoPolicy.WidgetLayoutMode.FULL,
+            AutoLyricsAutoPolicy.selectWidgetLayoutMode(minWidthDp = 250, minHeightDp = 180)
+        )
+        // Unmeasured default -> FULL
+        assertEquals(
+            AutoLyricsAutoPolicy.WidgetLayoutMode.FULL,
+            AutoLyricsAutoPolicy.selectWidgetLayoutMode(minWidthDp = 0, minHeightDp = 0)
+        )
+
+        // Short slots / Android Auto Dashboard widgets -> COMPACT
+        assertEquals(
+            AutoLyricsAutoPolicy.WidgetLayoutMode.COMPACT,
+            AutoLyricsAutoPolicy.selectWidgetLayoutMode(minWidthDp = 280, minHeightDp = 140)
+        )
+        assertEquals(
+            AutoLyricsAutoPolicy.WidgetLayoutMode.COMPACT,
+            AutoLyricsAutoPolicy.selectWidgetLayoutMode(minWidthDp = 320, minHeightDp = 160)
+        )
+        assertEquals(
+            AutoLyricsAutoPolicy.WidgetLayoutMode.COMPACT,
+            AutoLyricsAutoPolicy.selectWidgetLayoutMode(minWidthDp = 250, minHeightDp = 110)
+        )
+
+        // Narrow slots -> COMPACT
+        assertEquals(
+            AutoLyricsAutoPolicy.WidgetLayoutMode.COMPACT,
+            AutoLyricsAutoPolicy.selectWidgetLayoutMode(minWidthDp = 180, minHeightDp = 200)
+        )
+        assertEquals(
+            AutoLyricsAutoPolicy.WidgetLayoutMode.COMPACT,
+            AutoLyricsAutoPolicy.selectWidgetLayoutMode(minWidthDp = 210, minHeightDp = 180)
+        )
     }
 
     @Test
@@ -273,8 +365,10 @@ class AutoLyricsAutoPolicyTest {
 
         val lines = AutoLyricsAutoPolicy.formatWidgetLines(state)
         assertFalse(lines.isIdle)
+        assertTrue(lines.showActiveIndicator)
         assertEquals("I've been on my own for long enough", lines.prevLine)
-        assertEquals("▶ Maybe you can show me how to love", lines.activeLine)
+        assertEquals("Maybe you can show me how to love", lines.activeLine)
+        assertFalse(lines.activeLine.contains("▶"))
         assertEquals("Maybe I'm going through withdrawals", lines.nextLine1)
         assertEquals("You don't even have to do too much", lines.nextLine2)
 
@@ -285,6 +379,7 @@ class AutoLyricsAutoPolicyTest {
 
         val idleLines = AutoLyricsAutoPolicy.formatWidgetLines(null)
         assertTrue(idleLines.isIdle)
+        assertFalse(idleLines.showActiveIndicator)
         assertEquals(AutoLyricsAutoPolicy.WIDGET_IDLE_SUBTITLE, idleLines.activeLine)
     }
 

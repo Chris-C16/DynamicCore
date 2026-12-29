@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
@@ -26,6 +27,7 @@ import kotlin.math.min
 
 class AutoLyricsCanvasRenderer(
     context: Context,
+    private val bitmapPool: LyricsBitmapPool = LyricsBitmapPool.shared,
     private val onFontReady: () -> Unit
 ) {
     private val context: Context = context.applicationContext
@@ -61,7 +63,8 @@ class AutoLyricsCanvasRenderer(
         val text: String,
         val textSize: Float,
         val color: Int,
-        val isCurrent: Boolean
+        val isCurrent: Boolean,
+        val hasIndicator: Boolean = false
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -183,8 +186,10 @@ class AutoLyricsCanvasRenderer(
         val accentColor = boostAccentForCar(state.palette.accent.toArgb())
         val theme = AutoLyricsAutoPolicy.resolveThemeSpec(isDarkMode, accentColor)
         val bg = getOrCreateBackground(state.cover, accentColor, sizePx, theme)
-        val output = bg.copy(Bitmap.Config.ARGB_8888, true)
+        // Fresh unaliased ARGB_8888 output safe for ContentProvider / RemoteViews consumption
+        val output = bitmapPool.acquireFreshOrPooled(sizePx, sizePx, allowPoolReuse = false)
         val canvas = Canvas(output)
+        canvas.drawBitmap(bg, 0f, 0f, null)
 
         // Compact LIVE LYRICS pill badge at top of safe area
         val badgeBottomY = drawLiveLyricsBadge(canvas, insets, scale, theme)
@@ -193,9 +198,10 @@ class AutoLyricsCanvasRenderer(
         val lyricsSafeHeight = (lyricsBottomY - lyricsTopY).coerceAtLeast(1f)
 
         val usableWidth = insets.usableWidth
-        val rawCurr = state.curr.trim()
+        val rawCurr = AutoLyricsAutoPolicy.cleanActiveLineText(state.curr)
+        val hasActiveIndicator = rawCurr.isNotEmpty()
         val currText = when {
-            rawCurr.isNotEmpty() -> AutoLyricsAutoPolicy.formatActiveLineWithIndicator(rawCurr)
+            hasActiveIndicator -> rawCurr
             !state.isPlaying -> "In pausa"
             else -> "• • •"
         }
@@ -203,13 +209,22 @@ class AutoLyricsCanvasRenderer(
         val regularFont = comfortaaRegular
         val boldFont = comfortaaBold
         val lineGap = 10f * scale
+        val indicatorSlotPx = (14f * scale).toInt().coerceAtLeast(1)
 
         fun buildSpecs(tier: LayoutTier): List<LineSpec> {
             val list = ArrayList<LineSpec>(4)
             if (tier.includePrev && state.prev1.isNotBlank()) {
                 list.add(LineSpec(state.prev1.trim(), tier.adjSize * scale, theme.secondaryTextColor, false))
             }
-            list.add(LineSpec(currText, tier.currSize * scale, theme.primaryTextColor, true))
+            list.add(
+                LineSpec(
+                    text = currText,
+                    textSize = tier.currSize * scale,
+                    color = theme.primaryTextColor,
+                    isCurrent = true,
+                    hasIndicator = hasActiveIndicator
+                )
+            )
             if (tier.includeNext1 && state.next1.isNotBlank()) {
                 list.add(LineSpec(state.next1.trim(), tier.adjSize * scale, theme.secondaryTextColor, false))
             }
@@ -219,7 +234,7 @@ class AutoLyricsCanvasRenderer(
             return list
         }
 
-        fun makeLayouts(specs: List<LineSpec>): List<StaticLayout> {
+        fun makeLayouts(specs: List<LineSpec>): List<Pair<LineSpec, StaticLayout>> {
             return specs.map { spec ->
                 val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                     textSize = spec.textSize
@@ -231,37 +246,44 @@ class AutoLyricsCanvasRenderer(
                         setShadowLayer(3.5f * scale, 0f, 1f * scale, theme.secondaryShadowColor)
                     }
                 }
-                StaticLayout.Builder
-                    .obtain(spec.text, 0, spec.text.length, paint, usableWidth)
+                val layoutWidth = if (spec.hasIndicator) {
+                    (usableWidth - indicatorSlotPx).coerceAtLeast(1)
+                } else {
+                    usableWidth
+                }
+                val staticLayout = StaticLayout.Builder
+                    .obtain(spec.text, 0, spec.text.length, paint, layoutWidth)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                     .setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED)
                     .setIncludePad(false)
                     .setMaxLines(if (spec.isCurrent) 3 else 2)
                     .setLineSpacing(0f, 1.08f)
                     .build()
+                spec to staticLayout
             }
         }
 
-        fun totalHeight(layouts: List<StaticLayout>): Float {
+        fun totalHeight(layouts: List<Pair<LineSpec, StaticLayout>>): Float {
             var total = 0f
             for (i in layouts.indices) {
-                total += layouts[i].height
+                total += layouts[i].second.height
                 if (i < layouts.lastIndex) total += lineGap
             }
             return total
         }
 
-        fun fitsCleanly(layouts: List<StaticLayout>, maxHeight: Float): Boolean {
+        fun fitsCleanly(layouts: List<Pair<LineSpec, StaticLayout>>, maxHeight: Float): Boolean {
             if (totalHeight(layouts) > maxHeight) return false
-            for (layout in layouts) {
+            for ((spec, layout) in layouts) {
+                val maxLineWidth = if (spec.hasIndicator) usableWidth - indicatorSlotPx else usableWidth
                 for (line in 0 until layout.lineCount) {
-                    if (layout.getLineWidth(line) > usableWidth + 1f) return false
+                    if (layout.getLineWidth(line) > maxLineWidth + 1f) return false
                 }
             }
             return true
         }
 
-        var chosenLayouts: List<StaticLayout>? = null
+        var chosenLayouts: List<Pair<LineSpec, StaticLayout>>? = null
         for (tier in LAYOUT_TIERS) {
             val candidate = makeLayouts(buildSpecs(tier))
             chosenLayouts = candidate
@@ -274,10 +296,28 @@ class AutoLyricsCanvasRenderer(
         val blockHeight = totalHeight(layouts)
         var y = lyricsTopY + ((lyricsSafeHeight - blockHeight) / 2f).coerceAtLeast(0f)
 
+        val indicatorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.primaryTextColor
+            style = Paint.Style.FILL
+        }
+
         for (i in layouts.indices) {
-            val layout = layouts[i]
+            val (spec, layout) = layouts[i]
+            val textLeft = if (spec.hasIndicator) {
+                drawActivePlayTriangle(
+                    canvas = canvas,
+                    leftX = insets.horizontalMargin,
+                    firstLineTopY = y + layout.getLineTop(0),
+                    firstLineBottomY = y + layout.getLineBottom(0),
+                    scale = scale,
+                    paint = indicatorPaint
+                )
+                insets.horizontalMargin + indicatorSlotPx
+            } else {
+                insets.horizontalMargin
+            }
             canvas.save()
-            canvas.translate(insets.horizontalMargin, y)
+            canvas.translate(textLeft, y)
             layout.draw(canvas)
             canvas.restore()
             y += layout.height
@@ -287,6 +327,26 @@ class AutoLyricsCanvasRenderer(
         }
 
         return output
+    }
+
+    private fun drawActivePlayTriangle(
+        canvas: Canvas,
+        leftX: Float,
+        firstLineTopY: Float,
+        firstLineBottomY: Float,
+        scale: Float,
+        paint: Paint
+    ) {
+        val centerY = (firstLineTopY + firstLineBottomY) / 2f
+        val triH = 9.5f * scale
+        val triW = 8.2f * scale
+        val path = Path().apply {
+            moveTo(leftX, centerY - triH / 2f)
+            lineTo(leftX + triW, centerY)
+            lineTo(leftX, centerY + triH / 2f)
+            close()
+        }
+        canvas.drawPath(path, paint)
     }
 
     private fun drawLiveLyricsBadge(
@@ -337,7 +397,18 @@ class AutoLyricsCanvasRenderer(
         if (fullArt.width <= fallbackSizePx && fullArt.height <= fallbackSizePx) {
             return fullArt
         }
-        return Bitmap.createScaledBitmap(fullArt, fallbackSizePx, fallbackSizePx, true)
+        val scaled = bitmapPool.acquireFreshOrPooled(
+            fallbackSizePx,
+            fallbackSizePx,
+            allowPoolReuse = false
+        )
+        Canvas(scaled).drawBitmap(
+            fullArt,
+            null,
+            RectF(0f, 0f, fallbackSizePx.toFloat(), fallbackSizePx.toFloat()),
+            imgPaint
+        )
+        return scaled
     }
 
     private fun getOrCreateBackground(
@@ -357,8 +428,7 @@ class AutoLyricsCanvasRenderer(
             return existing
         }
 
-        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        bmp.eraseColor(Color.TRANSPARENT)
+        val bmp = bitmapPool.acquireFreshOrPooled(sizePx, sizePx, allowPoolReuse = false)
         val canvas = Canvas(bmp)
         val sizeF = sizePx.toFloat()
         val fullDstRect = RectF(0f, 0f, sizeF, sizeF)
@@ -421,13 +491,19 @@ class AutoLyricsCanvasRenderer(
             val left = (cover.width - minDim) / 2
             val top = (cover.height - minDim) / 2
             val srcRect = Rect(left, top, left + minDim, top + minDim)
-            val tiny = Bitmap.createBitmap(44, 44, Bitmap.Config.ARGB_8888)
-            Canvas(tiny).drawBitmap(cover, srcRect, RectF(0f, 0f, 44f, 44f), imgPaint)
-            val blurred = Bitmap.createScaledBitmap(tiny, 22, 22, true)
-            val coverOverlayPaint = Paint(imgPaint).apply {
-                alpha = if (theme.isDarkMode) 115 else 72
+            val tiny = bitmapPool.acquire(44, 44)
+            val blurred = bitmapPool.acquire(22, 22)
+            try {
+                Canvas(tiny).drawBitmap(cover, srcRect, RectF(0f, 0f, 44f, 44f), imgPaint)
+                Canvas(blurred).drawBitmap(tiny, null, RectF(0f, 0f, 22f, 22f), imgPaint)
+                val coverOverlayPaint = Paint(imgPaint).apply {
+                    alpha = if (theme.isDarkMode) 115 else 68
+                }
+                canvas.drawBitmap(blurred, null, fullDstRect, coverOverlayPaint)
+            } finally {
+                bitmapPool.release(tiny)
+                bitmapPool.release(blurred)
             }
-            canvas.drawBitmap(blurred, null, fullDstRect, coverOverlayPaint)
 
             val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(

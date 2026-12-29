@@ -2,6 +2,9 @@ package com.bitchord.island
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.AssetFileDescriptor
 import android.database.Cursor
 import android.graphics.Bitmap
@@ -42,7 +45,51 @@ class AutoLyricsArtProvider : ContentProvider() {
             return Uri.parse(AutoLyricsAutoPolicy.buildArtUriString(authority, version))
         }
 
+        private val DEFAULT_GRANT_PACKAGES = listOf(
+            AutoLyricsAutoPolicy.GEARHEAD_PACKAGE,
+            AutoLyricsAutoPolicy.DHU_PACKAGE,
+            "com.android.systemui",
+            "com.android.car.media",
+            "com.android.car.systemui"
+        )
+
+        val latestVersion: Long
+            get() = artVersion.get()
+
+        fun currentArtVersion(): Long = artVersion.get()
+
         fun currentVersion(): Long = artVersion.get()
+
+        fun grantReadPermissions(
+            context: Context,
+            uri: Uri,
+            extraPackages: Collection<String> = emptyList()
+        ) {
+            val appCtx = context.applicationContext
+            val targets = LinkedHashSet<String>(DEFAULT_GRANT_PACKAGES.size + extraPackages.size + 2)
+            targets.addAll(DEFAULT_GRANT_PACKAGES)
+            for (pkg in extraPackages) {
+                val clean = pkg.trim()
+                if (clean.isNotEmpty()) targets.add(clean)
+            }
+            resolveDefaultLauncherPackage(appCtx)?.let { targets.add(it) }
+            for (pkg in targets) {
+                runCatching {
+                    appCtx.grantUriPermission(pkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+        }
+
+        private fun resolveDefaultLauncherPackage(context: Context): String? {
+            return runCatching {
+                val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                val resolved = context.packageManager.resolveActivity(
+                    homeIntent,
+                    PackageManager.MATCH_DEFAULT_ONLY
+                )
+                resolved?.activityInfo?.packageName?.takeIf { it.isNotBlank() && it != "android" }
+            }.getOrNull()
+        }
 
         fun currentUriOrNull(authority: String): Uri? {
             val version = artVersion.get()
