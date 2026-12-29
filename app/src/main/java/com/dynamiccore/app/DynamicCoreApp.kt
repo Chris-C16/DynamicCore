@@ -30,9 +30,6 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class DynamicCoreApp : Application() {
@@ -51,6 +48,9 @@ class DynamicCoreApp : Application() {
             AntiReelsPreferences.init(this)
             AntiReelsPreferences.refreshServiceStatus(this)
         }.onFailure { android.util.Log.e("DynamicCoreApp", "AntiReels init failed", it) }
+        runCatching {
+            AntiReelsIslandNotifier.cleanupLegacyNotifications(this)
+        }.onFailure { android.util.Log.w("DynamicCoreApp", "AntiReels legacy notification cleanup failed", it) }
         runCatching {
             LyricsPreferences.init(this)
         }.onFailure { android.util.Log.e("DynamicCoreApp", "LyricsPreferences init failed", it) }
@@ -72,52 +72,13 @@ class DynamicCoreApp : Application() {
                 LocationIslandModule,
                 WaterIslandModule,
                 WeatherIslandModule,
-                TrackerIslandModule,
-                AntiReelsIslandModule
+                TrackerIslandModule
             )
         )
         val router = HyperIslandNotificationRouter.shared
         router.initialize(this)
-        router.registerModuleRefreshHandler(AntiReelsIslandNotifier.MODULE_ID) {
-            AntiReelsPreferences.refreshServiceStatus(this)
-            if (AntiReelsForegroundService.shouldRunForeground(this) && !AntiReelsForegroundService.isRunning) {
-                AntiReelsForegroundService.syncNow(this, forceSelect = false)
-            } else {
-                AntiReelsIslandNotifier(this).publishState(AntiReelsPreferences.state.value)
-            }
-        }
         DynamicCoreControlStore.ALL_MODULE_IDS.forEach { moduleId ->
             router.setModuleEnabled(moduleId, DynamicCoreControlStore.isModuleEnabled(this, moduleId))
-        }
-        appScope.launch(Dispatchers.Default) {
-            AntiReelsPreferences.state.collect { state ->
-                if (DynamicCoreControlStore.isModuleEnabled(this@DynamicCoreApp, AntiReelsIslandNotifier.MODULE_ID)) {
-                    if (AntiReelsForegroundService.shouldRunForeground(this@DynamicCoreApp) && !AntiReelsForegroundService.isRunning) {
-                        AntiReelsForegroundService.syncNow(this@DynamicCoreApp)
-                    } else {
-                        AntiReelsIslandNotifier(this@DynamicCoreApp).publishState(state)
-                    }
-                } else {
-                    AntiReelsForegroundService.stop(this@DynamicCoreApp)
-                    AntiReelsIslandNotifier(this@DynamicCoreApp).cancelIsland()
-                }
-            }
-        }
-        appScope.launch(Dispatchers.Default) {
-            HyperIslandCoordinator.shared.state
-                .map { islandState ->
-                    AntiReelsForegroundService.shouldRunForeground(this@DynamicCoreApp, islandState)
-                }
-                .distinctUntilChanged()
-                .collect { shouldRun ->
-                    if (shouldRun) {
-                        if (!AntiReelsForegroundService.isRunning) {
-                            AntiReelsForegroundService.syncNow(this@DynamicCoreApp)
-                        }
-                    } else if (AntiReelsForegroundService.isRunning) {
-                        AntiReelsForegroundService.stop(this@DynamicCoreApp)
-                    }
-                }
         }
         router.registerModuleRefreshHandler("lyrics") {
             if (DynamicCoreControlStore.isModuleEnabled(this, "lyrics")) {

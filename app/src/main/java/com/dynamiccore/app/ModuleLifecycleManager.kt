@@ -94,18 +94,8 @@ internal object ModuleLifecycleManager {
             "anti-reels" -> {
                 if (enabled) {
                     AntiReelsPreferences.refreshServiceStatus(appContext)
-                    if (AntiReelsForegroundService.shouldRunForeground(appContext)) {
-                        AntiReelsForegroundService.syncNow(appContext, forceSelect = true)
-                    } else {
-                        AntiReelsIslandNotifier(appContext).publishState(
-                            state = AntiReelsPreferences.state.value,
-                            forceSelect = false
-                        )
-                    }
                 } else {
                     AntiReelsPreferences.cancelPauseTicker()
-                    AntiReelsForegroundService.stop(appContext)
-                    AntiReelsIslandNotifier(appContext).cancelIsland()
                     HyperIslandCoordinator.shared.clearModuleContent(AntiReelsIslandNotifier.MODULE_ID)
                 }
             }

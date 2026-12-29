@@ -129,9 +129,6 @@ fun AntiReelsScreen(
                         checked = state.isBlockingEnabled
                     ) { enabled ->
                         AntiReelsPreferences.setBlockingEnabled(context, enabled)
-                        if (enabled) {
-                            AntiReelsForegroundService.syncNow(context, forceSelect = false)
-                        }
                     }
 
                     Row(
@@ -199,18 +196,6 @@ fun AntiReelsScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-
-                    AntiReelsActionButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        label = "Mostra su pillola"
-                    ) {
-                        AntiReelsPreferences.refreshServiceStatus(context)
-                        AntiReelsIslandNotifier(context).publishState(
-                            state = AntiReelsPreferences.state.value,
-                            forceSelect = true
-                        )
-                        AntiReelsForegroundService.syncNow(context, forceSelect = true)
-                    }
                 }
             }
         }
